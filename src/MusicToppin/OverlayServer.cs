@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
@@ -658,6 +658,8 @@ internal sealed class OverlayServer : IDisposable
         OverlayState.AppendString(builder, "key", snap.Key);
         OverlayState.AppendString(builder, "title", string.IsNullOrEmpty(state.Title) ? snap.Title : state.Title);
         OverlayState.AppendString(builder, "artist", string.IsNullOrEmpty(state.Artist) ? snap.Artist : state.Artist);
+        OverlayState.AppendString(builder, "prevTitle", state.PrevTitle ?? "");
+        OverlayState.AppendString(builder, "prevArtist", state.PrevArtist ?? "");
         OverlayState.AppendString(builder, "requester", state.Requester ?? "");
         OverlayState.AppendString(builder, "nextTitle", state.NextTitle ?? "");
         OverlayState.AppendString(builder, "nextArtist", state.NextArtist ?? "");
@@ -897,6 +899,11 @@ internal sealed class OverlayServer : IDisposable
   .ow-time{font-size:12px;color:#9fb0c6;display:flex;justify-content:space-between;}
   .ow-lyric{font-size:18px;line-height:1.6;color:#eaf2ff;transition:opacity .18s;overflow-wrap:anywhere;}
   .ow-lyric.next{opacity:.72;font-size:16px;margin-top:6px;}
+  /* 取不到歌词时：右侧降级成浅色「上一首」卡片 */
+  .ow-right.fallback{opacity:.72;}
+  .ow-right.fallback .ow-fb-title{font-size:19px;font-weight:600;line-height:1.35;color:#dfe7f3;overflow-wrap:anywhere;}
+  .ow-right.fallback .ow-fb-artist{font-size:14px;color:#9fb0c6;margin-top:5px;overflow-wrap:anywhere;}
+  .ow-fallback.hidden{display:none;}
 
   /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素） */
   #vinyl{display:none;position:fixed;left:0;top:0;right:0;bottom:0;align-items:center;justify-content:center;font-family:'Microsoft YaHei UI',sans-serif;}
@@ -963,10 +970,17 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ow-time""><span id=""owPos"">0:00</span><span id=""owDur"">0:00</span></div>
     </div>
     <div class=""ow-card ow-right"" id=""owRight"">
-      <div class=""ow-tag"">当前歌词</div>
-      <div class=""ow-lyric"" id=""owLyric1""></div>
-      <div class=""ow-lyric next"" id=""owLyric2""></div>
-      <div class=""ow-meta"" id=""owNext""></div>
+      <div id=""owLyricWrap"">
+        <div class=""ow-tag"">当前歌词</div>
+        <div class=""ow-lyric"" id=""owLyric1""></div>
+        <div class=""ow-lyric next"" id=""owLyric2""></div>
+        <div class=""ow-meta"" id=""owNext""></div>
+      </div>
+      <div class=""ow-fallback hidden"" id=""owFallback"">
+        <div class=""ow-tag"" id=""owFallbackTag"">上一首</div>
+        <div class=""ow-fb-title"" id=""owPrevTitle""></div>
+        <div class=""ow-fb-artist"" id=""owPrevArtist""></div>
+      </div>
     </div>
     <div class=""ow-toast"" id=""owToast""></div>
   </div>
@@ -1039,6 +1053,11 @@ internal sealed class OverlayServer : IDisposable
   var owLyric1=document.getElementById('owLyric1');
   var owLyric2=document.getElementById('owLyric2');
   var owNext=document.getElementById('owNext');
+  var owLyricWrap=document.getElementById('owLyricWrap');
+  var owFallback=document.getElementById('owFallback');
+  var owFallbackTag=document.getElementById('owFallbackTag');
+  var owPrevTitle=document.getElementById('owPrevTitle');
+  var owPrevArtist=document.getElementById('owPrevArtist');
   var owPet=document.getElementById('owPet');
   var owPetImg=document.getElementById('owPetImg');
   var owDeco=document.getElementById('owDeco');
@@ -1326,9 +1345,20 @@ internal sealed class OverlayServer : IDisposable
       owTitle.style.color = st.titleColor || '#eaf2ff';
       owArtist.style.color = st.artistColor || '#a9bcd3';
 
-      var show=!!st.show && (st.lines||[]).length>0;
+      var hasLyrics=!!st.show && (st.lines||[]).length>0;
+      var hasPrev=!!(st.prevTitle||st.prevArtist);
       owLeft.classList.toggle('hidden', !st.title);
-      owRight.classList.toggle('hidden', !show);
+      // 没歌词时右侧不消失，降级成浅色「上一首」卡片
+      owRight.classList.toggle('hidden', !st.title && !hasPrev);
+      owRight.classList.toggle('fallback', !hasLyrics);
+      owLyricWrap.classList.toggle('hidden', !hasLyrics);
+      owFallback.classList.toggle('hidden', hasLyrics);
+      if(!hasLyrics){
+        owFallbackTag.textContent = hasPrev ? '上一首' : '暂无歌词';
+        owPrevTitle.textContent = hasPrev ? (st.prevTitle||'') : '当前歌曲暂无歌词';
+        owPrevArtist.textContent = hasPrev ? (st.prevArtist||'') : '';
+        owLyric1.textContent=''; owLyric2.textContent=''; owNext.textContent='';
+      }
 
       owTag.textContent = st.playing ? '正在播放' : '已暂停';
       if(st.requester) owTag.textContent += ' · 点歌人 ' + st.requester;
@@ -1400,12 +1430,7 @@ internal sealed class OverlayServer : IDisposable
       owPos.textContent = fmt(st.position||0);
       owDur.textContent = fmt(st.duration||0);
 
-      if(!show){
-        owLyric1.textContent='';
-        owLyric2.textContent='';
-        owNext.textContent='';
-        return;
-      }
+      if(!hasLyrics) return;
 
       var lines=st.lines;
       var pos=st.position||0;
