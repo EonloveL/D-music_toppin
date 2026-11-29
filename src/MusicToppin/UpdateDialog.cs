@@ -194,14 +194,14 @@ internal sealed class UpdateDialog : Form
             }
             catch (Exception ex)
             {
-                Logger.Write("update download: " + ex.Message);
+                Logger.Write("update: " + ex.Message);
                 Post(() =>
                 {
                     _busy = false;
                     _bar.Visible = false;
                     _primary.Enabled = true;
                     _secondary.Enabled = true;
-                    _status.Text = "下载失败：" + ex.Message;
+                    _status.Text = "更新失败：" + ex.Message;
                 });
             }
         });
