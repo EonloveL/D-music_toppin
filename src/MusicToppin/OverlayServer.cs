@@ -60,7 +60,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 7;
+    public const int PageVersion = 8;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -915,11 +915,18 @@ internal sealed class OverlayServer : IDisposable
   .ow-pet{position:absolute;left:50%;top:calc(var(--ow-ring,104px) * -0.9);transform:translateX(-50%);z-index:1;
     width:calc(var(--ow-ring,104px) * 1.31);height:calc(var(--ow-ring,104px) * 1.31);pointer-events:none;}
   .ow-pet.hidden{display:none;}
-  .ow-pet-img{display:block;width:100%;height:100%;transform-origin:50% 95%;filter:drop-shadow(0 4px 8px rgba(0,0,0,.35));animation:owBreathe var(--ow-breathe-dur,3.8s) ease-in-out infinite;}
-  .ow-pet.pet-beat .ow-pet-img{animation:owBeat .22s ease-out;}
+  .ow-pet-inner{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:50% 95%;animation:owBreathe var(--ow-breathe-dur,3.8s) ease-in-out infinite;}
+  .ow-pet-img,.ow-pet-tail{display:block;position:absolute;left:0;top:0;width:100%;height:100%;filter:drop-shadow(0 4px 8px rgba(0,0,0,.35));}
+  .ow-pet-img{z-index:2;}
+  .ow-pet-tail{z-index:1;animation:owWag 2.8s ease-in-out infinite;}
+  .ow-pet[data-pet-theme=""siamese""] .ow-pet-tail{transform-origin:77% 51%;}
+  .ow-pet[data-pet-theme=""dachshund""] .ow-pet-tail{transform-origin:78% 42%;}
+  .ow-pet[data-pet-theme=""devon""] .ow-pet-tail{transform-origin:78% 43%;}
+  .ow-pet.pet-beat .ow-pet-inner{animation:owBeat .22s ease-out;}
   @keyframes owBeat{0%{transform:scale(1);}35%{transform:scale(1.09,1.06);}100%{transform:scale(1);}}
-  .ow-pet.pet-glow .ow-pet-img{filter:drop-shadow(0 0 14px rgba(143,184,255,.95)) drop-shadow(0 4px 8px rgba(0,0,0,.35));}
-  .ow-pet.pet-hop .ow-pet-img{animation:owHop .5s cubic-bezier(.3,1.5,.4,1);}
+  .ow-pet.pet-glow .ow-pet-img,.ow-pet.pet-glow .ow-pet-tail{filter:drop-shadow(0 0 14px rgba(143,184,255,.95)) drop-shadow(0 4px 8px rgba(0,0,0,.35));}
+  .ow-pet.pet-hop .ow-pet-inner{animation:owHop .5s cubic-bezier(.3,1.5,.4,1);}
+  @keyframes owWag{0%,100%{transform:rotate(0deg);}50%{transform:rotate(-6deg);}}
   @keyframes owBreathe{0%,100%{transform:translateY(0) scale(1,1);}50%{transform:translateY(-4px) scale(1.025,1.045);}}
   @keyframes owHop{0%,100%{transform:translateY(0);}40%{transform:translateY(-10px) scale(1.03);}}
   .ow-fx{position:absolute;left:50%;top:-6%;width:0;height:0;z-index:4;pointer-events:none;}
@@ -1021,7 +1028,7 @@ internal sealed class OverlayServer : IDisposable
 <div id=""ow"">
   <div class=""ow-stage"" id=""owStage"">
     <div class=""ow-hud"">
-      <div class=""ow-circle""><div class=""ow-halo"" id=""owHalo""></div><div class=""ow-deco"" id=""owDeco""></div><div class=""ow-pet"" id=""owPet""><img class=""ow-pet-img"" id=""owPetImg"" alt="""" /></div><div class=""ow-fx"" id=""owFx""></div></div>
+      <div class=""ow-circle""><div class=""ow-halo"" id=""owHalo""></div><div class=""ow-deco"" id=""owDeco""></div><div class=""ow-pet"" id=""owPet""><div class=""ow-pet-inner"" id=""owPetInner""><img class=""ow-pet-tail"" id=""owPetTail"" alt="""" /><img class=""ow-pet-img"" id=""owPetImg"" alt="""" /></div></div><div class=""ow-fx"" id=""owFx""></div></div>
     </div>
     <div class=""ow-card ow-left"" id=""owLeft"">
       <div class=""ow-tag"" id=""owTag""></div>
@@ -1131,6 +1138,7 @@ internal sealed class OverlayServer : IDisposable
   var owPrevArtist=document.getElementById('owPrevArtist');
   var owPet=document.getElementById('owPet');
   var owPetImg=document.getElementById('owPetImg');
+  var owPetTail=document.getElementById('owPetTail');
   var owDeco=document.getElementById('owDeco');
   var owHalo=document.getElementById('owHalo');
   var owFx=document.getElementById('owFx');
@@ -1267,6 +1275,10 @@ internal sealed class OverlayServer : IDisposable
     if(theme==='none' || hasKey(owFestIcons,theme)) return '';
     return '/assets/themes/' + theme + '.png?v=160';
   }
+  function owThemeAsset(theme, kind){
+    if(theme==='none' || hasKey(owFestIcons,theme)) return '';
+    return '/assets/themes/' + theme + '-' + kind + '.png?v=170';
+  }
 
   var owCompact=/[?&]ow=compact(?:&|$)/.test(location.search);
   var owAlign=/[?&]align=1(?:&|$)/.test(location.search);
@@ -1291,14 +1303,14 @@ internal sealed class OverlayServer : IDisposable
       // OBS 某些配置会禁用 sessionStorage；读失败不能让整个页面渲染中断
       var mtPv = null;
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
-      if(st.pageVersion !== 7){
+      if(st.pageVersion !== 8){
         if(mtPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           location.reload();
         }
         return;
       }
-      if(mtPv !== '7'){ try { sessionStorage.setItem('mt_pv','7'); } catch(e) {} }
+      if(mtPv !== '8'){ try { sessionStorage.setItem('mt_pv','8'); } catch(e) {} }
     }
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
@@ -1377,7 +1389,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=7' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=8' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
@@ -1506,6 +1518,7 @@ internal sealed class OverlayServer : IDisposable
         if(icons){
           owPet.classList.add('hidden');
           if(owPetImg) owPetImg.removeAttribute('src');
+          if(owPetTail){ owPetTail.removeAttribute('src'); owPetTail.style.display='none'; }
           for(var k=0;k<icons.length;k++){
             var d=document.createElement('span');
             d.textContent=icons[k][0];
@@ -1513,22 +1526,40 @@ internal sealed class OverlayServer : IDisposable
             owDeco.appendChild(d);
           }
         } else {
-          var url = owThemeUrl(theme);
-          if(!url){
+          var baseUrl = owThemeAsset(theme, 'base');
+          var tailUrl = owThemeAsset(theme, 'tail');
+          var fallbackUrl = owThemeUrl(theme);
+          if(!baseUrl || !fallbackUrl){
             owPet.classList.add('hidden');
             if(owPetImg) owPetImg.removeAttribute('src');
+            if(owPetTail){ owPetTail.removeAttribute('src'); owPetTail.style.display='none'; }
           } else {
-            if(owPetImg && owPetImg.getAttribute('src') !== url){
+            owPet.setAttribute('data-pet-theme', theme);
+            if(owPetImg && owPetImg.getAttribute('src') !== baseUrl){
               owPet.classList.add('hidden');
               owPetRetry=0;
               owPetImg.onload=function(){ if(lastOwTheme===theme){ owPet.classList.remove('hidden'); owPetRetry=0; } };
               owPetImg.onerror=function(){
+                // 新分层素材缺失时退回单图（不显示尾巴层）
+                if(owPetTail) owPetTail.style.display='none';
+                if(owPetImg.getAttribute('src') !== fallbackUrl){
+                  owPetImg.src=fallbackUrl;
+                  return;
+                }
                 owPet.classList.add('hidden');
-                if(owPetRetry<2){ owPetRetry++; setTimeout(function(){ if(lastOwTheme===theme) owPetImg.src=url+'&r='+owPetRetry; },2500); }
+                if(owPetRetry<2){ owPetRetry++; setTimeout(function(){ if(lastOwTheme===theme) owPetImg.src=fallbackUrl+'&r='+owPetRetry; },2500); }
               };
-              owPetImg.src = url;
+              owPetImg.src = baseUrl;
             } else {
               owPet.classList.remove('hidden');
+            }
+            if(owPetTail){
+              owPetTail.style.display='';
+              owPetTail.onerror=function(){
+                owPetTail.style.display='none';
+                if(fallbackUrl && owPetImg && owPetImg.getAttribute('src') !== fallbackUrl) owPetImg.src=fallbackUrl;
+              };
+              if(owPetTail.getAttribute('src') !== tailUrl) owPetTail.src = tailUrl;
             }
           }
         }

@@ -10,11 +10,11 @@ namespace MusicToppin.Tests
         {
             TestRun.Section("叠加层 Range / BV");
 
-            // OW 页面结构回归：只允许一张宠物图，禁止旧的 base+tail 分层（会导致重复猫）
+            // OW 页面结构回归：主体 + 独立尾巴素材（不用旧内核不支持的 clipPath）
             var page = OverlayServer.PageHtml;
-            TestRun.Check(page.Contains("id=\"" + "owPetImg" + "\""), "OW 单图宠物");
-            TestRun.Check(page.Split(new[] { "id=\"" + "owPetImg" + "\"" }, StringSplitOptions.None).Length == 2, "OW 只有一张宠物图");
-            TestRun.Check(!page.Contains("clipPath") && !page.Contains("ow-pet-tail") && !page.Contains("ow-pet-base"), "OW 无尾巴分层");
+            TestRun.Check(page.Contains("id=\"" + "owPetImg" + "\""), "OW 宠物主体");
+            TestRun.Check(page.Split(new[] { "id=\"" + "owPetImg" + "\"" }, StringSplitOptions.None).Length == 2, "OW 只有一个宠物主体");
+            TestRun.Check(page.Contains("id=\"" + "owPetTail" + "\"") && page.Contains("owWag") && !page.Contains("clipPath"), "OW 尾巴独立图层/摇尾动画");
             TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion), "OW 页面版本握手（页面常量与服务端一致）");
             TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion) && page.Contains("mtPv !== String(st.pageVersion)"), "OW 页面按版本号只 reload 一次");
             TestRun.Check(page.Contains("try { mtPv = sessionStorage.getItem"), "OW 页面 sessionStorage 读取有兜底");
