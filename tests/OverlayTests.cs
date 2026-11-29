@@ -17,6 +17,7 @@ namespace MusicToppin.Tests
             TestRun.Check(!page.Contains("clipPath") && !page.Contains("ow-pet-tail") && !page.Contains("ow-pet-base"), "OW 无尾巴分层");
             TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion), "OW 页面版本握手（页面常量与服务端一致）");
             TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion) && page.Contains("mtPv !== String(st.pageVersion)"), "OW 页面按版本号只 reload 一次");
+            TestRun.Check(page.Contains("try { mtPv = sessionStorage.getItem"), "OW 页面 sessionStorage 读取有兜底");
             TestRun.Check(page.Contains("?v=" + OverlayState.PageVersion), "OW 页面请求版本参数一致");
 
             long start;

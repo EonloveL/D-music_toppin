@@ -2,9 +2,9 @@
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
-纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.9.1**。
+纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.9.2**。
 
-图文使用说明：[docs/直播点歌机使用说明_v1.9.1.pdf](docs/直播点歌机使用说明_v1.9.1.pdf)
+图文使用说明：[docs/直播点歌机使用说明_v1.9.2.pdf](docs/直播点歌机使用说明_v1.9.2.pdf)
 
 ![击杀播报浮窗](docs/screenshots/hud-stack.png)
 
@@ -203,6 +203,11 @@ Uninstall.exe /S                                      静默卸载
 > 穿透只影响鼠标，不影响直播软件的窗口采集。
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
+## v1.9.2 修复
+
+- 修复更新后 OBS/直播姬浏览器源空白：页面握手读取 sessionStorage 增加兜底，页面升到 v7。
+- 热更新保存队列不再依赖 HUD 句柄；保存失败会提示；更新失败区分下载/安装阶段。
+
 ## v1.9.1 修复
 
 - 热更新只保存待播队列（队列满 20 首也不会丢歌；正在播的那首不跨重启恢复）。
@@ -237,7 +242,7 @@ Uninstall.exe /S                                      静默卸载
 发布方只需要挂一个静态 JSON：
 
 ```json
-{ "version": "1.9.1", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
+{ "version": "1.9.2", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
 ```
 
 - 也直接支持 GitHub Releases API（自动读 `tag_name` + `browser_download_url` + `body`）
@@ -298,7 +303,7 @@ Uninstall.exe /S                                      静默卸载
 
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
-| 安装包 | **约 1247 KB** |
+| 安装包 | **约 1248 KB** |
 | 主程序 | **约 590 KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB） |
 | 内存（含共享） | 56 MB |
@@ -328,7 +333,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 build\app\MusicToppin.exe        约 590 KB
 build\app\Uninstall.exe          约 16.5 KB
-build\MusicToppin-Setup.exe      约 1247 KB
+build\MusicToppin-Setup.exe      约 1248 KB
 ```
 
 构建链路：`toolchain.ps1` 定位 Roslyn `csc`（`Microsoft.Net.Compilers.Toolset`）、.NET Framework 4.8 引用程序集、WinRT 元数据（`Microsoft.Windows.SDK.Contracts`）→ 编译主程序（引用 `Windows.Media.winmd` 调 SMTC）→ 编译卸载器 → 打包 payload → 嵌入安装器。
@@ -372,7 +377,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（266 项：解析/队列/协议/JSON/曲源/权限）
+tests/                  单元测试（267 项：解析/队列/协议/JSON/曲源/权限）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -434,7 +439,7 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.4 默认歌单**：托盘「默认歌单」导入网易云或 QQ 音乐歌单（二选一）；默认歌单持续播放，新点歌排在当前曲目之后，点歌队列空了自动继续
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **266 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **267 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 
