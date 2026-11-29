@@ -1,0 +1,61 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace MusicToppin.Tests
+{
+    /// <summary>热更新队列持久化：编码/解码往返、特殊字符、坏行忽略、版本校验。</summary>
+    internal static class QueuePersistenceTests
+    {
+        public static void Run()
+        {
+            TestRun.Section("热更新队列持久化");
+
+            var savedAt = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+            var requests = new List<SongRequest>
+            {
+                new SongRequest
+                {
+                    Raw = "点歌 起风了",
+                    Source = SongSource.Netease,
+                    Query = "起风了",
+                    Requester = "观众A",
+                    RequesterUid = 10001
+                },
+                new SongRequest
+                {
+                    Raw = "点歌 qq | 晴天\n换行",
+                    Source = SongSource.QQ,
+                    Query = "晴天|Live",
+                    Requester = "观众|B\n第二行",
+                    RequesterUid = 10002,
+                    IsVideo = false
+                },
+                new SongRequest
+                {
+                    Raw = "点歌 BV1xx411c7mD",
+                    Source = SongSource.Bilibili,
+                    Query = "BV1xx411c7mD",
+                    Requester = "观众C",
+                    RequesterUid = 0,
+                    IsVideo = true
+                }
+            };
+
+            var text = QueuePersistence.Encode(requests, savedAt);
+            var snapshot = QueuePersistence.Decode(text);
+            TestRun.Check(snapshot != null && snapshot.Requests.Count == 3, "队列：3 首往返");
+            TestRun.Check(snapshot.SavedAtUtc == savedAt, "队列：保存时间往返");
+            TestRun.Check(snapshot.Requests[0].Query == "起风了" && snapshot.Requests[0].Source == SongSource.Netease, "队列：来源/歌名");
+            TestRun.Check(snapshot.Requests[1].Query == "晴天|Live" && snapshot.Requests[1].Requester == "观众|B\n第二行", "队列：歌名/昵称含分隔符与换行");
+            TestRun.Check(snapshot.Requests[2].IsVideo && snapshot.Requests[2].Source == SongSource.Bilibili, "队列：视频点播标记");
+
+            TestRun.Check(QueuePersistence.Decode("bad data") == null, "队列：无版本头拒绝");
+            TestRun.Check(QueuePersistence.Decode("") == null, "队列：空文件拒绝");
+            TestRun.Check(QueuePersistence.Decode(QueuePersistence.Encode(new List<SongRequest>(), savedAt)).Requests.Count == 0, "队列：空队列往返");
+
+            var bad = "# MusicToppin pending queue v1\nsaved=" + savedAt.Ticks + "\nitem=bad\n";
+            var badSnapshot = QueuePersistence.Decode(bad);
+            TestRun.Check(badSnapshot != null && badSnapshot.Requests.Count == 0, "队列：坏行忽略");
+        }
+    }
+}

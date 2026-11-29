@@ -621,6 +621,8 @@ internal sealed class TrayApp : ApplicationContext
             _itemOverlay.Checked = true;
             StartOverlay(notify: false);
         }
+        RestoreQueueAfterUpdate();
+
         if (_settings.UpdateCheckOnStart)
         {
             var updateTimer = new System.Windows.Forms.Timer { Interval = 3200 };
@@ -1173,6 +1175,60 @@ internal sealed class TrayApp : ApplicationContext
         });
     }
 
+    /// <summary>热更新/重启前把待播队列落盘，安装重启后恢复，避免更新丢点歌。</summary>
+    private void SaveQueueForUpdate()
+    {
+        // Updater 在后台线程回调，队列只能在 UI 线程枚举，避免 Collection was modified 或读到半成品
+        if (_hud != null && _hud.InvokeRequired)
+        {
+            _hud.Invoke(new Action(SaveQueueForUpdate));
+            return;
+        }
+
+        var requests = new System.Collections.Generic.List<SongRequest>();
+        // 优先保存还没播的队列（最多 20 首）；当前播的那首只在有空位时附在最后
+        foreach (var item in _queue.Items)
+        {
+            if (item != null && item.Request != null) requests.Add(item.Request);
+        }
+        if (requests.Count < 20 && _queue.Current != null && _queue.Current.Request != null)
+        {
+            requests.Add(_queue.Current.Request);
+        }
+        QueuePersistence.Save(requests);
+        Logger.Write("update queue saved: " + requests.Count + " request(s)");
+    }
+
+    /// <summary>启动时恢复上次热更新前保存的队列，并自动接着播第一首。</summary>
+    private void RestoreQueueAfterUpdate()
+    {
+        if (_demo) return;
+        if (Environment.GetCommandLineArgs().Any(a => a.StartsWith("--fake-danmaku=", StringComparison.OrdinalIgnoreCase)))
+        {
+            QueuePersistence.Clear();
+            return;
+        }
+
+        var snapshot = QueuePersistence.Load();
+        if (snapshot == null || snapshot.Requests.Count == 0) return;
+
+        var restored = 0;
+        foreach (var request in snapshot.Requests)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Query)) continue;
+            var result = _queue.Enqueue(request, ignoreLimits: true);
+            if (result.Accepted) restored++;
+        }
+        QueuePersistence.Clear();
+        Logger.Write("update queue restored: " + restored);
+
+        if (restored > 0)
+        {
+            _tray.ShowBalloonTip(3500, "Music Toppin", "更新完成，已恢复 " + restored + " 首点歌。", ToolTipIcon.Info);
+            StartNextQueuedSong();
+        }
+    }
+
     private void ShowUpdateDialog(UpdateInfo info)
     {
         if (_updateDialogOpen) return;
@@ -1181,6 +1237,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             using (var dialog = new UpdateDialog(info, ExitApp))
             {
+                dialog.BeforeInstall = SaveQueueForUpdate;
                 dialog.ShowDialog(_hud);
             }
         }

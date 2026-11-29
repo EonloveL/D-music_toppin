@@ -16,6 +16,7 @@ namespace MusicToppin.Tests
             LyricsTests.Run();
             OverlayTests.Run();
             VoteSkipTests.Run();
+            QueuePersistenceTests.Run();
         KillTests.Run();
             return TestRun.Summarize();
         }

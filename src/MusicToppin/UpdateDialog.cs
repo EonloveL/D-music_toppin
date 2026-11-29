@@ -1,10 +1,11 @@
-namespace MusicToppin;
+﻿namespace MusicToppin;
 
 /// <summary>发现新版本时的确认窗：版本对比 + 更新说明 + 下载进度。</summary>
 internal sealed class UpdateDialog : Form
 {
     private readonly UpdateInfo _info;
     private readonly Action _onInstall;
+    public Action BeforeInstall;
     private volatile bool _closed;
     private readonly Label _status;
     private readonly ProgressBar _bar;
@@ -169,6 +170,9 @@ internal sealed class UpdateDialog : Form
                     try { File.Delete(path); } catch { }
                     return;
                 }
+
+                // 先保存点歌队列，安装重启后恢复
+                try { if (BeforeInstall != null) BeforeInstall(); } catch (Exception ex) { Logger.Write("update queue save: " + ex.Message); }
 
                 // 交给延迟批处理：等本进程退出 → /S 安装 → 重新拉起
                 Updater.ApplyAndRestart(path);

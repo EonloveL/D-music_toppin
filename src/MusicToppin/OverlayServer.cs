@@ -60,7 +60,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 5;
+    public const int PageVersion = 6;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -333,7 +333,7 @@ internal sealed class OverlayServer : IDisposable
                     }
                     if (request.Path.IndexOf("boot=1", StringComparison.Ordinal) >= 0)
                     {
-                        Logger.Write("ow page: loaded v5");
+                        Logger.Write("ow page: loaded v" + OverlayState.PageVersion);
                     }
                     body = CurrentLyricsJson();
                     contentType = "application/json; charset=utf-8";
@@ -920,7 +920,7 @@ internal sealed class OverlayServer : IDisposable
   @keyframes owBeat{0%{transform:scale(1);}35%{transform:scale(1.09,1.06);}100%{transform:scale(1);}}
   .ow-pet.pet-glow .ow-pet-img{filter:drop-shadow(0 0 14px rgba(143,184,255,.95)) drop-shadow(0 4px 8px rgba(0,0,0,.35));}
   .ow-pet.pet-hop .ow-pet-img{animation:owHop .5s cubic-bezier(.3,1.5,.4,1);}
-  @keyframes owBreathe{0%,100%{transform:scale(1,1);}50%{transform:scale(1.012,1.018);}}
+  @keyframes owBreathe{0%,100%{transform:translateY(0) scale(1,1);}50%{transform:translateY(-4px) scale(1.025,1.045);}}
   @keyframes owHop{0%,100%{transform:translateY(0);}40%{transform:translateY(-10px) scale(1.03);}}
   .ow-fx{position:absolute;left:50%;top:-6%;width:0;height:0;z-index:4;pointer-events:none;}
   .ow-fx span{position:absolute;font-size:18px;animation:owFloat 1.5s ease-out forwards;font-family:'Segoe UI Emoji','Apple Color Emoji',sans-serif;}
@@ -1286,14 +1286,13 @@ internal sealed class OverlayServer : IDisposable
   addEventListener('resize',resizeOw); resizeOw();
 
   function apply(st){
-    // 页面结构版本握手：旧页面一次 reload 换新页面，之后不再触发
-    if(st && st.pageVersion && st.pageVersion !== 5){
-      if(!sessionStorage.getItem('mt_pv')){
-        sessionStorage.setItem('mt_pv','1');
-        location.reload();
-      }
+    // 页面结构版本握手：每个目标版本只自动 reload 一次（按版本号记，而不是只记“已 reload”）
+    if(st && st.pageVersion && sessionStorage.getItem('mt_pv') !== String(st.pageVersion)){
+      try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
+      location.reload();
       return;
     }
+    if(st && st.pageVersion && st.pageVersion !== 6) return;
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
       lastToast = st.toastId;
@@ -1371,7 +1370,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=5' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=6' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

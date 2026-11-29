@@ -20,6 +20,7 @@ $sources = @(
     'Logger.cs',
     'SongRequest.cs',
     'RequestQueue.cs',
+    'QueuePersistence.cs',
     'VoteSkipTracker.cs',
     'Json.cs',
     'ResolvedSong.cs',

@@ -2,9 +2,9 @@
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
-纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.8.0**。
+纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.9.0**。
 
-图文使用说明：[docs/直播点歌机使用说明_v1.8.0.pdf](docs/直播点歌机使用说明_v1.8.0.pdf)
+图文使用说明：[docs/直播点歌机使用说明_v1.9.0.pdf](docs/直播点歌机使用说明_v1.9.0.pdf)
 
 ![击杀播报浮窗](docs/screenshots/hud-stack.png)
 
@@ -203,6 +203,12 @@ Uninstall.exe /S                                      静默卸载
 > 穿透只影响鼠标，不影响直播软件的窗口采集。
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
+## v1.9.0 新功能
+
+- **热更新保留点歌队列**：点「立即安装」后先把待播队列保存到本机，安装重启后自动恢复并接着播，最多 20 首、12 小时内有效；安装失败重启也会恢复。
+- **宠物待机动画修复**：宠物改为明显的上下浮动，不再只靠 1.2% 的呼吸缩放；礼物/上舰/击杀/鼓点反应保留。
+- **页面版本 v6**：旧浏览器源会自动 reload；若日志没有 `ow page: loaded v6`，刷新或删除重加浏览器源一次。
+
 ## v1.8.0 新功能
 
 - **多人投票切歌**：没有切歌权限的观众发「切歌」会累计不同观众的票，同一观众每首只能投一票，默认 5 票通过后自动切歌；托盘「弹幕权限 → 投票切歌」可开关、改 3/5/8/10 票。有切歌权限的观众仍一票直接切；「仅房管/关闭」策略下不接受投票。
@@ -225,7 +231,7 @@ Uninstall.exe /S                                      静默卸载
 发布方只需要挂一个静态 JSON：
 
 ```json
-{ "version": "1.8.0", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
+{ "version": "1.9.0", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
 ```
 
 - 也直接支持 GitHub Releases API（自动读 `tag_name` + `browser_download_url` + `body`）
@@ -286,8 +292,8 @@ Uninstall.exe /S                                      静默卸载
 
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
-| 安装包 | **约 1246 KB** |
-| 主程序 | **约 586 KB**（.NET Framework 4.8，系统自带运行时） |
+| 安装包 | **约 1247 KB** |
+| 主程序 | **约 589 KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB） |
 | 内存（含共享） | 56 MB |
 | CPU | 空闲 **≈0 %**（500ms 轮询 + 2 秒缓存；点歌播放时由 WebView2 占用；守望先锋模式仅在开启击杀互动/音乐律动时运行 220ms 截屏 / 60ms 音频峰值采样） |
@@ -314,9 +320,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```
-build\app\MusicToppin.exe        约 586 KB
+build\app\MusicToppin.exe        约 589 KB
 build\app\Uninstall.exe          约 15 KB
-build\MusicToppin-Setup.exe      约 1246 KB
+build\MusicToppin-Setup.exe      约 1247 KB
 ```
 
 构建链路：`toolchain.ps1` 定位 Roslyn `csc`（`Microsoft.Net.Compilers.Toolset`）、.NET Framework 4.8 引用程序集、WinRT 元数据（`Microsoft.Windows.SDK.Contracts`）→ 编译主程序（引用 `Windows.Media.winmd` 调 SMTC）→ 编译卸载器 → 打包 payload → 嵌入安装器。
@@ -360,7 +366,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（253 项：解析/队列/协议/JSON/曲源/权限）
+tests/                  单元测试（263 项：解析/队列/协议/JSON/曲源/权限）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -422,13 +428,13 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.4 默认歌单**：托盘「默认歌单」导入网易云或 QQ 音乐歌单（二选一）；默认歌单持续播放，新点歌排在当前曲目之后，点歌队列空了自动继续
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **253 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **263 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 
 > 弹幕「连上了但收不到」的完整复盘与排查方法：[docs/postmortem-danmaku.md](docs/postmortem-danmaku.md)
 
-播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。不用点歌功能时不会加载它，纯显示模式仍是 **约 586 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
+播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。不用点歌功能时不会加载它，纯显示模式仍是 **约 589 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
 - S3 剩余：Apple Music（只有试听）；酷狗/酷我按需求先不做，见 [docs/v2-sources.md](docs/v2-sources.md)
