@@ -47,7 +47,7 @@ internal sealed class QueueItem
                 case SongSource.Netease: return "网易云";
                 case SongSource.QQ: return "QQ音乐";
                 case SongSource.Bilibili: return "B站";
-                default: return "待解析";
+                default: return "自动";
             }
         }
     }

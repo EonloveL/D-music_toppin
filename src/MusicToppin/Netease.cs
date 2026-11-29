@@ -202,6 +202,13 @@ internal static class Netease
         return ParseSearch(json);
     }
 
+    /// <summary>按 id 只查详情（不取流），供外部歌词/队列预览使用。</summary>
+    internal static Candidate LookupCandidate(long id)
+    {
+        try { return LookupById(id); }
+        catch (Exception ex) { Logger.Write("netease lookup: " + ex.Message); return null; }
+    }
+
     private static Candidate LookupById(long id)
     {
         var json = Get("https://music.163.com/api/song/detail?ids=%5B" + id + "%5D");

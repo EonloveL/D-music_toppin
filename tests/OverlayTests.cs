@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 
 namespace MusicToppin.Tests
@@ -15,7 +15,8 @@ namespace MusicToppin.Tests
             TestRun.Check(page.Contains("id=\"" + "owPetImg" + "\""), "OW 单图宠物");
             TestRun.Check(page.Split(new[] { "id=\"" + "owPetImg" + "\"" }, StringSplitOptions.None).Length == 2, "OW 只有一张宠物图");
             TestRun.Check(!page.Contains("clipPath") && !page.Contains("ow-pet-tail") && !page.Contains("ow-pet-base"), "OW 无尾巴分层");
-            TestRun.Check(page.Contains("st.pageVersion"), "OW 页面版本握手");
+            TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion), "OW 页面版本握手（页面常量与服务端一致）");
+            TestRun.Check(page.Contains("?v=" + OverlayState.PageVersion), "OW 页面请求版本参数一致");
 
             long start;
             long end;

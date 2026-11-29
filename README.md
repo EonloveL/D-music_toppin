@@ -2,7 +2,7 @@
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
-纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.6.0**。
+纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.7.0**。
 
 ![击杀播报浮窗](docs/screenshots/hud-stack.png)
 
@@ -101,7 +101,7 @@
 
 > 各平台取流接口、登录方式和候选平台（酷狗、汽水、YouTube、Spotify）的可行性见 [docs/v2-sources.md](docs/v2-sources.md)。
 
-**隐私与联网**：应用不注入游戏/不读游戏内存、不需要管理员权限；会读取本机媒体元信息（SMTC / 窗口标题 / 音频会话）用于显示与切歌；登录会话只保存在本机并加密，仅在你使用对应平台取流时随请求发往该平台；默认歌单、点歌、视频小窗会访问网易云 / QQ 音乐 / B 站接口。除此之外不上传个人数据，也不含任何音乐内容。
+**隐私与联网**：应用不注入游戏/不读游戏内存、不需要管理员权限；会读取本机媒体元信息（SMTC / 窗口标题 / 音频会话）用于显示与切歌；登录会话只保存在本机并加密，仅在你使用对应平台取流时随请求发往该平台；默认歌单、点歌、视频小窗会访问网易云 / QQ 音乐 / B 站接口；Spotify 点歌授权/搜索会访问 accounts.spotify.com、api.spotify.com；守望先锋样式下外部播放器歌词会把「歌名+歌手」发给网易云/QQ 搜索歌词。除此之外不上传个人数据，也不含任何音乐内容。
 
 - 队列：同曲 5 分钟内不重复、同一人 30 秒冷却、最多 20 首、先点先放
 - **默认播放歌单（网易云 / QQ 音乐二选一）**：托盘「默认歌单」→ 设置歌单链接或 ID。默认歌单持续播放；新点歌排在当前曲目之后，点歌队列空了自动继续默认歌单的下一首。只持久化平台 ID/名称；启用时把歌单元信息读入内存，播放时逐首取直链。
@@ -201,8 +201,10 @@ Uninstall.exe /S                                      静默卸载
 > 穿透只影响鼠标，不影响直播软件的窗口采集。
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
-- **Spotify 点歌**：托盘「Spotify 点歌 → 设置 / 登录…」填 Developer App Client ID（回调 `http://127.0.0.1:4683/callback`），弹幕「点歌 sp 歌名」加入 Spotify 队列；需要 Premium。未登录/非 Premium 自动降级为外部播放器歌词显示。
-- **QQ 音乐歌词修复**：兼容 QQ 歌词接口的 JSONP 包装和 HTML 转义，QQ 点歌与外部 QQ 客户端播放都能正常显示歌词。
+## v1.7.0 新功能
+
+- **Spotify 点歌**：托盘「Spotify 点歌 → 设置 / 登录…」填 Developer App Client ID（回调 `http://127.0.0.1:4680/callback`），弹幕「点歌 sp 歌名」加入 Spotify 队列；需要 Premium。未登录/非 Premium 时命令会提示原因，守望先锋模式继续显示外部播放器歌词（如果正在播放）。
+- **QQ 音乐歌词修复**：兼容 QQ 歌词接口的 JSONP 包装和 HTML 转义，QQ 点歌可正常显示歌词；外部 QQ 客户端播放也能匹配歌词，但窗口标题通道没有播放进度，歌词不一定会跟唱滚动。
 - **点歌列表增强**：显示当前播放 + 待播队列、每首的音源平台；点歌成功提示使用「歌名 - 歌手（平台）」。
 - **浏览器源点歌列表**：样式菜单可开启，只显示在守望先锋浏览器源；支持位置（左上/右上/左下/右下）和大小（80%/100%/120%/150%），桌面浮窗不显示。
 - **守望先锋右侧卡片降级**：没有歌词时右侧不再空白，改为浅色「上一首」卡片；无上一首时显示「暂无歌词」。
@@ -215,7 +217,7 @@ Uninstall.exe /S                                      静默卸载
 发布方只需要挂一个静态 JSON：
 
 ```json
-{ "version": "1.5.4", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
+{ "version": "1.7.0", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
 ```
 
 - 也直接支持 GitHub Releases API（自动读 `tag_name` + `browser_download_url` + `body`）
@@ -276,8 +278,8 @@ Uninstall.exe /S                                      静默卸载
 
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
-| 安装包 | **约 1226 KB** |
-| 主程序 | **约 519 KB**（.NET Framework 4.8，系统自带运行时） |
+| 安装包 | **约 1244 KB** |
+| 主程序 | **约 579 KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB） |
 | 内存（含共享） | 56 MB |
 | CPU | 空闲 **≈0 %**（500ms 轮询 + 2 秒缓存；点歌播放时由 WebView2 占用；守望先锋模式仅在开启击杀互动/音乐律动时运行 220ms 截屏 / 60ms 音频峰值采样） |
@@ -304,9 +306,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```
-build\app\MusicToppin.exe        约 519 KB
+build\app\MusicToppin.exe        约 579 KB
 build\app\Uninstall.exe          约 15 KB
-build\MusicToppin-Setup.exe      约 1226 KB
+build\MusicToppin-Setup.exe      约 1244 KB
 ```
 
 构建链路：`toolchain.ps1` 定位 Roslyn `csc`（`Microsoft.Net.Compilers.Toolset`）、.NET Framework 4.8 引用程序集、WinRT 元数据（`Microsoft.Windows.SDK.Contracts`）→ 编译主程序（引用 `Windows.Media.winmd` 调 SMTC）→ 编译卸载器 → 打包 payload → 嵌入安装器。
@@ -350,7 +352,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（243 项：解析/队列/协议/JSON/曲源/权限）
+tests/                  单元测试（244 项：解析/队列/协议/JSON/曲源/权限）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -392,7 +394,9 @@ Uninstall.exe /S                              静默卸载
 - 视频小窗是**本地代理的 MP4**（画面里没有 B 站播放器 UI / 登录提示 / 小程序信息）；版权限制或 UP 主关闭站外播放的视频可能取不到流（音频不受影响）
 - **视频本地缓存**：边下边播，先缓冲 8MB 再起播；下载限速 3MB/s（避免抢游戏带宽），缓存放在 `%TEMP%\MusicToppin\video`，上限 2GB、2 天自动清理
 - **点歌人显示**：当前歌曲是观众点歌时，HUD（经典/环状）和 OBS 叠加层会显示「点歌人：xxx」
-- **歌词显示**：歌词集成在「守望先锋模式（显示歌词）」样式里，不再有独立歌词页面。托盘「样式 → 主题」可切 无装饰 / 暹罗猫 / 腊肠狗 / 德文猫 / 春节 / 圣诞 / 万圣 / 中秋 / 情人；宠物主题图放在安装目录 `assets/themes/`，节日主题用 emoji 装饰、不占体积。歌词只对本应用播放（点歌 / 默认歌单）生效，外部播放器不显示歌词
+- **歌词显示**：歌词集成在「守望先锋模式（显示歌词）」样式里，不再有独立歌词页面。托盘「样式 → 主题」可切 无装饰 / 暹罗猫 / 腊肠狗 / 德文猫 / 春节 / 圣诞 / 万圣 / 中秋 / 情人；宠物主题图放在安装目录 `assets/themes/`，节日主题用 emoji 装饰、不占体积。本应用播放（点歌 / 默认歌单）用直链歌词；守望先锋样式下，外部播放器（Spotify / Apple Music / 系统播放器）按 SMTC 歌名+歌手匹配歌词，能显示但不保证跟唱滚动（没有进度时只显示当前行/首行）
+- **Spotify 限制**：官方未在中国大陆提供服务；需要 Premium + 有活动设备才能控制播放；应用只控制 Spotify 客户端，不直接播放 Spotify 音频；歌词来自网易云/QQ 库，可能与 Spotify 版本不同
+- **点歌列表**：只在守望先锋**全屏**浏览器源显示（紧凑源 `?ow=compact` 不显示，避免压住卡片）；桌面浮窗不显示
 - 酷我经实测免费歌只有移动端能用（桌面只给 ~11 秒试听），已放弃接入
 - 抖音直播间暂不支持：链接能识别但弹幕要签名 + protobuf，后续再接（现在只支持 B 站房间号 / 链接）
 - B 站弹幕在部分房间要求**登录**（游客只收到人气包）；用「B 站：登录（扫码，弹幕用）」登录即可
@@ -410,13 +414,13 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.4 默认歌单**：托盘「默认歌单」导入网易云或 QQ 音乐歌单（二选一）；默认歌单持续播放，新点歌排在当前曲目之后，点歌队列空了自动继续
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **243 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **244 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 
 > 弹幕「连上了但收不到」的完整复盘与排查方法：[docs/postmortem-danmaku.md](docs/postmortem-danmaku.md)
 
-播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。不用点歌功能时不会加载它，纯显示模式仍是 **约 519 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
+播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。不用点歌功能时不会加载它，纯显示模式仍是 **约 579 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
 - S3 剩余：Apple Music（只有试听）；酷狗/酷我按需求先不做，见 [docs/v2-sources.md](docs/v2-sources.md)

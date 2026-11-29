@@ -113,14 +113,32 @@ internal static class QQMusic
         var end = content.LastIndexOf('}');
         if (start < 0 || end <= start) return null;
 
-        var root = Json.Parse(content.Substring(start, end - start + 1));
-        if (root == null || root["lyric"] == null) return null;
+        try
+        {
+            var root = Json.Parse(content.Substring(start, end - start + 1));
+            if (root == null || root["lyric"] == null) return null;
 
-        var lyric = root["lyric"].AsString;
-        if (string.IsNullOrWhiteSpace(lyric)) return null;
+            var lyric = root["lyric"].AsString;
+            if (string.IsNullOrWhiteSpace(lyric)) return null;
 
-        try { lyric = System.Net.WebUtility.HtmlDecode(lyric); } catch { }
-        return lyric;
+            lyric = System.Net.WebUtility.HtmlDecode(lyric);
+            // 接口若忽略 nobase64=1 会返回 base64，尝试解一次
+            if (lyric.IndexOf('[') < 0)
+            {
+                try
+                {
+                    var bytes = Convert.FromBase64String(lyric);
+                    var decoded = Encoding.UTF8.GetString(bytes);
+                    if (decoded.IndexOf('[') >= 0) lyric = decoded;
+                }
+                catch { }
+            }
+            return lyric;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>读取 QQ 音乐歌单（默认歌单用）；只取元信息，播放时再逐首取 vkey。</summary>

@@ -60,7 +60,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 3;
+    public const int PageVersion = 4;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -333,7 +333,7 @@ internal sealed class OverlayServer : IDisposable
                     }
                     if (request.Path.IndexOf("boot=1", StringComparison.Ordinal) >= 0)
                     {
-                        Logger.Write("ow page: loaded v3");
+                        Logger.Write("ow page: loaded v4");
                     }
                     body = CurrentLyricsJson();
                     contentType = "application/json; charset=utf-8";
@@ -723,6 +723,7 @@ internal sealed class OverlayServer : IDisposable
         builder.Append(",\"opacity\":").Append(state.Opacity.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"style\":").Append(state.Style);
         builder.Append(",\"playing\":").Append(state.Playing ? "true" : "false");
+        builder.Append(",\"hasTimeline\":").Append(state.HasTimeline ? "true" : "false");
         builder.Append(",\"show\":").Append(snap.Lines.Count > 0 ? "true" : "false");
         builder.Append(",\"position\":").Append(state.Position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"duration\":").Append(state.Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
@@ -1032,7 +1033,7 @@ internal sealed class OverlayServer : IDisposable
     </div>
     <div class=""ow-card ow-right"" id=""owRight"">
       <div id=""owLyricWrap"">
-        <div class=""ow-tag"">当前歌词</div>
+        <div class=""ow-tag"" id=""owLyricTag"">当前歌词</div>
         <div class=""ow-lyric"" id=""owLyric1""></div>
         <div class=""ow-lyric next"" id=""owLyric2""></div>
         <div class=""ow-meta"" id=""owNext""></div>
@@ -1122,6 +1123,7 @@ internal sealed class OverlayServer : IDisposable
   var owLyric2=document.getElementById('owLyric2');
   var owNext=document.getElementById('owNext');
   var owLyricWrap=document.getElementById('owLyricWrap');
+  var owLyricTag=document.getElementById('owLyricTag');
   var owFallback=document.getElementById('owFallback');
   var owFallbackTag=document.getElementById('owFallbackTag');
   var owPrevTitle=document.getElementById('owPrevTitle');
@@ -1284,7 +1286,7 @@ internal sealed class OverlayServer : IDisposable
 
   function apply(st){
     // 页面结构版本握手：旧页面一次 reload 换新页面，之后不再触发
-    if(st && st.pageVersion && st.pageVersion !== 3){
+    if(st && st.pageVersion && st.pageVersion !== 4){
       if(!sessionStorage.getItem('mt_pv')){
         sessionStorage.setItem('mt_pv','1');
         location.reload();
@@ -1368,7 +1370,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=3' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=4' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
@@ -1430,12 +1432,13 @@ internal sealed class OverlayServer : IDisposable
 
       owTag.textContent = st.playing ? '正在播放' : '已暂停';
       if(st.currentPlatform) owTag.textContent += ' · ' + st.currentPlatform;
+      if(owLyricTag) owLyricTag.textContent = '当前歌词' + (st.show && !st.hasTimeline ? ' · 外部播放器（无进度）' : '');
       if(st.requester) owTag.textContent += ' · 点歌人 ' + st.requester;
       owTitle.textContent = st.title || '';
       owArtist.textContent = st.artist || '';
 
       var queueItems = st.queueList || [];
-      if(!st.queueListEnabled || (queueItems.length === 0 && !st.title)){
+      if(!st.queueListEnabled || owCompact || (queueItems.length === 0 && !st.title)){
         owQueue.className = 'hidden';
       } else {
         var corner = st.queueListCorner || 'tr';
@@ -1445,7 +1448,9 @@ internal sealed class OverlayServer : IDisposable
         qScale = Math.max(0.6, Math.min(1.8, qScale));
         owQueue.style.setProperty('--q-scale', qScale);
         owQueue.style.width = (340 * qScale) + 'px';
-        owQueueTitle.textContent = '播放列表' + (queueItems.length ? ' · 队列 ' + queueItems.length + ' 首' : '');
+        var qTotal = Number(st.queueCount);
+        if(!isFinite(qTotal) || qTotal < queueItems.length) qTotal = queueItems.length;
+        owQueueTitle.textContent = '播放列表' + (qTotal ? ' · 队列 ' + qTotal + ' 首' : '');
         owQueueRows.textContent = '';
         if(st.title){
           var cur=document.createElement('div'); cur.className='q-row q-current';
@@ -1464,6 +1469,11 @@ internal sealed class OverlayServer : IDisposable
           var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp ? qp : '') + (qp && qr ? ' · ' : '') + qr;
           row.appendChild(idx); row.appendChild(name); row.appendChild(who);
           owQueueRows.appendChild(row);
+        }
+        if(qTotal > queueItems.length){
+          var more=document.createElement('div'); more.className='q-row';
+          var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - queueItems.length) + ' 首';
+          more.appendChild(mname); owQueueRows.appendChild(more);
         }
       }
 

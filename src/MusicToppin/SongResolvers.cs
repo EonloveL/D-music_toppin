@@ -41,6 +41,21 @@ internal static class SongResolvers
         if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
         if (request.Source == SongSource.Bilibili) return null;
 
+        // 点歌 id:123 是网易云歌曲 ID，不能当关键词搜索（否则会搜出无关歌曲）
+        if (request.IsId)
+        {
+            long id;
+            if (!long.TryParse(request.Query, out id) || id <= 0) return null;
+            var candidate = Netease.LookupCandidate(id);
+            if (candidate == null || string.IsNullOrWhiteSpace(candidate.Name)) return null;
+            return new ResolvedSong
+            {
+                Title = candidate.Name,
+                Artist = candidate.Artist,
+                SourceLabel = "网易云"
+            };
+        }
+
         var order = request.Source == SongSource.Auto
             ? AutoOrder(Netease.IsLoggedIn, QQMusic.Available)
             : new List<SongSource> { request.Source };

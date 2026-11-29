@@ -274,7 +274,7 @@ internal static class LyricsService
             var score = MatchScore(candidate.Name, candidate.Artist, title, artist);
             if (score > bestScore) { bestScore = score; best = candidate; }
         }
-        return bestScore >= 0 ? best : null;
+        return bestScore >= 3 ? best : null;
     }
 
     private static QQMusic.Candidate PickQQ(List<QQMusic.Candidate> candidates, string title, string artist)
@@ -287,7 +287,7 @@ internal static class LyricsService
             var score = MatchScore(candidate.Name, candidate.Artist, title, artist);
             if (score > bestScore) { bestScore = score; best = candidate; }
         }
-        return bestScore >= 0 ? best : null;
+        return bestScore >= 3 ? best : null;
     }
 
     private static int MatchScore(string candidateName, string candidateArtist, string title, string artist)

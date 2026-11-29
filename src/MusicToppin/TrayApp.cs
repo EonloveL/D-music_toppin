@@ -569,6 +569,8 @@ internal sealed class TrayApp : ApplicationContext
             ClientId = _settings.SpotifyClientId ?? "",
             RefreshToken = _settings.SpotifyRefreshToken ?? ""
         };
+        _spotify.RefreshTokenChanged += token =>
+            _ui.Post(_ => SaveSpotifySettings(_spotify.ClientId, token), null);
 
         SyncInteractionTimers();
 
@@ -702,6 +704,11 @@ internal sealed class TrayApp : ApplicationContext
     private KillDetector _killDetector;
     private BeatTracker _beatTracker;
     private SpotifyClient _spotify;
+    private readonly System.Collections.Generic.Dictionary<string, DateTime> _spotifyUserLastUtc =
+        new System.Collections.Generic.Dictionary<string, DateTime>(StringComparer.Ordinal);
+    private readonly System.Collections.Generic.Dictionary<string, DateTime> _spotifySongLastUtc =
+        new System.Collections.Generic.Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+    private readonly object _spotifyCooldownGate = new object();
     private string _beatSongKey = "";
     private string _fakeExternalTitle = "";
     private string _fakeExternalArtist = "";
@@ -2897,9 +2904,15 @@ internal sealed class TrayApp : ApplicationContext
         {
             _lastRequestResult = "已入队（第 " + result.Position + " 位）：" + request.SourceLabel + " " + request.Query;
             Logger.Write("song request: " + message.UserName + " -> " + request.SourceLabel + " " + request.Query + " (#" + result.Position + ")");
+            var pendingPlatform = result.Item.Platform;
+            var pendingText = "已加入队列（第 " + result.Position + " 位）：正在解析歌名…" +
+                              (string.IsNullOrWhiteSpace(pendingPlatform) ? "" : "（" + pendingPlatform + "）");
+            _lastRequestResult = pendingText;
+            ShowOverlayToast(pendingText);
+            LiveNotify("已加入点歌队列（第 " + result.Position + " 位）", pendingText, ToolTipIcon.Info);
             UpdateQueueMenu();
             StartNextQueuedSong();
-            _ = ResolveQueueDisplayAsync(result.Item, message, result.Position);
+            _ = ResolveQueueDisplayAsync(result.Item);
         }
         else
         {
@@ -3327,9 +3340,9 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>入队后只搜元信息，更新列表并用「歌名 - 歌手（平台）」弹成功提示，不回显原始弹幕。</summary>
-    private async Task ResolveQueueDisplayAsync(QueueItem item, DanmakuMessage message, int position)
+    private async Task ResolveQueueDisplayAsync(QueueItem item)
     {
-        if (item == null) return;
+        if (item == null || item.Resolved) return;
         try
         {
             var preview = await Task.Run(() => SongResolvers.Preview(item.Request));
@@ -3348,12 +3361,12 @@ internal sealed class TrayApp : ApplicationContext
         _ui.Post(_ =>
         {
             RefreshOverlaySnapshot();
+            if (item.Resolved) return;
             var name = string.IsNullOrWhiteSpace(item.DisplayName) ? (item.Request != null ? item.Request.Query : "") : item.DisplayName;
             var platform = item.Platform;
-            var text = "已加入队列（第 " + position + " 位）：" + name + (string.IsNullOrWhiteSpace(platform) ? "" : "（" + platform + "）");
+            var text = "已加入队列：" + name + (string.IsNullOrWhiteSpace(platform) ? "" : "（" + platform + "）");
             _lastRequestResult = text;
             ShowOverlayToast(text);
-            LiveNotify("已加入点歌队列（第 " + position + " 位）", text, ToolTipIcon.Info);
         }, null);
     }
 
@@ -3576,6 +3589,35 @@ internal sealed class TrayApp : ApplicationContext
         string query;
         if (message == null || !TryParseSpotifyQuery(message.Text, out query)) return false;
         if (!CanUserRequestSong(message)) return true;
+
+        if (!message.IsLocalTest)
+        {
+            var now = DateTime.UtcNow;
+            var userKey = message.Uid > 0 ? "u:" + message.Uid : "n:" + (message.UserName ?? "");
+            var songKey = query.Trim().ToLowerInvariant();
+            lock (_spotifyCooldownGate)
+            {
+                DateTime lastUser;
+                if (_spotifyUserLastUtc.TryGetValue(userKey, out lastUser) &&
+                    (now - lastUser).TotalSeconds < 30)
+                {
+                    SpotifyToast("Spotify 点歌冷却中：同一观众 30 秒内只能点一次。");
+                    return true;
+                }
+                DateTime lastSong;
+                if (_spotifySongLastUtc.TryGetValue(songKey, out lastSong) &&
+                    (now - lastSong).TotalMinutes < 5)
+                {
+                    SpotifyToast("这首歌刚刚点过，5 分钟内不能重复点。");
+                    return true;
+                }
+                if (_spotifyUserLastUtc.Count > 200) _spotifyUserLastUtc.Clear();
+                if (_spotifySongLastUtc.Count > 200) _spotifySongLastUtc.Clear();
+                _spotifyUserLastUtc[userKey] = now;
+                _spotifySongLastUtc[songKey] = now;
+            }
+        }
+
         _ = HandleSpotifyRequestAsync(message, query);
         return true;
     }

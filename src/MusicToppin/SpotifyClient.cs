@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
@@ -16,7 +16,7 @@ namespace MusicToppin;
 /// </summary>
 internal sealed class SpotifyClient
 {
-    public const int RedirectPort = 4683;
+    public const int RedirectPort = 4680;
     public static string RedirectUri
     {
         get { return "http://127.0.0.1:" + RedirectPort + "/callback"; }
@@ -28,6 +28,9 @@ internal sealed class SpotifyClient
 
     public string ClientId = "";
     public string RefreshToken = "";
+
+    /// <summary>refresh token 被 Spotify 轮换时通知上层保存（否则重启后失效）。</summary>
+    public event Action<string> RefreshTokenChanged;
 
     public bool HasLogin
     {
@@ -99,7 +102,10 @@ internal sealed class SpotifyClient
             using (var stream = client.GetStream())
             {
                 var buffer = new byte[8192];
-                var read = await stream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+                var readTask = stream.ReadAsync(buffer, 0, buffer.Length);
+                var readDone = await Task.WhenAny(readTask, Task.Delay(5000)).ConfigureAwait(false);
+                if (readDone != readTask) return "Spotify 回调连接超时，请重试";
+                var read = await readTask.ConfigureAwait(false);
                 var request = Encoding.ASCII.GetString(buffer, 0, Math.Max(0, read));
                 var firstLine = request.Split('\n')[0].Trim();
                 var parts = firstLine.Split(' ');
@@ -165,8 +171,15 @@ internal sealed class SpotifyClient
             return status;
         }
 
-        var root = Json.Parse(result.Body);
-        status.Product = root != null && root["product"] != null ? root["product"].AsString : "";
+        try
+        {
+            var root = Json.Parse(result.Body);
+            status.Product = root != null && root["product"] != null ? root["product"].AsString : "";
+        }
+        catch (Exception ex)
+        {
+            status.Error = "Spotify 响应格式异常：" + ex.Message;
+        }
         return status;
     }
 
@@ -187,7 +200,9 @@ internal sealed class SpotifyClient
             return track;
         }
 
-        var root = Json.Parse(result.Body);
+        JsonValue root;
+        try { root = Json.Parse(result.Body); }
+        catch (Exception ex) { track.Error = "Spotify 响应格式异常：" + ex.Message; return track; }
         var items = root != null && root["tracks"] != null ? root["tracks"]["items"] : null;
         if (items == null || items.Kind != JsonKind.Array || items.Count == 0)
         {
@@ -223,6 +238,7 @@ internal sealed class SpotifyClient
         var url = "https://api.spotify.com/v1/me/player/queue?uri=" + Uri.EscapeDataString(uri);
         var result = await RequestAsync(HttpMethod.Post, url, null).ConfigureAwait(false);
         if (result.Status == 204 || result.Status == 200) return "";
+        if (result.Status == 429) return "Spotify 请求过快，请稍后再试";
         if (result.Status == 404) return "Spotify 当前没有活动设备：先打开 Spotify 播放任意歌曲再点歌";
         if (result.Status == 403) return "Spotify 拒绝控制播放：需要 Premium 账号";
         return SpotifyError(result.Body, result.Status);
@@ -243,7 +259,11 @@ internal sealed class SpotifyClient
         if (token.ContainsKey("error") || !token.ContainsKey("access_token")) return false;
         _accessToken = token["access_token"];
         if (token.ContainsKey("refresh_token") && !string.IsNullOrEmpty(token["refresh_token"]))
+        {
             RefreshToken = token["refresh_token"];
+            var changed = RefreshTokenChanged;
+            if (changed != null) { try { changed(RefreshToken); } catch { } }
+        }
         _accessExpiryUtc = DateTime.UtcNow.AddSeconds(ParseInt(token, "expires_in", 3600));
         return true;
     }

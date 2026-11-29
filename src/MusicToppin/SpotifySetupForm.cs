@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -61,7 +61,7 @@ internal sealed class SpotifySetupForm : Form
         Controls.Add(check);
         Controls.Add(logout);
         Controls.Add(close);
-        AcceptButton = close;
+        AcceptButton = login;
         CancelButton = close;
 
         _status = new Label
