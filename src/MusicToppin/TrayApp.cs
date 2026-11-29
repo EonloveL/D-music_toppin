@@ -12,6 +12,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ContextMenuStrip _menu;
     private readonly HudForm _hud;
     private readonly SynchronizationContext _ui;
+    private readonly int _uiThreadId;
     private readonly NowPlayingService? _service;
     private readonly System.Windows.Forms.Timer _idleTimer;
     private readonly System.Windows.Forms.Timer _relockTimer;
@@ -54,6 +55,7 @@ internal sealed class TrayApp : ApplicationContext
         _demo = demo;
         _demoFast = demoFast;
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+        _uiThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
         _settings = AppSettings.Load();
 
         Logger.Write("args: " + string.Join(" | ", Environment.GetCommandLineArgs()));
@@ -1178,10 +1180,12 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>热更新/重启前把待播队列落盘，安装重启后恢复，避免更新丢点歌。</summary>
     private void SaveQueueForUpdate()
     {
-        // Updater 在后台线程回调，队列只能在 UI 线程枚举，避免 Collection was modified 或读到半成品
-        if (_hud != null && _hud.InvokeRequired)
+        // Updater 在后台线程回调；队列只能在 UI 线程枚举。
+        // 不依赖 HUD 句柄（HUD 可能从未显示），用启动时记录的 UI 线程 ID + SynchronizationContext。
+        if (System.Threading.Thread.CurrentThread.ManagedThreadId != _uiThreadId)
         {
-            _hud.Invoke(new Action(SaveQueueForUpdate));
+            try { _ui.Send(_ => SaveQueueForUpdate(), null); }
+            catch (Exception ex) { Logger.Write("update queue marshal: " + ex.Message); }
             return;
         }
 
@@ -1194,6 +1198,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         var saved = QueuePersistence.Save(requests);
         Logger.Write("update queue " + (saved ? "saved: " : "save failed: ") + requests.Count + " request(s)");
+        if (!saved) ShowOverlayToast("点歌队列保存失败，更新后可能无法恢复待播歌曲");
     }
 
     /// <summary>启动时恢复上次热更新前保存的队列，并自动接着播第一首。</summary>
