@@ -224,6 +224,9 @@ internal sealed class TrayApp : ApplicationContext
         styleMenu.DropDownItems.Add(_itemVinyl);
         styleMenu.DropDownItems.Add(BuildLyricsThemeMenu());
         styleMenu.DropDownItems.Add(BuildAlignMenu());
+        _itemQueueListOverlay = new ToolStripMenuItem("浏览器源显示点歌列表", null, (_, _) => ToggleQueueList()) { Checked = _settings.QueueListEnabled };
+        styleMenu.DropDownItems.Add(_itemQueueListOverlay);
+        styleMenu.DropDownItems.Add(BuildQueueListMenu());
 
         var interactMenu = new ToolStripMenuItem("击杀互动");
         _itemKillEnable = new ToolStripMenuItem("启用击杀互动", null, (_, _) => ToggleKillInteraction()) { Checked = _settings.KillInteraction };
@@ -556,6 +559,7 @@ internal sealed class TrayApp : ApplicationContext
         var killRegion = ParseKillRegion(_settings.KillRegion);
         if (killRegion.HasValue) _killDetector.Region = killRegion.Value;
         _killDetector.Hit += OnKillDetected;
+        _queue.Changed += () => _ui.Post(_ => RefreshOverlaySnapshot(), null);
 
         _beatTracker = new BeatTracker();
         _beatTracker.Beat += OnBeatDetected;
@@ -703,6 +707,7 @@ internal sealed class TrayApp : ApplicationContext
     private string _fakeExternalArtist = "";
     private bool _beatWasPlaying;
     private ToolStripMenuItem _itemBeatSync;
+    private ToolStripMenuItem _itemQueueListOverlay;
     private ToolStripMenuItem _itemSkipPolicy;
     private ToolStripMenuItem _itemRequestPolicy;
     private ToolStripMenuItem _permissionMenu;
@@ -3373,6 +3378,10 @@ internal sealed class TrayApp : ApplicationContext
             NextTitle = np.NextTitle ?? "",
             NextArtist = np.NextArtist ?? "",
             QueueCount = np.QueueCount,
+            QueueListEnabled = _settings.QueueListEnabled,
+            QueueListCorner = _settings.QueueListCorner ?? "tr",
+            QueueListScale = _settings.QueueListScale / 100.0,
+            QueueList = _settings.QueueListEnabled ? BuildQueueListSnapshot(_queue) : new System.Collections.Generic.List<OverlayQueueItem>(),
             Toast = DateTime.UtcNow < _toastUntilUtc ? _toastText : "",
             ToastId = _toastId,
             VideoBvid = _videoBvid,
@@ -3651,6 +3660,96 @@ internal sealed class TrayApp : ApplicationContext
                                     region.HasValue && _killDetector.HasTemplate;
         }
     }
+    private static System.Collections.Generic.List<OverlayQueueItem> BuildQueueListSnapshot(RequestQueue queue)
+    {
+        var list = new System.Collections.Generic.List<OverlayQueueItem>();
+        if (queue == null) return list;
+        var items = queue.Items;
+        var max = Math.Min(8, items.Count);
+        for (var i = 0; i < max; i++)
+        {
+            list.Add(new OverlayQueueItem
+            {
+                Title = items[i].DisplayName ?? "",
+                Requester = items[i].Requester ?? ""
+            });
+        }
+        return list;
+    }
+
+    private void ToggleQueueList()
+    {
+        _settings.QueueListEnabled = !_settings.QueueListEnabled;
+        _settings.Save();
+        if (_itemQueueListOverlay != null) _itemQueueListOverlay.Checked = _settings.QueueListEnabled;
+        RefreshOverlaySnapshot();
+        _tray.ShowBalloonTip(3000, "Music Toppin",
+            _settings.QueueListEnabled ? "点歌列表已开启：只显示在浏览器源（OBS/直播姬），桌面浮窗不显示。" : "点歌列表已关闭。",
+            ToolTipIcon.Info);
+    }
+
+    private ToolStripMenuItem BuildQueueListMenu()
+    {
+        var menu = new ToolStripMenuItem("点歌列表");
+        var position = new ToolStripMenuItem("位置");
+        var positions = new[]
+        {
+            new { Key = "tl", Label = "左上" },
+            new { Key = "tr", Label = "右上" },
+            new { Key = "bl", Label = "左下" },
+            new { Key = "br", Label = "右下" }
+        };
+        foreach (var item in positions)
+        {
+            var key = item.Key;
+            position.DropDownItems.Add(new ToolStripMenuItem(item.Label, null, (_, _) => SetQueueListCorner(key)) { Tag = key });
+        }
+        var size = new ToolStripMenuItem("大小");
+        var sizes = new[] { 80, 100, 120, 150 };
+        var labels = new[] { "小 80%", "标准 100%", "大 120%", "特大 150%" };
+        for (var i = 0; i < sizes.Length; i++)
+        {
+            var value = sizes[i];
+            size.DropDownItems.Add(new ToolStripMenuItem(labels[i], null, (_, _) => SetQueueListScale(value)) { Tag = value });
+        }
+        menu.DropDownItems.Add(position);
+        menu.DropDownItems.Add(size);
+        menu.DropDownOpening += (_, _) =>
+        {
+            foreach (ToolStripMenuItem item in position.DropDownItems)
+                item.Checked = string.Equals((string)item.Tag, _settings.QueueListCorner ?? "tr", StringComparison.Ordinal);
+            foreach (ToolStripMenuItem item in size.DropDownItems)
+                item.Checked = (int)item.Tag == _settings.QueueListScale;
+            menu.Text = "点歌列表：" + DescribeQueueListCorner(_settings.QueueListCorner) + " / " + _settings.QueueListScale + "%";
+        };
+        return menu;
+    }
+
+    private static string DescribeQueueListCorner(string key)
+    {
+        switch (key)
+        {
+            case "tl": return "左上";
+            case "bl": return "左下";
+            case "br": return "右下";
+            default: return "右上";
+        }
+    }
+
+    private void SetQueueListCorner(string key)
+    {
+        _settings.QueueListCorner = key;
+        _settings.Save();
+        RefreshOverlaySnapshot();
+    }
+
+    private void SetQueueListScale(int percent)
+    {
+        _settings.QueueListScale = Math.Max(60, Math.Min(180, percent));
+        _settings.Save();
+        RefreshOverlaySnapshot();
+    }
+
     private void ToggleKillInteraction()
     {
         if (!_settings.KillInteraction)

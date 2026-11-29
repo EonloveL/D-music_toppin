@@ -96,6 +96,15 @@ internal sealed class AppSettings
     /// <summary>Spotify refresh token（DPAPI 加密保存）。</summary>
     public string SpotifyRefreshToken = "";
 
+    /// <summary>守望先锋浏览器源显示点歌列表（桌面浮窗不显示）。</summary>
+    public bool QueueListEnabled;
+
+    /// <summary>点歌列表位置：tl / tr / bl / br。</summary>
+    public string QueueListCorner = "tr";
+
+    /// <summary>点歌列表大小（百分比 60-180）。</summary>
+    public int QueueListScale = 100;
+
     /// <summary>弹幕点歌权限：0 = 所有人，1 = 粉丝团灯牌或舰长（默认），2 = 仅舰长，3 = 关闭。</summary>
     public int RequestPolicy = 1;
 
@@ -205,6 +214,9 @@ internal sealed class AppSettings
                 s.BeatSync = ReadInt(key, "BeatSync", 1) == 1;
                 s.SpotifyClientId = ReadString(key, "SpotifyClientId", "");
                 s.SpotifyRefreshToken = Secrets.Unprotect(ReadString(key, "SpotifyRefreshToken", ""));
+                s.QueueListEnabled = ReadInt(key, "QueueListEnabled", 0) == 1;
+                s.QueueListCorner = ReadString(key, "QueueListCorner", "tr");
+                s.QueueListScale = Math.Max(60, Math.Min(180, ReadInt(key, "QueueListScale", 100)));
 
                 s.SkipPolicy = ReadInt(key, "SkipPolicy", 1);
                 s.RequestPolicy = ReadInt(key, "RequestPolicy", 1);
@@ -365,6 +377,9 @@ internal sealed class AppSettings
                 WriteInt(key, "BeatSync", BeatSync ? 1 : 0);
                 WriteString(key, "SpotifyClientId", SpotifyClientId ?? "");
                 WriteString(key, "SpotifyRefreshToken", Secrets.Protect(SpotifyRefreshToken ?? ""));
+                WriteInt(key, "QueueListEnabled", QueueListEnabled ? 1 : 0);
+                WriteString(key, "QueueListCorner", QueueListCorner ?? "tr");
+                WriteInt(key, "QueueListScale", QueueListScale);
                 WriteInt(key, "SkipPolicy", SkipPolicy);
                 WriteInt(key, "RequestPolicy", RequestPolicy);
                 WriteInt(key, "RemovePolicy", RemovePolicy);

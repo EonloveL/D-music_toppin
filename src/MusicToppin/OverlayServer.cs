@@ -35,6 +35,12 @@ internal sealed class OverlayState
     public string NextArtist = "";
     public int QueueCount;
 
+    /// <summary>守望先锋浏览器源的点歌列表（桌面浮窗不显示）。</summary>
+    public bool QueueListEnabled;
+    public string QueueListCorner = "tr";
+    public double QueueListScale = 1.0;
+    public List<OverlayQueueItem> QueueList = new List<OverlayQueueItem>();
+
     /// <summary>给观众看的提示（点歌成功 / 放不了），6 秒内有效；ToastId 变化时前端才重新弹。</summary>
     public string Toast = "";
     public int ToastId;
@@ -88,6 +94,10 @@ internal sealed class OverlayState
         builder.Append(",\"beatEpochMs\":").Append(BeatEpochMs);
         builder.Append(",\"beatCount\":").Append(BeatCount);
         builder.Append(",\"queueCount\":").Append(QueueCount);
+        builder.Append(",\"queueListEnabled\":").Append(QueueListEnabled ? "true" : "false");
+        AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
+        builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+        QueueJson.AppendTo(builder, QueueList);
         builder.Append(",\"toastId\":").Append(ToastId);
         builder.Append(",\"style\":").Append(Style);
         builder.Append(",\"playing\":").Append(Playing ? "true" : "false");
@@ -147,6 +157,33 @@ internal sealed class OverlayState
 /// 桌面浮窗可以随时隐藏，浏览器源仍然独立显示——正好满足"主播看不到、观众看得到"。
 /// 用 TcpListener 自己实现最小 HTTP，避免 HttpListener 需要 URL ACL（普通权限跑不起来）。
 /// </summary>
+internal sealed class OverlayQueueItem
+{
+    public string Title = "";
+    public string Requester = "";
+}
+
+internal static class QueueJson
+{
+    internal static void AppendTo(StringBuilder builder, List<OverlayQueueItem> items)
+    {
+        builder.Append(",\"queueList\":[");
+        if (items != null)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (i > 0) builder.Append(',');
+                var item = new StringBuilder("{");
+                OverlayState.AppendString(item, "title", items[i].Title ?? "");
+                OverlayState.AppendString(item, "requester", items[i].Requester ?? "");
+                item.Append('}');
+                builder.Append(item);
+            }
+        }
+        builder.Append(']');
+    }
+}
+
 internal sealed class OverlayServer : IDisposable
 {
     private readonly Func<OverlayState> _stateProvider;
@@ -685,6 +722,10 @@ internal sealed class OverlayServer : IDisposable
         builder.Append(",\"position\":").Append(state.Position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"duration\":").Append(state.Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"queueCount\":").Append(state.QueueCount);
+        builder.Append(",\"queueListEnabled\":").Append(state.QueueListEnabled ? "true" : "false");
+        OverlayState.AppendString(builder, "queueListCorner", state.QueueListCorner ?? "tr");
+        builder.Append(",\"queueListScale\":").Append(state.QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+        QueueJson.AppendTo(builder, state.QueueList);
         builder.Append(",\"version\":").Append(snap.Version);
         builder.Append(',');
         OverlayState.AppendLyricLines(builder, snap.Lines);
@@ -904,6 +945,19 @@ internal sealed class OverlayServer : IDisposable
   .ow-right.fallback .ow-fb-title{font-size:19px;font-weight:600;line-height:1.35;color:#dfe7f3;overflow-wrap:anywhere;}
   .ow-right.fallback .ow-fb-artist{font-size:14px;color:#9fb0c6;margin-top:5px;overflow-wrap:anywhere;}
   .ow-fallback.hidden{display:none;}
+  /* 点歌列表（仅浏览器源；位置和大小可配） */
+  #owQueue{position:fixed;z-index:9;width:340px;padding:10px 14px;border-radius:12px;background:rgba(14,17,23,.82);
+    box-shadow:0 0 0 1px rgba(255,255,255,.10);color:#eaf2ff;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;}
+  #owQueue.hidden{display:none;}
+  #owQueue.q-tl{left:24px;top:24px;}
+  #owQueue.q-tr{right:24px;top:24px;}
+  #owQueue.q-bl{left:24px;bottom:24px;}
+  #owQueue.q-br{right:24px;bottom:24px;}
+  #owQueue .q-title{font-size:calc(var(--q-scale,1) * 12px);color:#a9bdd9;letter-spacing:1px;margin-bottom:6px;}
+  #owQueue .q-row{display:flex;gap:8px;font-size:calc(var(--q-scale,1) * 14px);line-height:1.5;color:#dfe7f3;white-space:nowrap;overflow:hidden;}
+  #owQueue .q-idx{color:#8ea1b8;width:calc(var(--q-scale,1) * 16px);flex:none;}
+  #owQueue .q-name{flex:1;overflow:hidden;text-overflow:ellipsis;}
+  #owQueue .q-who{color:#9fb0c6;font-size:calc(var(--q-scale,1) * 12px);flex:none;max-width:calc(var(--q-scale,1) * 120px);overflow:hidden;text-overflow:ellipsis;}
 
   /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素） */
   #vinyl{display:none;position:fixed;left:0;top:0;right:0;bottom:0;align-items:center;justify-content:center;font-family:'Microsoft YaHei UI',sans-serif;}
@@ -984,6 +1038,10 @@ internal sealed class OverlayServer : IDisposable
     </div>
     <div class=""ow-toast"" id=""owToast""></div>
   </div>
+  <div id=""owQueue"" class=""hidden"">
+    <div class=""q-title"" id=""owQueueTitle"">点歌队列</div>
+    <div id=""owQueueRows""></div>
+  </div>
 </div>
 <div id=""vinyl"">
   <div class=""vcard"" id=""vCard"">
@@ -1050,6 +1108,9 @@ internal sealed class OverlayServer : IDisposable
   var owFill=document.getElementById('owFill');
   var owPos=document.getElementById('owPos');
   var owDur=document.getElementById('owDur');
+  var owQueue=document.getElementById('owQueue');
+  var owQueueTitle=document.getElementById('owQueueTitle');
+  var owQueueRows=document.getElementById('owQueueRows');
   var owLyric1=document.getElementById('owLyric1');
   var owLyric2=document.getElementById('owLyric2');
   var owNext=document.getElementById('owNext');
@@ -1364,6 +1425,29 @@ internal sealed class OverlayServer : IDisposable
       if(st.requester) owTag.textContent += ' · 点歌人 ' + st.requester;
       owTitle.textContent = st.title || '';
       owArtist.textContent = st.artist || '';
+
+      var queueItems = st.queueList || [];
+      if(!st.queueListEnabled || queueItems.length === 0){
+        owQueue.className = 'hidden';
+      } else {
+        var corner = st.queueListCorner || 'tr';
+        owQueue.className = 'q-' + (corner === 'tl' || corner === 'bl' || corner === 'br' ? corner : 'tr');
+        var qScale = Number(st.queueListScale);
+        if(!isFinite(qScale)) qScale = 1;
+        qScale = Math.max(0.6, Math.min(1.8, qScale));
+        owQueue.style.setProperty('--q-scale', qScale);
+        owQueue.style.width = (340 * qScale) + 'px';
+        owQueueTitle.textContent = '点歌队列 · ' + queueItems.length + ' 首';
+        owQueueRows.textContent = '';
+        for(var qi=0;qi<queueItems.length && qi<8;qi++){
+          var row=document.createElement('div'); row.className='q-row';
+          var idx=document.createElement('span'); idx.className='q-idx'; idx.textContent=(qi+1)+'.';
+          var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
+          var who=document.createElement('span'); who.className='q-who'; who.textContent=queueItems[qi].requester || '';
+          row.appendChild(idx); row.appendChild(name); row.appendChild(who);
+          owQueueRows.appendChild(row);
+        }
+      }
 
       if(theme !== lastOwTheme){
         lastOwTheme = theme;

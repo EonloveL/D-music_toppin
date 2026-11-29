@@ -202,6 +202,7 @@ Uninstall.exe /S                                      静默卸载
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
 - **Spotify 点歌**：托盘「Spotify 点歌 → 设置 / 登录…」填 Developer App Client ID（回调 `http://127.0.0.1:4683/callback`），弹幕「点歌 sp 歌名」加入 Spotify 队列；需要 Premium。未登录/非 Premium 自动降级为外部播放器歌词显示。
+- **浏览器源点歌列表**：样式菜单可开启，只显示在守望先锋浏览器源；支持位置（左上/右上/左下/右下）和大小（80%/100%/120%/150%），桌面浮窗不显示。
 - **守望先锋右侧卡片降级**：没有歌词时右侧不再空白，改为浅色「上一首」卡片；无上一首时显示「暂无歌词」。
 - **外部播放器歌词**：守望先锋模式下，Spotify / Apple Music 等非本应用播放时，按 SMTC 歌名+歌手从网易云/QQ 歌词库匹配并显示同步歌词。
 
