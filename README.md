@@ -2,9 +2,9 @@
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
-纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.9.0**。
+纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.9.1**。
 
-图文使用说明：[docs/直播点歌机使用说明_v1.9.0.pdf](docs/直播点歌机使用说明_v1.9.0.pdf)
+图文使用说明：[docs/直播点歌机使用说明_v1.9.1.pdf](docs/直播点歌机使用说明_v1.9.1.pdf)
 
 ![击杀播报浮窗](docs/screenshots/hud-stack.png)
 
@@ -203,6 +203,12 @@ Uninstall.exe /S                                      静默卸载
 > 穿透只影响鼠标，不影响直播软件的窗口采集。
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
+## v1.9.1 修复
+
+- 热更新只保存待播队列（队列满 20 首也不会丢歌；正在播的那首不跨重启恢复）。
+- 安装启动失败会清理快照，避免下次普通重启重复恢复；空/损坏/缺少保存时间的快照不再恢复。
+- 页面 v6 首次加载不再多刷新一次；只有服务端版本变化时自动 reload。
+
 ## v1.9.0 新功能
 
 - **热更新保留点歌队列**：点「立即安装」后先把待播队列保存到本机，安装重启后自动恢复并接着播，最多 20 首、12 小时内有效；安装失败重启也会恢复。
@@ -231,7 +237,7 @@ Uninstall.exe /S                                      静默卸载
 发布方只需要挂一个静态 JSON：
 
 ```json
-{ "version": "1.9.0", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
+{ "version": "1.9.1", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
 ```
 
 - 也直接支持 GitHub Releases API（自动读 `tag_name` + `browser_download_url` + `body`）
@@ -293,7 +299,7 @@ Uninstall.exe /S                                      静默卸载
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
 | 安装包 | **约 1247 KB** |
-| 主程序 | **约 589 KB**（.NET Framework 4.8，系统自带运行时） |
+| 主程序 | **约 590 KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB） |
 | 内存（含共享） | 56 MB |
 | CPU | 空闲 **≈0 %**（500ms 轮询 + 2 秒缓存；点歌播放时由 WebView2 占用；守望先锋模式仅在开启击杀互动/音乐律动时运行 220ms 截屏 / 60ms 音频峰值采样） |
@@ -320,8 +326,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```
-build\app\MusicToppin.exe        约 589 KB
-build\app\Uninstall.exe          约 15 KB
+build\app\MusicToppin.exe        约 590 KB
+build\app\Uninstall.exe          约 16.5 KB
 build\MusicToppin-Setup.exe      约 1247 KB
 ```
 
@@ -434,7 +440,7 @@ Uninstall.exe /S                              静默卸载
 
 > 弹幕「连上了但收不到」的完整复盘与排查方法：[docs/postmortem-danmaku.md](docs/postmortem-danmaku.md)
 
-播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。不用点歌功能时不会加载它，纯显示模式仍是 **约 589 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
+播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。不用点歌功能时不会加载它，纯显示模式仍是 **约 590 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
 - S3 剩余：Apple Music（只有试听）；酷狗/酷我按需求先不做，见 [docs/v2-sources.md](docs/v2-sources.md)

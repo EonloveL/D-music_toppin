@@ -1286,13 +1286,18 @@ internal sealed class OverlayServer : IDisposable
   addEventListener('resize',resizeOw); resizeOw();
 
   function apply(st){
-    // 页面结构版本握手：每个目标版本只自动 reload 一次（按版本号记，而不是只记“已 reload”）
-    if(st && st.pageVersion && sessionStorage.getItem('mt_pv') !== String(st.pageVersion)){
-      try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
-      location.reload();
-      return;
+    // 页面结构版本握手：页面常量一致时不 reload；只有服务端版本更新时才按版本号 reload 一次
+    if(st && st.pageVersion){
+      var mtPv = sessionStorage.getItem('mt_pv');
+      if(st.pageVersion !== 6){
+        if(mtPv !== String(st.pageVersion)){
+          try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
+          location.reload();
+        }
+        return;
+      }
+      if(mtPv !== '6'){ try { sessionStorage.setItem('mt_pv','6'); } catch(e) {} }
     }
-    if(st && st.pageVersion && st.pageVersion !== 6) return;
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
       lastToast = st.toastId;

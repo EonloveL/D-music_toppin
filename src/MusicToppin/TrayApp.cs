@@ -1207,7 +1207,12 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         var snapshot = QueuePersistence.Load();
-        if (snapshot == null || snapshot.Requests.Count == 0) return;
+        if (snapshot == null) return;
+        if (snapshot.Requests.Count == 0)
+        {
+            QueuePersistence.Clear();
+            return;
+        }
 
         var restored = 0;
         foreach (var request in snapshot.Requests)

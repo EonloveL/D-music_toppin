@@ -73,7 +73,7 @@ internal static class QueuePersistence
             var line = rawLine.TrimEnd('\r');
             if (line.Length == 0) continue;
 
-            if (line.StartsWith(Header, StringComparison.Ordinal))
+            if (string.Equals(line, Header, StringComparison.Ordinal))
             {
                 hasHeader = true;
                 continue;
@@ -152,7 +152,11 @@ internal static class QueuePersistence
             if (!File.Exists(path)) return null;
 
             var snapshot = Decode(File.ReadAllText(path, Encoding.UTF8));
-            if (snapshot == null) return null;
+            if (snapshot == null || snapshot.SavedAtUtc == default(DateTime))
+            {
+                Clear();
+                return null;
+            }
 
             // 太旧的队列不恢复，避免几天后突然放观众很久以前点的歌
             if (snapshot.SavedAtUtc != default(DateTime) &&
