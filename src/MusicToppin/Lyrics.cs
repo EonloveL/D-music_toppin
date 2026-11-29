@@ -249,6 +249,9 @@ internal static class LyricsService
         }
         catch (Exception ex) { Logger.Write("external lyrics netease: " + ex.Message); }
 
+        // 已经切歌就不要再打 QQ 接口，省一次 12 秒超时的请求
+        if (!IsCurrentKey(key)) return new List<LyricLine>();
+
         try
         {
             var candidates = QQMusic.SearchTracks(query);
@@ -262,6 +265,11 @@ internal static class LyricsService
         catch (Exception ex) { Logger.Write("external lyrics qq: " + ex.Message); }
 
         return new List<LyricLine>();
+    }
+
+    private static bool IsCurrentKey(string key)
+    {
+        lock (Sync) return string.Equals(_key, key, StringComparison.Ordinal);
     }
 
     private static Netease.Candidate PickNetease(List<Netease.Candidate> candidates, string title, string artist)

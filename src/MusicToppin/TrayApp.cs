@@ -2905,14 +2905,18 @@ internal sealed class TrayApp : ApplicationContext
             _lastRequestResult = "已入队（第 " + result.Position + " 位）：" + request.SourceLabel + " " + request.Query;
             Logger.Write("song request: " + message.UserName + " -> " + request.SourceLabel + " " + request.Query + " (#" + result.Position + ")");
             var pendingPlatform = result.Item.Platform;
-            var pendingText = "已加入队列（第 " + result.Position + " 位）：正在解析歌名…" +
-                              (string.IsNullOrWhiteSpace(pendingPlatform) ? "" : "（" + pendingPlatform + "）");
+            var pendingText = _settings.QueueListEnabled
+                ? "已加入队列（第 " + result.Position + " 位）：正在解析歌名…" +
+                  (string.IsNullOrWhiteSpace(pendingPlatform) ? "" : "（" + pendingPlatform + "）")
+                : "已加入队列（第 " + result.Position + " 位）：" + request.Query +
+                  (string.IsNullOrWhiteSpace(pendingPlatform) ? "" : "（" + pendingPlatform + "）");
             _lastRequestResult = pendingText;
             ShowOverlayToast(pendingText);
             LiveNotify("已加入点歌队列（第 " + result.Position + " 位）", pendingText, ToolTipIcon.Info);
             UpdateQueueMenu();
             StartNextQueuedSong();
-            _ = ResolveQueueDisplayAsync(result.Item);
+            // 没开点歌列表就不额外搜索一次元信息，省一次网络请求
+            if (_settings.QueueListEnabled) _ = ResolveQueueDisplayAsync(result.Item);
         }
         else
         {
@@ -3633,16 +3637,10 @@ internal sealed class TrayApp : ApplicationContext
                 return;
             }
 
-            var status = await _spotify.GetStatusAsync();
-            if (status.Error.Length > 0)
+            if (!_spotify.HasLogin)
             {
-                SpotifyToast("Spotify：" + status.Error + "（自动降级为外部播放器歌词显示）");
-                return;
-            }
-            if (!status.IsPremium)
-            {
-                Logger.Write("spotify request: not premium (" + status.Product + ")");
-                SpotifyToast("Spotify 非 Premium：无法点歌/控制播放，已自动降级为外部播放器歌词显示。");
+                Logger.Write("spotify request: not logged in");
+                SpotifyToast("Spotify 未登录：托盘「Spotify 点歌 → 设置 / 登录」。守望先锋歌词仍会显示外部播放器歌词。");
                 return;
             }
 
@@ -3650,7 +3648,12 @@ internal sealed class TrayApp : ApplicationContext
             if (track.Error.Length > 0) { SpotifyToast(track.Error); return; }
 
             var error = await _spotify.QueueAsync(track.Uri);
-            if (error.Length > 0) { SpotifyToast(error); return; }
+            if (error.Length > 0)
+            {
+                Logger.Write("spotify queue failed: " + error);
+                SpotifyToast(error + "（如非 Premium，守望先锋仍显示外部播放器歌词）");
+                return;
+            }
 
             _lastRequestResult = "Spotify 已加入队列：" + track.Name + " - " + track.Artists;
             Logger.Write("spotify request: " + message.UserName + " -> " + track.Name + " - " + track.Artists);

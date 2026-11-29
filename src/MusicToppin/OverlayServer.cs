@@ -1117,6 +1117,7 @@ internal sealed class OverlayServer : IDisposable
   var owPos=document.getElementById('owPos');
   var owDur=document.getElementById('owDur');
   var owQueue=document.getElementById('owQueue');
+  var owQueueSig='';
   var owQueueTitle=document.getElementById('owQueueTitle');
   var owQueueRows=document.getElementById('owQueueRows');
   var owLyric1=document.getElementById('owLyric1');
@@ -1438,42 +1439,55 @@ internal sealed class OverlayServer : IDisposable
       owArtist.textContent = st.artist || '';
 
       var queueItems = st.queueList || [];
-      if(!st.queueListEnabled || owCompact || (queueItems.length === 0 && !st.title)){
-        owQueue.className = 'hidden';
-      } else {
-        var corner = st.queueListCorner || 'tr';
-        owQueue.className = 'q-' + (corner === 'tl' || corner === 'bl' || corner === 'br' ? corner : 'tr');
-        var qScale = Number(st.queueListScale);
-        if(!isFinite(qScale)) qScale = 1;
-        qScale = Math.max(0.6, Math.min(1.8, qScale));
-        owQueue.style.setProperty('--q-scale', qScale);
-        owQueue.style.width = (340 * qScale) + 'px';
-        var qTotal = Number(st.queueCount);
-        if(!isFinite(qTotal) || qTotal < queueItems.length) qTotal = queueItems.length;
-        owQueueTitle.textContent = '播放列表' + (qTotal ? ' · 队列 ' + qTotal + ' 首' : '');
-        owQueueRows.textContent = '';
-        if(st.title){
-          var cur=document.createElement('div'); cur.className='q-row q-current';
-          var cidx=document.createElement('span'); cidx.className='q-idx'; cidx.textContent='▶';
-          var cname=document.createElement('span'); cname.className='q-name'; cname.textContent=st.title + (st.artist ? ' — ' + st.artist : '');
-          var cwho=document.createElement('span'); cwho.className='q-who'; cwho.textContent=st.currentPlatform || '';
-          cur.appendChild(cidx); cur.appendChild(cname); cur.appendChild(cwho);
-          owQueueRows.appendChild(cur);
-        }
+      var qVisible = st.queueListEnabled && !owCompact && (queueItems.length > 0 || !!st.title);
+      var qCorner = st.queueListCorner || 'tr';
+      if(qCorner !== 'tl' && qCorner !== 'bl' && qCorner !== 'br') qCorner = 'tr';
+      var qScale = Number(st.queueListScale);
+      if(!isFinite(qScale)) qScale = 1;
+      qScale = Math.max(0.6, Math.min(1.8, qScale));
+      var qTotal = Number(st.queueCount);
+      if(!isFinite(qTotal) || qTotal < queueItems.length) qTotal = queueItems.length;
+      var qSig = (qVisible ? 1 : 0) + '|' + qCorner + '|' + qScale + '|' + qTotal + '|' +
+                 (st.title || '') + '|' + (st.artist || '') + '|' + (st.currentPlatform || '');
+      if(qVisible){
         for(var qi=0;qi<queueItems.length && qi<8;qi++){
-          var row=document.createElement('div'); row.className='q-row';
-          var idx=document.createElement('span'); idx.className='q-idx'; idx.textContent=(qi+1)+'.';
-          var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
-          var qp=queueItems[qi].platform || '';
-          var qr=queueItems[qi].requester || '';
-          var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp ? qp : '') + (qp && qr ? ' · ' : '') + qr;
-          row.appendChild(idx); row.appendChild(name); row.appendChild(who);
-          owQueueRows.appendChild(row);
+          qSig += '|' + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') + '~' + (queueItems[qi].platform||'');
         }
-        if(qTotal > queueItems.length){
-          var more=document.createElement('div'); more.className='q-row';
-          var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - queueItems.length) + ' 首';
-          more.appendChild(mname); owQueueRows.appendChild(more);
+      }
+      // 只有内容/位置/大小变化才重建 DOM，避免 400ms 轮询反复清空列表
+      if(qSig !== owQueueSig){
+        owQueueSig = qSig;
+        if(!qVisible){
+          owQueue.className = 'hidden';
+        } else {
+          owQueue.className = 'q-' + qCorner;
+          owQueue.style.setProperty('--q-scale', qScale);
+          owQueue.style.width = (340 * qScale) + 'px';
+          owQueueTitle.textContent = '播放列表' + (qTotal ? ' · 队列 ' + qTotal + ' 首' : '');
+          owQueueRows.textContent = '';
+          if(st.title){
+            var cur=document.createElement('div'); cur.className='q-row q-current';
+            var cidx=document.createElement('span'); cidx.className='q-idx'; cidx.textContent='▶';
+            var cname=document.createElement('span'); cname.className='q-name'; cname.textContent=st.title + (st.artist ? ' — ' + st.artist : '');
+            var cwho=document.createElement('span'); cwho.className='q-who'; cwho.textContent=st.currentPlatform || '';
+            cur.appendChild(cidx); cur.appendChild(cname); cur.appendChild(cwho);
+            owQueueRows.appendChild(cur);
+          }
+          for(var qi=0;qi<queueItems.length && qi<8;qi++){
+            var row=document.createElement('div'); row.className='q-row';
+            var idx=document.createElement('span'); idx.className='q-idx'; idx.textContent=(qi+1)+'.';
+            var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
+            var qp=queueItems[qi].platform || '';
+            var qr=queueItems[qi].requester || '';
+            var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp ? qp : '') + (qp && qr ? ' · ' : '') + qr;
+            row.appendChild(idx); row.appendChild(name); row.appendChild(who);
+            owQueueRows.appendChild(row);
+          }
+          if(qTotal > queueItems.length){
+            var more=document.createElement('div'); more.className='q-row';
+            var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - queueItems.length) + ' 首';
+            more.appendChild(mname); owQueueRows.appendChild(more);
+          }
         }
       }
 
