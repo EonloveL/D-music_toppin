@@ -1186,17 +1186,14 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         var requests = new System.Collections.Generic.List<SongRequest>();
-        // 优先保存还没播的队列（最多 20 首）；当前播的那首只在有空位时附在最后
+        // 只保存还没播的待播队列：队列满 20 首时不会丢掉任何一首；
+        // 正在播的那首已经播了一部分，不跨重启恢复
         foreach (var item in _queue.Items)
         {
             if (item != null && item.Request != null) requests.Add(item.Request);
         }
-        if (requests.Count < 20 && _queue.Current != null && _queue.Current.Request != null)
-        {
-            requests.Add(_queue.Current.Request);
-        }
-        QueuePersistence.Save(requests);
-        Logger.Write("update queue saved: " + requests.Count + " request(s)");
+        var saved = QueuePersistence.Save(requests);
+        Logger.Write("update queue " + (saved ? "saved: " : "save failed: ") + requests.Count + " request(s)");
     }
 
     /// <summary>启动时恢复上次热更新前保存的队列，并自动接着播第一首。</summary>

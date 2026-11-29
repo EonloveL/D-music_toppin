@@ -128,17 +128,19 @@ internal static class QueuePersistence
         return hasHeader ? snapshot : null;
     }
 
-    public static void Save(IEnumerable<SongRequest> requests)
+    public static bool Save(IEnumerable<SongRequest> requests)
     {
         try
         {
             var path = FilePath;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, Encode(requests, DateTime.UtcNow), new UTF8Encoding(false));
+            return true;
         }
         catch (Exception ex)
         {
             Logger.Write("queue save: " + ex.Message);
+            return false;
         }
     }
 

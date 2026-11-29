@@ -175,7 +175,16 @@ internal sealed class UpdateDialog : Form
                 try { if (BeforeInstall != null) BeforeInstall(); } catch (Exception ex) { Logger.Write("update queue save: " + ex.Message); }
 
                 // 交给延迟批处理：等本进程退出 → /S 安装 → 重新拉起
-                Updater.ApplyAndRestart(path);
+                try
+                {
+                    Updater.ApplyAndRestart(path);
+                }
+                catch
+                {
+                    // 启动安装失败时程序还在跑，清掉快照，避免下次普通重启重复恢复
+                    QueuePersistence.Clear();
+                    throw;
+                }
                 Thread.Sleep(300);
 
                 Post(() =>

@@ -56,6 +56,21 @@ namespace MusicToppin.Tests
             var bad = "# MusicToppin pending queue v1\nsaved=" + savedAt.Ticks + "\nitem=bad\n";
             var badSnapshot = QueuePersistence.Decode(bad);
             TestRun.Check(badSnapshot != null && badSnapshot.Requests.Count == 0, "队列：坏行忽略");
+
+            var idRequest = new SongRequest { Raw = "点歌 id:1330348068", Source = SongSource.Netease, Query = "1330348068", Requester = "观众D", IsId = true };
+            var idSnapshot = QueuePersistence.Decode(QueuePersistence.Encode(new List<SongRequest> { idRequest }, savedAt));
+            TestRun.Check(idSnapshot.Requests.Count == 1 && idSnapshot.Requests[0].IsId, "队列：id 点歌标记往返");
+
+            var badSource = "# MusicToppin pending queue v1\nsaved=" + savedAt.Ticks +
+                            "\nitem=" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("点歌")) + "|99|" +
+                            Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("歌")) + "|" +
+                            Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("人")) + "|1|0|0\n";
+            var badSourceSnapshot = QueuePersistence.Decode(badSource);
+            TestRun.Check(badSourceSnapshot != null && badSourceSnapshot.Requests.Count == 0, "队列：非法来源忽略");
+
+            var many = new List<SongRequest>();
+            for (var i = 0; i < 25; i++) many.Add(new SongRequest { Raw = "点歌 " + i, Source = SongSource.Netease, Query = "歌" + i, Requester = "人" + i });
+            TestRun.Check(QueuePersistence.Decode(QueuePersistence.Encode(many, savedAt)).Requests.Count == 20, "队列：超过 20 首截断");
         }
     }
 }
