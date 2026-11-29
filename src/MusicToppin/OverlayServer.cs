@@ -10,6 +10,7 @@ internal sealed class OverlayState
     public string Title = "";
     public string Artist = "";
     public string Requester = "";
+    public string CurrentPlatform = "";
     public string LyricsTheme = "siamese";
     /// <summary>守望先锋对位：圆环直径 / 中心 Y（1920×1080 画布像素）。</summary>
     public int RingSize = 104;
@@ -73,6 +74,7 @@ internal sealed class OverlayState
         builder.Append('{');
         AppendString(builder, "title", Title);
         AppendString(builder, "artist", Artist);
+        AppendString(builder, "currentPlatform", CurrentPlatform);
         AppendString(builder, "requester", Requester);
         AppendString(builder, "accent", Accent);
         AppendString(builder, "titleColor", TitleColor);
@@ -161,6 +163,7 @@ internal sealed class OverlayQueueItem
 {
     public string Title = "";
     public string Requester = "";
+    public string Platform = "";
 }
 
 internal static class QueueJson
@@ -176,6 +179,7 @@ internal static class QueueJson
                 var item = new StringBuilder("{");
                 OverlayState.AppendString(item, "title", items[i].Title ?? "");
                 OverlayState.AppendString(item, "requester", items[i].Requester ?? "");
+                OverlayState.AppendString(item, "platform", items[i].Platform ?? "");
                 item.Append('}');
                 builder.Append(item);
             }
@@ -695,6 +699,7 @@ internal sealed class OverlayServer : IDisposable
         OverlayState.AppendString(builder, "key", snap.Key);
         OverlayState.AppendString(builder, "title", string.IsNullOrEmpty(state.Title) ? snap.Title : state.Title);
         OverlayState.AppendString(builder, "artist", string.IsNullOrEmpty(state.Artist) ? snap.Artist : state.Artist);
+        OverlayState.AppendString(builder, "currentPlatform", state.CurrentPlatform ?? "");
         OverlayState.AppendString(builder, "prevTitle", state.PrevTitle ?? "");
         OverlayState.AppendString(builder, "prevArtist", state.PrevArtist ?? "");
         OverlayState.AppendString(builder, "requester", state.Requester ?? "");
@@ -958,6 +963,8 @@ internal sealed class OverlayServer : IDisposable
   #owQueue .q-idx{color:#8ea1b8;width:calc(var(--q-scale,1) * 16px);flex:none;}
   #owQueue .q-name{flex:1;overflow:hidden;text-overflow:ellipsis;}
   #owQueue .q-who{color:#9fb0c6;font-size:calc(var(--q-scale,1) * 12px);flex:none;max-width:calc(var(--q-scale,1) * 120px);overflow:hidden;text-overflow:ellipsis;}
+  #owQueue .q-current .q-idx{color:var(--accent,#FF3B30);}
+  #owQueue .q-current .q-name{color:#ffffff;font-weight:600;}
 
   /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素） */
   #vinyl{display:none;position:fixed;left:0;top:0;right:0;bottom:0;align-items:center;justify-content:center;font-family:'Microsoft YaHei UI',sans-serif;}
@@ -1422,12 +1429,13 @@ internal sealed class OverlayServer : IDisposable
       }
 
       owTag.textContent = st.playing ? '正在播放' : '已暂停';
+      if(st.currentPlatform) owTag.textContent += ' · ' + st.currentPlatform;
       if(st.requester) owTag.textContent += ' · 点歌人 ' + st.requester;
       owTitle.textContent = st.title || '';
       owArtist.textContent = st.artist || '';
 
       var queueItems = st.queueList || [];
-      if(!st.queueListEnabled || queueItems.length === 0){
+      if(!st.queueListEnabled || (queueItems.length === 0 && !st.title)){
         owQueue.className = 'hidden';
       } else {
         var corner = st.queueListCorner || 'tr';
@@ -1437,13 +1445,23 @@ internal sealed class OverlayServer : IDisposable
         qScale = Math.max(0.6, Math.min(1.8, qScale));
         owQueue.style.setProperty('--q-scale', qScale);
         owQueue.style.width = (340 * qScale) + 'px';
-        owQueueTitle.textContent = '点歌队列 · ' + queueItems.length + ' 首';
+        owQueueTitle.textContent = '播放列表' + (queueItems.length ? ' · 队列 ' + queueItems.length + ' 首' : '');
         owQueueRows.textContent = '';
+        if(st.title){
+          var cur=document.createElement('div'); cur.className='q-row q-current';
+          var cidx=document.createElement('span'); cidx.className='q-idx'; cidx.textContent='▶';
+          var cname=document.createElement('span'); cname.className='q-name'; cname.textContent=st.title + (st.artist ? ' — ' + st.artist : '');
+          var cwho=document.createElement('span'); cwho.className='q-who'; cwho.textContent=st.currentPlatform || '';
+          cur.appendChild(cidx); cur.appendChild(cname); cur.appendChild(cwho);
+          owQueueRows.appendChild(cur);
+        }
         for(var qi=0;qi<queueItems.length && qi<8;qi++){
           var row=document.createElement('div'); row.className='q-row';
           var idx=document.createElement('span'); idx.className='q-idx'; idx.textContent=(qi+1)+'.';
           var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
-          var who=document.createElement('span'); who.className='q-who'; who.textContent=queueItems[qi].requester || '';
+          var qp=queueItems[qi].platform || '';
+          var qr=queueItems[qi].requester || '';
+          var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp ? qp : '') + (qp && qr ? ' · ' : '') + qr;
           row.appendChild(idx); row.appendChild(name); row.appendChild(who);
           owQueueRows.appendChild(row);
         }

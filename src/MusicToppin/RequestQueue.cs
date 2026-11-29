@@ -1,4 +1,4 @@
-namespace MusicToppin;
+﻿namespace MusicToppin;
 
 internal enum QueueRejectReason
 {
@@ -30,9 +30,27 @@ internal sealed class QueueItem
     // 解析后填充
     public string Title = "";
     public string Artist = "";
+    public string SourceLabel = "";
     public string ResolvedUrl = "";
     public TimeSpan Duration = TimeSpan.Zero;
     public bool Resolved;
+
+    /// <summary>队列列表显示的平台：已解析用实际平台，未解析按请求前缀推断。</summary>
+    public string Platform
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(SourceLabel)) return SourceLabel;
+            if (Request == null) return "";
+            switch (Request.Source)
+            {
+                case SongSource.Netease: return "网易云";
+                case SongSource.QQ: return "QQ音乐";
+                case SongSource.Bilibili: return "B站";
+                default: return "待解析";
+            }
+        }
+    }
 
     public string DisplayName
     {

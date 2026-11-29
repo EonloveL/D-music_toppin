@@ -1,4 +1,4 @@
-namespace MusicToppin;
+﻿namespace MusicToppin;
 
 /// <summary>
 /// 按来源分派取流器。加一个新平台 = 这里加一个 case，失败只影响单个源。
@@ -30,6 +30,51 @@ internal static class SongResolvers
                 Logger.Write("resolver: unsupported source " + request.SourceLabel + " (" + request.Source + ")");
                 return null;
         }
+    }
+
+    /// <summary>
+    /// 只搜元信息（歌名/歌手/平台），不取播放直链；用于点歌队列列表/成功提示。
+    /// 取流仍在真正播放时进行，避免直链过期和额外一次取流。
+    /// </summary>
+    public static ResolvedSong Preview(SongRequest request)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
+        if (request.Source == SongSource.Bilibili) return null;
+
+        var order = request.Source == SongSource.Auto
+            ? AutoOrder(Netease.IsLoggedIn, QQMusic.Available)
+            : new List<SongSource> { request.Source };
+
+        foreach (var source in order)
+        {
+            if (source == SongSource.Netease)
+            {
+                var candidates = Netease.SearchTracks(request.Query);
+                if (candidates.Count > 0 && !string.IsNullOrWhiteSpace(candidates[0].Name))
+                {
+                    return new ResolvedSong
+                    {
+                        Title = candidates[0].Name,
+                        Artist = candidates[0].Artist,
+                        SourceLabel = "网易云"
+                    };
+                }
+            }
+            else if (source == SongSource.QQ)
+            {
+                var candidates = QQMusic.SearchTracks(request.Query);
+                if (candidates.Count > 0 && !string.IsNullOrWhiteSpace(candidates[0].Name))
+                {
+                    return new ResolvedSong
+                    {
+                        Title = candidates[0].Name,
+                        Artist = candidates[0].Artist,
+                        SourceLabel = "QQ音乐"
+                    };
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>自动模式的尝试顺序（纯函数，方便离线测试）。</summary>

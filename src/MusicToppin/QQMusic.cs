@@ -98,11 +98,29 @@ internal static class QQMusic
 
         var url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric.fcg?songmid=" + Uri.EscapeDataString(mid) +
                   "&format=json&nobase64=1";
-        var json = Get(url);
-        if (string.IsNullOrEmpty(json)) return null;
+        return ParseLyricResponse(Get(url));
+    }
 
-        var root = Json.Parse(json);
-        return root != null && root["lyric"] != null ? root["lyric"].AsString : null;
+    /// <summary>
+    /// 解析歌词接口响应。2026-11 实测返回的是 JSONP（MusicJsonCallback({...})）且歌词被 HTML 转义
+    /// （&#58; / &#10;），直接 Json.Parse 整个响应会失败，这是 QQ 一直没歌词的原因。
+    /// </summary>
+    internal static string ParseLyricResponse(string content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return null;
+
+        var start = content.IndexOf('{');
+        var end = content.LastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+
+        var root = Json.Parse(content.Substring(start, end - start + 1));
+        if (root == null || root["lyric"] == null) return null;
+
+        var lyric = root["lyric"].AsString;
+        if (string.IsNullOrWhiteSpace(lyric)) return null;
+
+        try { lyric = System.Net.WebUtility.HtmlDecode(lyric); } catch { }
+        return lyric;
     }
 
     /// <summary>读取 QQ 音乐歌单（默认歌单用）；只取元信息，播放时再逐首取 vkey。</summary>

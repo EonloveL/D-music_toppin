@@ -202,6 +202,8 @@ Uninstall.exe /S                                      静默卸载
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
 - **Spotify 点歌**：托盘「Spotify 点歌 → 设置 / 登录…」填 Developer App Client ID（回调 `http://127.0.0.1:4683/callback`），弹幕「点歌 sp 歌名」加入 Spotify 队列；需要 Premium。未登录/非 Premium 自动降级为外部播放器歌词显示。
+- **QQ 音乐歌词修复**：兼容 QQ 歌词接口的 JSONP 包装和 HTML 转义，QQ 点歌与外部 QQ 客户端播放都能正常显示歌词。
+- **点歌列表增强**：显示当前播放 + 待播队列、每首的音源平台；点歌成功提示使用「歌名 - 歌手（平台）」。
 - **浏览器源点歌列表**：样式菜单可开启，只显示在守望先锋浏览器源；支持位置（左上/右上/左下/右下）和大小（80%/100%/120%/150%），桌面浮窗不显示。
 - **守望先锋右侧卡片降级**：没有歌词时右侧不再空白，改为浅色「上一首」卡片；无上一首时显示「暂无歌词」。
 - **外部播放器歌词**：守望先锋模式下，Spotify / Apple Music 等非本应用播放时，按 SMTC 歌名+歌手从网易云/QQ 歌词库匹配并显示同步歌词。
@@ -348,7 +350,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（240 项：解析/队列/协议/JSON/曲源/权限）
+tests/                  单元测试（243 项：解析/队列/协议/JSON/曲源/权限）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -408,7 +410,7 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.4 默认歌单**：托盘「默认歌单」导入网易云或 QQ 音乐歌单（二选一）；默认歌单持续播放，新点歌排在当前曲目之后，点歌队列空了自动继续
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **240 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **243 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单和权限；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 

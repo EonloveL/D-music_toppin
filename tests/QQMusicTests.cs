@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace MusicToppin.Tests
 {
@@ -27,6 +27,12 @@ namespace MusicToppin.Tests
             TestRun.Check(QQMusic.ParseSearch("{\"code\":0,\"data\":{}}").Count == 0, "搜索：空数据");
             TestRun.Check(QQMusic.ParseSearch(null).Count == 0, "搜索：null");
             TestRun.Check(QQMusic.ParseSearch("坏数据").Count == 0, "搜索：坏 JSON");
+
+            var lyricJsonp = "MusicJsonCallback({\"retcode\":0,\"lyric\":\"[ti&#58;起风了]&#10;[00&#58;00.00]起风了&#32;-&#32;买辣椒也用券&#10;[00&#58;06.42]词：米果\"})";
+            var lyric = QQMusic.ParseLyricResponse(lyricJsonp);
+            TestRun.Check(lyric != null && lyric.Contains("[ti:起风了]") && lyric.Contains("\n[00:06.42]词：米果"), "歌词：JSONP + HTML 转义");
+            TestRun.Check(QQMusic.ParseLyricResponse("") == null, "歌词：空响应");
+            TestRun.Check(QQMusic.ParseLyricResponse("no json here") == null, "歌词：非 JSON");
 
             var vkeyJson =
                 "{\"code\":0,\"req_0\":{\"code\":0,\"data\":{" +

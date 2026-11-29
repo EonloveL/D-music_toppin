@@ -2897,11 +2897,9 @@ internal sealed class TrayApp : ApplicationContext
         {
             _lastRequestResult = "已入队（第 " + result.Position + " 位）：" + request.SourceLabel + " " + request.Query;
             Logger.Write("song request: " + message.UserName + " -> " + request.SourceLabel + " " + request.Query + " (#" + result.Position + ")");
-            LiveNotify("已加入点歌队列（第 " + result.Position + " 位）",
-                message.UserName + "：" + request.Query, ToolTipIcon.Info);
-            ShowOverlayToast("已加入队列：" + request.Query + "　" + message.UserName);
             UpdateQueueMenu();
             StartNextQueuedSong();
+            _ = ResolveQueueDisplayAsync(result.Item, message, result.Position);
         }
         else
         {
@@ -3267,6 +3265,7 @@ internal sealed class TrayApp : ApplicationContext
         item.Artist = song.Artist;
         item.ResolvedUrl = song.AudioUrl;
         item.Duration = song.Duration;
+        item.SourceLabel = song.SourceLabel;
         item.Resolved = true;
 
         // 视频点播：叠加层 /video 小窗里同步播放
@@ -3327,6 +3326,37 @@ internal sealed class TrayApp : ApplicationContext
         return "";
     }
 
+    /// <summary>入队后只搜元信息，更新列表并用「歌名 - 歌手（平台）」弹成功提示，不回显原始弹幕。</summary>
+    private async Task ResolveQueueDisplayAsync(QueueItem item, DanmakuMessage message, int position)
+    {
+        if (item == null) return;
+        try
+        {
+            var preview = await Task.Run(() => SongResolvers.Preview(item.Request));
+            if (preview != null && !string.IsNullOrWhiteSpace(preview.Title))
+            {
+                item.Title = preview.Title;
+                item.Artist = preview.Artist;
+                item.SourceLabel = preview.SourceLabel;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("queue preview: " + ex.Message);
+        }
+
+        _ui.Post(_ =>
+        {
+            RefreshOverlaySnapshot();
+            var name = string.IsNullOrWhiteSpace(item.DisplayName) ? (item.Request != null ? item.Request.Query : "") : item.DisplayName;
+            var platform = item.Platform;
+            var text = "已加入队列（第 " + position + " 位）：" + name + (string.IsNullOrWhiteSpace(platform) ? "" : "（" + platform + "）");
+            _lastRequestResult = text;
+            ShowOverlayToast(text);
+            LiveNotify("已加入点歌队列（第 " + position + " 位）", text, ToolTipIcon.Info);
+        }, null);
+    }
+
     private async Task<ResolvedSong> ResolveQueuedSongAsync(QueueItem item)
     {
         if (item == null || item.Request == null) return null;
@@ -3364,6 +3394,8 @@ internal sealed class TrayApp : ApplicationContext
         {
             Title = np.HasSession ? np.Title : "",
             Artist = np.HasSession ? np.Artist : "",
+            CurrentPlatform = _activeSong != null ? (_activeSong.SourceLabel ?? "") :
+                (np.HasSession && !HasOwnPlayback ? "外部播放器" : ""),
             Requester = np.HasSession ? (np.Requester ?? "") : "",
             Playing = np.Playing,
             Position = np.Position.TotalSeconds,
@@ -3671,7 +3703,8 @@ internal sealed class TrayApp : ApplicationContext
             list.Add(new OverlayQueueItem
             {
                 Title = items[i].DisplayName ?? "",
-                Requester = items[i].Requester ?? ""
+                Requester = items[i].Requester ?? "",
+                Platform = items[i].Platform ?? ""
             });
         }
         return list;
