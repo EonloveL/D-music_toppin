@@ -1,4 +1,4 @@
-namespace MusicToppin;
+﻿namespace MusicToppin;
 
 /// <summary>上屏向导和主程序之间的动作集合，避免向导直接依赖 TrayApp 的内部字段。</summary>
 internal sealed class WizardContext
@@ -750,9 +750,9 @@ internal sealed class WizardForm : Form
 
         switch (_skipPolicy.SelectedIndex)
         {
-            case 1: _skipHint.Text = "普通观众只能切自己点的歌；房管可以切全部歌曲。"; break;
-            case 2: _skipHint.Text = "只有房管可以切歌，普通观众发「切歌」无效。"; break;
-            case 3: _skipHint.Text = "弹幕切歌完全关闭，只能从托盘菜单手动切。"; break;
+            case 1: _skipHint.Text = "普通观众只能切自己点的歌；房管可以切全部歌曲。开启投票切歌后，普通观众可凑票切歌。"; break;
+            case 2: _skipHint.Text = "只有房管可以切歌，普通观众发「切歌」无效；「仅房管」下投票切歌也不生效。"; break;
+            case 3: _skipHint.Text = "弹幕切歌完全关闭，只能从托盘菜单手动切；投票切歌也不生效。"; break;
             default: _skipHint.Text = "普通观众也能切任意歌；房管当然也可以。"; break;
         }
     }
@@ -774,6 +774,7 @@ internal sealed class WizardForm : Form
         AddRich(box, "切歌 / 换歌 / 下一首 / 跳过", _mono, BodyInk);
         AddRich(box, "权限为「仅点歌人」时：普通观众只能切自己点的歌；房管可以切全部。", _body, BodyInk);
         AddRich(box, "权限为「仅房管」时：只有带房管标识的观众可以切。", _body, BodyInk);
+        AddRich(box, "投票切歌：无切歌权限的观众发「切歌」会累计不同观众，默认 5 票通过（托盘「弹幕权限 → 投票切歌」可调）。", _body, BodyInk);
         AddRich(box, "", _body, BodyInk);
 
         AddRich(box, "撤回还没轮到的歌", _h2, Ink);

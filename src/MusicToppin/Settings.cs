@@ -111,6 +111,13 @@ internal sealed class AppSettings
     /// <summary>弹幕切歌权限：0 = 所有人，1 = 仅点歌人（房管可切全部），2 = 仅房管，3 = 关闭。</summary>
     public int SkipPolicy = 1;
 
+    /// <summary>多人投票切歌：没有切歌权限的观众发「切歌」时按票数累计。</summary>
+    public bool VoteSkipEnabled = true;
+
+    /// <summary>投票切歌通过票数。</summary>
+    public int VoteSkipThreshold = 5;
+
+
     /// <summary>弹幕撤回队列权限：0 = 所有人，1 = 仅本人（默认，房管可撤全部），2 = 关闭。</summary>
     public int RemovePolicy = 1;
 
@@ -223,6 +230,8 @@ internal sealed class AppSettings
                 if (s.SkipPolicy < 0 || s.SkipPolicy > 3) s.SkipPolicy = 1;
                 if (s.RequestPolicy < 0 || s.RequestPolicy > 3) s.RequestPolicy = 1;
                 s.RemovePolicy = ReadInt(key, "RemovePolicy", 1);
+                s.VoteSkipEnabled = ReadInt(key, "VoteSkipEnabled", 1) == 1;
+                s.VoteSkipThreshold = Math.Max(2, Math.Min(20, ReadInt(key, "VoteSkipThreshold", 5)));
                 s.DisableMediaKeys = ReadInt(key, "DisableMediaKeys", 0) == 1;
                 s.DefaultPlaylistSource = ReadInt(key, "DefaultPlaylistSource", 0);
                 if (s.DefaultPlaylistSource < 0 || s.DefaultPlaylistSource > 2) s.DefaultPlaylistSource = 0;
@@ -381,6 +390,8 @@ internal sealed class AppSettings
                 WriteString(key, "QueueListCorner", QueueListCorner ?? "tr");
                 WriteInt(key, "QueueListScale", QueueListScale);
                 WriteInt(key, "SkipPolicy", SkipPolicy);
+                WriteInt(key, "VoteSkipEnabled", VoteSkipEnabled ? 1 : 0);
+                WriteInt(key, "VoteSkipThreshold", VoteSkipThreshold);
                 WriteInt(key, "RequestPolicy", RequestPolicy);
                 WriteInt(key, "RemovePolicy", RemovePolicy);
                 WriteInt(key, "DisableMediaKeys", DisableMediaKeys ? 1 : 0);

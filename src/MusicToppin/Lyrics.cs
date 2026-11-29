@@ -205,6 +205,13 @@ internal static class LyricsService
 
         lock (Sync)
         {
+            // 切歌导致旧请求被放弃：不要写成「无歌词」缓存，回到这首歌时还能重新请求
+            if (lines == null && _key != key)
+            {
+                if (_loadingKey == key) _loadingKey = "";
+                return;
+            }
+
             if (lines != null)
             {
                 // 成功但无歌词也缓存，避免无歌词歌曲每秒重试
@@ -249,8 +256,8 @@ internal static class LyricsService
         }
         catch (Exception ex) { Logger.Write("external lyrics netease: " + ex.Message); }
 
-        // 已经切歌就不要再打 QQ 接口，省一次 12 秒超时的请求
-        if (!IsCurrentKey(key)) return new List<LyricLine>();
+        // 已经切歌就不要再打 QQ 接口；返回 null 表示「放弃」，不写入无歌词缓存
+        if (!IsCurrentKey(key)) return null;
 
         try
         {

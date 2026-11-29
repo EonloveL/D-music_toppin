@@ -60,7 +60,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 4;
+    public const int PageVersion = 5;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -333,7 +333,7 @@ internal sealed class OverlayServer : IDisposable
                     }
                     if (request.Path.IndexOf("boot=1", StringComparison.Ordinal) >= 0)
                     {
-                        Logger.Write("ow page: loaded v4");
+                        Logger.Write("ow page: loaded v5");
                     }
                     body = CurrentLyricsJson();
                     contentType = "application/json; charset=utf-8";
@@ -1287,7 +1287,7 @@ internal sealed class OverlayServer : IDisposable
 
   function apply(st){
     // 页面结构版本握手：旧页面一次 reload 换新页面，之后不再触发
-    if(st && st.pageVersion && st.pageVersion !== 4){
+    if(st && st.pageVersion && st.pageVersion !== 5){
       if(!sessionStorage.getItem('mt_pv')){
         sessionStorage.setItem('mt_pv','1');
         location.reload();
@@ -1371,7 +1371,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=4' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=5' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

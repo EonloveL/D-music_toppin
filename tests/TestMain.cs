@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace MusicToppin.Tests
 {
@@ -15,6 +15,7 @@ namespace MusicToppin.Tests
             IniFileTests.Run();
             LyricsTests.Run();
             OverlayTests.Run();
+            VoteSkipTests.Run();
         KillTests.Run();
             return TestRun.Summarize();
         }
