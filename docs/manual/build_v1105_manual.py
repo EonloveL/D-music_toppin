@@ -1,0 +1,886 @@
+﻿# -*- coding: utf-8 -*-
+"""Build the user-facing Music Toppin manual v1.10.5."""
+import os
+from docx import Document
+from docx.shared import Cm, Pt, RGBColor, Emu
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.section import WD_SECTION
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.enum.text import WD_LINE_SPACING
+
+ROOT = r"D:\music_toppin"
+SHOTS = os.path.join(ROOT, "docs", "screenshots")
+MANUAL_ASSETS = os.path.join(ROOT, "docs", "manual", "assets")
+os.makedirs(MANUAL_ASSETS, exist_ok=True)
+try:
+    from PIL import Image
+    src = Image.open(os.path.join(SHOTS, "installer.png")).convert("RGB")
+    src.crop((0, 0, src.width, max(1, src.height - 35))).save(os.path.join(MANUAL_ASSETS, "installer-crop.png"))
+    src = Image.open(os.path.join(SHOTS, "hud-green.png")).convert("RGB")
+    src.crop((25, 24, src.width - 25, max(1, src.height - 30))).save(os.path.join(MANUAL_ASSETS, "hud-green-crop.png"))
+    src = Image.open(os.path.join(SHOTS, "hud-killfeed.png")).convert("RGB")
+    src.crop((25, 18, src.width - 25, 255)).save(os.path.join(MANUAL_ASSETS, "hud-killfeed-crop.png"))
+    src = Image.open(os.path.join(SHOTS, "hud-neon.png")).convert("RGB")
+    src.crop((20, 20, src.width - 20, 205)).save(os.path.join(MANUAL_ASSETS, "hud-neon-crop.png"))
+except Exception:
+    pass
+OUT_DOCX = os.path.join(ROOT, "docs", "直播点歌机使用说明_v1.10.5.docx")
+
+NAVY = RGBColor(0x14, 0x21, 0x3D)
+TEAL = RGBColor(0x2A, 0x6F, 0x6B)
+CORAL = RGBColor(0xC9, 0x5A, 0x3B)
+GRAY = RGBColor(0x5B, 0x64, 0x70)
+LIGHT_GRAY = RGBColor(0x8A, 0x94, 0xA1)
+WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+BODY = RGBColor(0x33, 0x38, 0x40)
+
+FONT_CN = "Microsoft YaHei"
+FONT_EN = "Segoe UI"
+
+doc = Document()
+
+# ---------- page setup ----------
+sec = doc.sections[0]
+sec.page_width = Cm(21)
+sec.page_height = Cm(29.7)
+sec.left_margin = Cm(2.0)
+sec.right_margin = Cm(2.0)
+sec.top_margin = Cm(1.9)
+sec.bottom_margin = Cm(1.8)
+sec.header_distance = Cm(0.9)
+sec.footer_distance = Cm(0.8)
+sec.different_first_page_header_footer = True
+
+# ---------- base styles ----------
+styles = doc.styles
+normal = styles["Normal"]
+normal.font.name = FONT_EN
+normal.font.size = Pt(10.5)
+normal.font.color.rgb = BODY
+normal.paragraph_format.line_spacing = 1.5
+normal.paragraph_format.space_after = Pt(5)
+normal._element.rPr.rFonts.set(qn("w:eastAsia"), FONT_CN)
+
+for name, size, color, before, after in [
+    ("Heading 1", 20, NAVY, 10, 8),
+    ("Heading 2", 14, TEAL, 16, 6),
+    ("Heading 3", 11.5, NAVY, 12, 4),
+]:
+    st = styles[name]
+    st.font.name = FONT_EN
+    st.font.size = Pt(size)
+    st.font.bold = True
+    st.font.color.rgb = color
+    st.paragraph_format.space_before = Pt(before)
+    st.paragraph_format.space_after = Pt(after)
+    st.paragraph_format.keep_with_next = True
+    st._element.rPr.rFonts.set(qn("w:eastAsia"), FONT_CN)
+
+for name in ["List Bullet", "List Number"]:
+    st = styles[name]
+    st.font.name = FONT_EN
+    st.font.size = Pt(10.5)
+    st.font.color.rgb = BODY
+    st.paragraph_format.line_spacing = 1.45
+    st.paragraph_format.space_after = Pt(4)
+    st._element.rPr.rFonts.set(qn("w:eastAsia"), FONT_CN)
+
+# ---------- helpers ----------
+def set_run(run, size=10.5, bold=False, color=BODY, italic=False, font_cn=FONT_CN):
+    run.font.name = FONT_EN
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    run.font.italic = italic
+    run.font.color.rgb = color
+    run._element.rPr.rFonts.set(qn("w:eastAsia"), font_cn)
+
+def para(text="", style=None, size=10.5, bold=False, color=BODY, align=None,
+         before=None, after=None, line=None, indent=None):
+    p = doc.add_paragraph(style=style)
+    if text:
+        r = p.add_run(text)
+        set_run(r, size=size, bold=bold, color=color)
+    if align is not None:
+        p.alignment = align
+    if before is not None:
+        p.paragraph_format.space_before = Pt(before)
+    if after is not None:
+        p.paragraph_format.space_after = Pt(after)
+    if line is not None:
+        p.paragraph_format.line_spacing = line
+    if indent is not None:
+        p.paragraph_format.left_indent = Cm(indent)
+    return p
+
+def rich(parts, style=None, size=10.5, after=None, before=None, align=None, line=None):
+    p = doc.add_paragraph(style=style)
+    for item in parts:
+        if isinstance(item, str):
+            text, bold, color = item, False, BODY
+        else:
+            text = item[0]
+            bold = item[1] if len(item) > 1 else False
+            color = item[2] if len(item) > 2 else BODY
+        r = p.add_run(text)
+        set_run(r, size=size, bold=bold, color=color)
+    if after is not None: p.paragraph_format.space_after = Pt(after)
+    if before is not None: p.paragraph_format.space_before = Pt(before)
+    if align is not None: p.alignment = align
+    if line is not None: p.paragraph_format.line_spacing = line
+    return p
+
+def shade(cell, fill):
+    tcPr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    tcPr.append(shd)
+
+def cell_margins(cell, top=120, bottom=120, left=180, right=180):
+    tcPr = cell._tc.get_or_add_tcPr()
+    mar = OxmlElement("w:tcMar")
+    for tag, value in (("top", top), ("bottom", bottom), ("start", left), ("end", right)):
+        el = OxmlElement("w:" + tag)
+        el.set(qn("w:w"), str(value))
+        el.set(qn("w:type"), "dxa")
+        mar.append(el)
+    tcPr.append(mar)
+
+def set_table_borders(table, color="D9E2E0", size=6):
+    tblPr = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement("w:" + edge)
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), str(size))
+        el.set(qn("w:space"), "0")
+        el.set(qn("w:color"), color)
+        borders.append(el)
+    tblPr.append(borders)
+
+def no_borders(table):
+    tblPr = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement("w:" + edge)
+        el.set(qn("w:val"), "nil")
+        borders.append(el)
+    tblPr.append(borders)
+
+def callout(title, lines, fill="EAF4F2", bar="2A6F6B", title_color=TEAL):
+    t = doc.add_table(rows=1, cols=1)
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+    t.columns[0].width = Cm(16.6)
+    no_borders(t)
+    cell = t.cell(0, 0)
+    cell.width = Cm(16.6)
+    shade(cell, fill)
+    cell_margins(cell, top=180, bottom=180, left=240, right=220)
+    # left accent bar
+    tcPr = cell._tc.get_or_add_tcPr()
+    b = OxmlElement("w:tcBorders")
+    left = OxmlElement("w:left")
+    left.set(qn("w:val"), "single"); left.set(qn("w:sz"), "24")
+    left.set(qn("w:space"), "0"); left.set(qn("w:color"), bar)
+    b.append(left)
+    tcPr.append(b)
+    p = cell.paragraphs[0]
+    p.paragraph_format.space_after = Pt(3)
+    r = p.add_run(title)
+    set_run(r, size=10, bold=True, color=title_color)
+    for line in lines:
+        q = cell.add_paragraph()
+        q.paragraph_format.space_after = Pt(2)
+        q.paragraph_format.line_spacing = 1.4
+        for item in line:
+            if isinstance(item, str):
+                text, bold, color = item, False, BODY
+            else:
+                text = item[0]; bold = item[1] if len(item) > 1 else False
+                color = item[2] if len(item) > 2 else BODY
+            rr = q.add_run(text)
+            set_run(rr, size=9.5, bold=bold, color=color)
+    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+
+def bullet(text, bold_prefix=None, style="List Bullet"):
+    p = doc.add_paragraph(style=style)
+    if bold_prefix:
+        r = p.add_run(bold_prefix)
+        set_run(r, size=10.5, bold=True, color=NAVY)
+    r = p.add_run(text)
+    set_run(r, size=10.5)
+
+def numbered(text, bold_prefix=None):
+    _num_counter[0] += 1
+    p = doc.add_paragraph()
+    p.paragraph_format.left_indent = Cm(0.85)
+    p.paragraph_format.first_line_indent = Cm(-0.85)
+    p.paragraph_format.space_after = Pt(5)
+    p.paragraph_format.line_spacing = 1.45
+    r = p.add_run(str(_num_counter[0]) + ".  ")
+    set_run(r, size=10.5, bold=True, color=TEAL)
+    if bold_prefix:
+        r = p.add_run(bold_prefix)
+        set_run(r, size=10.5, bold=True, color=NAVY)
+    r = p.add_run(text)
+    set_run(r, size=10.5)
+
+def image(name, width_cm=12, caption=None):
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(2)
+    p.add_run().add_picture(os.path.join(MANUAL_ASSETS if os.path.exists(os.path.join(MANUAL_ASSETS, name)) else SHOTS, name), width=Cm(width_cm))
+    if caption:
+        c = doc.add_paragraph()
+        c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        c.paragraph_format.space_after = Pt(8)
+        r = c.add_run(caption)
+        set_run(r, size=8.5, color=LIGHT_GRAY)
+
+def page_break():
+    # 章标题由 Heading 1 的 page_break_before 自动分页，这里保留空实现兼容旧调用
+    return
+
+_num_counter = [0]
+def H(text, level=1):
+    _num_counter[0] = 0
+    return doc.add_heading(text, level=level)
+
+def data_table(headers, rows, widths=None, font=9.5):
+    t = doc.add_table(rows=1, cols=len(headers))
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+    set_table_borders(t)
+    if widths:
+        for i, w in enumerate(widths):
+            t.columns[i].width = Cm(w)
+    hdr = t.rows[0]
+    for i, h in enumerate(headers):
+        c = hdr.cells[i]
+        if widths: c.width = Cm(widths[i])
+        shade(c, "14213D")
+        cell_margins(c, top=100, bottom=100)
+        p = c.paragraphs[0]
+        p.paragraph_format.space_after = Pt(0)
+        r = p.add_run(h)
+        set_run(r, size=font, bold=True, color=WHITE)
+    for ri, row in enumerate(rows):
+        cells = t.add_row().cells
+        for i, val in enumerate(row):
+            c = cells[i]
+            if widths: c.width = Cm(widths[i])
+            if ri % 2 == 1: shade(c, "F5F8F7")
+            cell_margins(c, top=90, bottom=90)
+            p = c.paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
+            p.paragraph_format.line_spacing = 1.3
+            r = p.add_run(str(val))
+            set_run(r, size=font, bold=(i == 0 and len(headers) > 2 and False))
+    # 尽量让表格行在同一页，避免只剩表头/半行
+    for row in t.rows:
+        trPr = row._tr.get_or_add_trPr()
+        cant = OxmlElement("w:cantSplit")
+        trPr.append(cant)
+    for row in t.rows[:-1]:
+        for cell in row.cells:
+            for p in cell.paragraphs:
+                p.paragraph_format.keep_with_next = True
+    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+    return t
+
+# header / footer
+hdr = sec.header
+hp = hdr.paragraphs[0]
+hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+r = hp.add_run("Music Toppin 使用手册  ·  v1.10.5")
+set_run(r, size=8.5, color=LIGHT_GRAY)
+
+ftr = sec.footer
+fp = ftr.paragraphs[0]
+fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+r = fp.add_run("第 ")
+set_run(r, size=9, color=LIGHT_GRAY)
+fld1 = OxmlElement("w:fldChar"); fld1.set(qn("w:fldCharType"), "begin")
+instr = OxmlElement("w:instrText"); instr.set(qn("xml:space"), "preserve"); instr.text = " PAGE "
+fld2 = OxmlElement("w:fldChar"); fld2.set(qn("w:fldCharType"), "end")
+run = fp.add_run(); run._r.append(fld1)
+run = fp.add_run(); run._r.append(instr)
+run = fp.add_run(); run._r.append(fld2)
+r = fp.add_run(" 页")
+set_run(r, size=9, color=LIGHT_GRAY)
+
+# =====================================================================
+# COVER
+# =====================================================================
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(32)
+p.paragraph_format.space_after = Pt(4)
+r = p.add_run("MUSIC TOPPIN  /  直播点歌机")
+set_run(r, size=10, bold=True, color=TEAL)
+
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(0)
+p.paragraph_format.space_after = Pt(2)
+r = p.add_run("直播点歌机")
+set_run(r, size=34, bold=True, color=NAVY)
+
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(0)
+p.paragraph_format.space_after = Pt(10)
+r = p.add_run("使用手册")
+set_run(r, size=34, bold=True, color=NAVY)
+
+p = doc.add_paragraph()
+p.paragraph_format.space_after = Pt(30)
+r = p.add_run("让观众点歌，像发一条弹幕一样简单。")
+set_run(r, size=14, color=TEAL)
+
+# version pill
+t = doc.add_table(rows=1, cols=1)
+t.alignment = WD_TABLE_ALIGNMENT.LEFT
+no_borders(t)
+t.columns[0].width = Cm(7.2)
+c = t.cell(0, 0)
+c.width = Cm(7.2)
+shade(c, "14213D")
+cell_margins(c, top=120, bottom=120, left=220, right=220)
+p = c.paragraphs[0]
+p.paragraph_format.space_after = Pt(0)
+r = p.add_run("v1.10.5   ·   2026 年 11 月")
+set_run(r, size=9.5, bold=True, color=WHITE)
+
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(22)
+p.paragraph_format.space_after = Pt(2)
+r = p.add_run("适用：OBS / 哔哩哔哩直播姬 / 抖音直播伴侣")
+set_run(r, size=9.5, color=GRAY)
+
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(0)
+r = p.add_run("本手册写给主播和直播间管理员，不需要任何编程基础。")
+set_run(r, size=9.5, color=GRAY)
+
+image("design-killfeed.png", 14.2, "Music Toppin 的击杀播报样式（示意）")
+
+# =====================================================================
+# WELCOME / QUICK START
+# =====================================================================
+page_break()
+H("欢迎使用", level=1)
+rich([("Music Toppin 是一个“把正在播放的音乐，变成直播间画面”的小工具。", True, NAVY)])
+para("你可以把它理解成一个安静的音乐助理：它不会抢你的鼠标，也不会改变系统音量；只负责把歌名、歌手、进度和下一首，漂亮地放到直播画面里。")
+para("如果观众想点歌，只要在 B 站直播间发一条「点歌 歌名」的弹幕，歌曲就会进入队列，按顺序播放。")
+callout("你可以先只做这一件事", [
+    [("打开 OBS，在「来源」里加一个浏览器源，粘贴应用自动复制的地址。", False)],
+    [("就这么简单。其他功能可以等你有需要时再翻。", False)],
+])
+
+H("3 分钟上手", level=2)
+steps = [
+    ("安装并启动", "双击 MusicToppin-Setup.exe，按提示完成安装。启动后，图标会出现在任务栏右下角的托盘区。"),
+    ("把画面放进直播间", "右键托盘图标 →「直播叠加层（OBS 浏览器源）」，地址会自动复制；在 OBS 里添加「浏览器」源并粘贴。"),
+    ("发一条弹幕试试", "在直播间发「点歌 起风了」。第一首会自动开播，后面再点的歌会排队。"),
+]
+for i, (title, desc) in enumerate(steps, 1):
+    t = doc.add_table(rows=1, cols=2)
+    no_borders(t)
+    t.autofit = False
+    t.columns[0].width = Cm(1.4)
+    t.columns[1].width = Cm(15.2)
+    left, right = t.rows[0].cells
+    left.width = Cm(1.4); right.width = Cm(15.2)
+    cell_margins(left, top=110, bottom=110, left=80, right=80)
+    cell_margins(right, top=110, bottom=110, left=120, right=120)
+    p = left.paragraphs[0]; p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after = Pt(0)
+    r = p.add_run(str(i)); set_run(r, size=17, bold=True, color=TEAL)
+    p = right.paragraphs[0]; p.paragraph_format.space_after = Pt(1)
+    r = p.add_run(title); set_run(r, size=10.5, bold=True, color=NAVY)
+    q = right.add_paragraph(); q.paragraph_format.space_after = Pt(0); q.paragraph_format.line_spacing = 1.35
+    r = q.add_run(desc); set_run(r, size=9.5, color=BODY)
+    doc.add_paragraph().paragraph_format.space_after = Pt(1)
+
+callout("第一次启动时", [
+    [("Windows 可能弹出 SmartScreen 提示：点「更多信息」→「仍要运行」。这是新软件常见的系统提示。", False)],
+    [("应用默认不会开机自启，需要的话可在托盘菜单里打开。", False)],
+], fill="FFF7E8", bar="C95A3B", title_color=CORAL)
+
+# =====================================================================
+# TOC
+# =====================================================================
+page_break()
+H("目录", level=1)
+para("按你当前的需求挑一章看就行，不必从头读到尾。", color=GRAY)
+toc_rows = [
+    ("01  先认识一下", "它能在直播里帮你做什么，三种上屏方式怎么选"),
+    ("02  安装与第一次启动", "下载、安装、托盘图标、第一次向导"),
+    ("03  让观众看到画面", "OBS 浏览器源 / 直播姬 / 窗口采集 / 绿幕"),
+    ("04  日常操作", "锁定与拖动、五种样式、位置、颜色、透明度"),
+    ("05  弹幕点歌", "观众怎么点、点歌权限、队列、切歌与撤回"),
+    ("06  默认歌单与视频点歌", "没人点歌时自动放什么、BV 视频小窗"),
+    ("07  更新与断点恢复", "检查更新、升级时正在播的歌怎么办"),
+    ("08  快捷键与音量", "切歌、上/下一首、切换样式、音量调节"),
+    ("09  常见问题", "黑屏、没声音、点歌没反应、OW 样式空白"),
+    ("10  性能、数据与卸载", "占用多少资源、数据存在哪、怎么卸载"),
+]
+# simple two-col table
+t = doc.add_table(rows=0, cols=2)
+no_borders(t)
+t.autofit = False
+t.columns[0].width = Cm(5.3)
+t.columns[1].width = Cm(11.3)
+for no, desc in toc_rows:
+    cells = t.add_row().cells
+    cells[0].width = Cm(5.3); cells[1].width = Cm(11.3)
+    cell_margins(cells[0], top=85, bottom=85, left=60, right=80)
+    cell_margins(cells[1], top=85, bottom=85, left=80, right=60)
+    p = cells[0].paragraphs[0]; p.paragraph_format.space_after = Pt(0)
+    r = p.add_run(no); set_run(r, size=10.5, bold=True, color=TEAL)
+    p = cells[1].paragraphs[0]; p.paragraph_format.space_after = Pt(0); p.paragraph_format.line_spacing = 1.3
+    r = p.add_run(desc); set_run(r, size=9.5, color=BODY)
+
+callout("只想马上上屏？", [[("直接翻到第 3 章「让观众看到画面」，那里有 OBS 的三步设置。", False)]], fill="EEF3F8", bar="14213D", title_color=NAVY)
+
+H("开始之前，你只需要", level=2)
+for title, desc in [
+    ("一台 Windows 10 / 11 电脑", "普通配置即可；纯显示模式很轻，不打游戏时也不会占资源。"),
+    ("OBS、直播姬或直播伴侣", "有一个能上屏的直播软件；OBS 的浏览器源体验最好。"),
+    ("一个 B 站直播间（可选）", "想用弹幕点歌就填直播间号；只想显示本机音乐，不填也能用。"),
+]:
+    rich([(title, True, NAVY), ("：" + desc, False, BODY)])
+
+# =====================================================================
+# 01 先认识一下
+# =====================================================================
+page_break()
+H("01  先认识一下", level=1)
+H("它是什么", level=2)
+para("Music Toppin 会在你的直播画面上显示一张“正在播放”的卡片：歌名、歌手、进度、上一首、下一首。样式可以从安静的极简，到带宠物互动的守望先锋模式。")
+para("它自己也可以当播放器：观众点的歌、默认歌单、B 站视频，都由它来播放，声音直接进入 OBS。")
+H("三种使用方式，选一个就好", level=2)
+data_table(
+    ["你想怎么用", "适合谁", "主播自己能看到吗"],
+    [
+        ("直播叠加层（浏览器源）", "OBS 用户；想画面干净、不在自己屏幕上挡视线", "看不到（推荐）"),
+        ("窗口采集 / 绿幕", "直播姬、抖音直播伴侣等只能用窗口采集的软件", "能看到，可锁成鼠标穿透"),
+        ("守望先锋样式", "想要游戏 HUD 风格、宠物互动和歌词", "只在浏览器源里显示"),
+    ],
+    widths=[4.2, 8.6, 4.0],
+)
+callout("别被“守望先锋”这个名字吓到", [
+    [("它不是游戏辅助，也不会读取游戏内存。只是把卡片做成类似游戏 HUD 的样式，并加上宠物动画。", False)],
+    [("如果你只是想让观众看到歌名，用默认的「击杀播报」或「极简」就够了。", False)],
+])
+
+H("你会经常打交道的几个词", level=2)
+for term, meaning in [
+    ("托盘", "任务栏右下角、时钟旁边的小图标。右键它会出现主菜单；如果没看到，点一下 ^ 展开。"),
+    ("浏览器源", "OBS / 直播姬里的一种来源，用来显示网页。叠加层就是通过它上屏的。"),
+    ("叠加层", "只出现在直播画面里的那一层，主播桌面默认看不到。"),
+    ("点歌队列", "观众点的、还没轮到的歌。最多 20 首，先点先放。"),
+]:
+    rich([(term, True, NAVY), ("：" + meaning, False, BODY)])
+
+# =====================================================================
+# 02 安装与启动
+# =====================================================================
+page_break()
+H("02  安装与第一次启动", level=1)
+H("下载与安装", level=2)
+numbered("打开 GitHub Releases 页面，下载最新版的 MusicToppin-Setup.exe。")
+numbered("双击安装包。安装位置可以自己改，默认装在当前用户目录，不需要管理员权限。")
+numbered("如果选到 Program Files、Windows 这类系统目录，安装器会拒绝；换一个普通目录即可，比如 D:\\MusicToppin。")
+numbered("安装完成后，勾选启动，或者从开始菜单打开 Music Toppin。")
+image("installer-crop.png", 10.5, "安装界面：可以点「浏览…」换安装位置")
+callout("关于杀毒软件 / SmartScreen", [
+    [("应用没有购买商业签名证书，Windows 可能提示“未知发布者”。点「更多信息」→「仍要运行」即可。", False)],
+    [("如果杀毒软件误报，请把安装目录加入信任；应用不会注入游戏，也不需要管理员权限。", False)],
+], fill="FFF7E8", bar="C95A3B", title_color=CORAL)
+
+H("第一次启动", level=2)
+para("启动后，先看任务栏右下角：会出现一个 Music Toppin 的小图标。右键它，就是主菜单。")
+para("第一次会弹出上屏向导，帮你检查 OBS / 直播姬是否准备好。可以跟着点，也可以先关掉，按本手册第 3 章自己设置。")
+image("wizard.png", 9.5, "第一次启动的向导：可以一键检查上屏环境")
+callout("找不到托盘图标？", [
+    [("点任务栏右下角的 ^ 展开隐藏图标，把 Music Toppin 拖到外面固定住。", False)],
+    [("也可以按键盘上的 Win 键，搜索 Music Toppin 重新打开。", False)],
+])
+
+# =====================================================================
+# 03 让观众看到画面
+# =====================================================================
+page_break()
+H("03  让观众看到画面", level=1)
+para("下面三种方式选一种即可。第一次用，强烈建议先看 OBS 浏览器源；它最稳、画面最干净。")
+
+H("方式 A：OBS 浏览器源（推荐）", level=2)
+numbered("右键托盘图标 →「直播叠加层（OBS 浏览器源）」。应用会自动启动本地服务，并把地址复制到剪贴板。")
+numbered("在 OBS 的「来源」面板点 + →「浏览器」。")
+numbered("名称随便写，比如 Music Toppin；在 URL 里粘贴刚才复制的地址（通常是 http://127.0.0.1:4681/）。")
+numbered("普通样式把宽高设为 400 × 320；守望先锋样式设为 1920 × 1080。背景是透明的，直接叠在画面上。")
+numbered("把「显示悬浮窗」关掉，主播桌面就干净了，观众端照常显示。")
+image("overlay.png", 8.5, "OBS 浏览器源里的叠加层（普通样式）")
+callout("如果你用的是守望先锋样式", [
+    [("它只走浏览器源，而且必须用 1920 × 1080 的源，否则整个画面会被缩得很小。", False)],
+    [("对不齐游戏 HUD 时，用托盘「样式 → 守望先锋对位微调」上下移动或放大缩小，改完即生效。", False)],
+])
+
+H("方式 B：直播姬 / 直播伴侣的浏览器源", level=2)
+para("如果软件支持浏览器源，做法和 OBS 几乎一样：添加「浏览器」素材，粘贴同一个地址。")
+callout("一定要改尺寸", [
+    [("直播姬默认的浏览器源是 800 × 600，直接铺满画布会被放大，文字和卡片会糊。", False)],
+    [("把源的宽度/高度改成 1920 × 1080，再拖满画布。", False)],
+])
+para("如果软件只有「窗口采集」，不要用浏览器源，改用下面的方式 C。")
+
+H("方式 C：窗口采集 / 绿幕", level=2)
+numbered("让桌面浮窗保持显示。托盘右键 →「显示悬浮窗」。")
+numbered("直播姬/直播伴侣里添加「窗口捕获」，选择窗口 Music Toppin。")
+numbered("如果软件不支持透明窗口，勾选托盘里的「绿幕模式」：浮窗会变成绿底卡片。")
+numbered("给窗口源加「色度键 / 绿幕抠图」：抠色选 #00FF00；OBS 参考值：相似度 400、平滑 80、键色溢出 100。")
+image("hud-green-crop.png", 10.5, "绿幕模式：四周留一圈纯绿，方便抠像")
+
+H("不想让浮窗挡到自己？", level=2)
+para("用托盘里的「离屏采集」或「遮挡模式」：")
+data_table(
+    ["模式", "效果", "适合"],
+    [
+        ("离屏采集", "把浮窗移到所有显示器之外；主播看不到，采集软件仍能抓到", "窗口采集，且软件能抓离屏窗口"),
+        ("遮挡模式", "把浮窗压到所有窗口后面；切回桌面时可能露出来", "只能抓屏幕内窗口的软件"),
+    ],
+    widths=[3.0, 9.5, 4.2],
+)
+
+# =====================================================================
+# 04 日常操作
+# =====================================================================
+page_break()
+H("04  日常操作", level=1)
+H("锁定与拖动", level=2)
+para("浮窗默认是锁定的：鼠标会直接穿透，不会挡住你打游戏。想挪位置时，按托盘菜单第一行显示的快捷键解锁。")
+para("解锁后卡片会变成红色描边，并显示「编辑中」。这时可以拖动；12 秒没有操作会自动锁回去。")
+bullet("解锁 / 回锁：快捷键（实际键位显示在托盘菜单第一行，首选 Alt+Shift+M）")
+bullet("改位置：拖动卡片，或托盘「位置」里直接选左上 / 右上 / 屏幕居中")
+bullet("透明度：托盘「背景透明度」拖动滑块，随时可改")
+bullet("颜色：托盘「样式 → 颜色」可以改主题色、歌名色、歌手色，也有 5 套预设")
+callout("浮窗不见了？", [
+    [("先在托盘点「显示悬浮窗」；如果还看不到，检查是否开了「离屏采集」或「遮挡模式」，再点一次即可恢复。", False)],
+])
+
+H("五种样式", level=2)
+data_table(
+    ["样式", "长什么样", "适合"],
+    [
+        ("击杀播报", "游戏击杀信息风格，可带上一首/更早播放的灰卡", "大多数直播，默认推荐"),
+        ("极简", "只有一条干净的歌名/歌手信息", "不想挡画面、只要信息"),
+        ("环状毛玻璃", "圆形玻璃质感，上一首/下一首分列两侧", "颜值向、音乐氛围"),
+        ("守望先锋", "圆形 HUD + 左右卡片 + 歌词 + 宠物，只在浏览器源显示", "OW / 游戏直播"),
+        ("黑胶卡片", "旋转黑胶盘，歌名/歌手/进度/下一首", "音乐区、桌面电台"),
+    ],
+    widths=[3.0, 9.0, 4.4],
+)
+para("快捷键 Ctrl+Alt+S 可以按顺序循环切换五种样式；也可以在托盘「样式」里直接选。", color=GRAY)
+
+H("主题、歌词与点歌列表", level=2)
+bullet("守望先锋样式可以在「样式 → 主题」里换宠物（暹罗猫/腊肠狗/德文猫）和节日装饰。")
+bullet("浏览器源歌词：除极简外，其他样式都能显示逐行歌词，可在「样式」里开关。")
+bullet("点歌列表：所有浏览器源样式都能在四个角显示待播队列，大小 60%~180% 可调。")
+
+callout("不知道选哪个？", [
+    [("先保持默认的「击杀播报」；想画面更安静就选「极简」；", False)],
+    [("守望先锋样式适合游戏直播，但记得浏览器源要用 1920 × 1080。", False)],
+], fill="EEF3F8", bar="14213D", title_color=NAVY)
+
+doc.add_heading("风格速览", level=3)
+g = doc.add_table(rows=1, cols=2)
+no_borders(g)
+g.autofit = False
+for i, (img, cap) in enumerate([("hud-killfeed-crop.png", "击杀播报：信息清晰"), ("hud-neon-crop.png", "霓虹/毛玻璃：氛围感更强")]):
+    cell = g.cell(0, i)
+    cell.width = Cm(8.1)
+    cell_margins(cell, top=40, bottom=40, left=40, right=40)
+    p = cell.paragraphs[0]; p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after = Pt(2)
+    p.add_run().add_picture(os.path.join(MANUAL_ASSETS, img), width=Cm(7.2))
+    q = cell.add_paragraph(); q.alignment = WD_ALIGN_PARAGRAPH.CENTER; q.paragraph_format.space_after = Pt(0)
+    r = q.add_run(cap); set_run(r, size=8.5, color=LIGHT_GRAY)
+doc.add_paragraph().paragraph_format.space_after = Pt(1)
+
+# =====================================================================
+# 05 弹幕点歌
+# =====================================================================
+page_break()
+H("05  弹幕点歌", level=1)
+H("观众怎么点", level=2)
+para("只认以「点歌」开头的弹幕。下面这些都可以：")
+data_table(
+    ["观众发什么", "会发生什么"],
+    [
+        ("点歌 起风了", "自动搜歌并加入队列"),
+        ("点歌 网易云 起风了", "只在网易云搜"),
+        ("点歌 QQ 起风了", "只在 QQ 音乐搜"),
+        ("点歌 BV1xx411c7mD", "点 B 站视频，需要视频点播开启"),
+        ("切歌", "切掉当前正在播的歌（需要有权限）"),
+        ("切歌 3", "把队列里显示的第 3 首顶上来并切过去"),
+        ("撤回 2 / 撤回 歌名", "删掉队列里的某一首（需要有权限）"),
+    ],
+    widths=[6.0, 10.2],
+)
+callout("“点歌姬”不会被误判", [
+    [("只有以「点歌」两个字开头的弹幕才会被处理；聊天里提到“点歌姬”不会触发。", False)],
+    [("同一首歌 5 分钟内不重复；同一个人 30 秒内只能点一次；队列最多 20 首。", False)],
+])
+
+H("权限：谁能点、谁能切", level=2)
+para("默认设置对大多数直播间够用，不需要一上来就改。")
+data_table(
+    ["操作", "默认规则", "在哪里改"],
+    [
+        ("点歌", "粉丝团灯牌或舰长", "托盘「弹幕权限 → 点歌权限」"),
+        ("切歌", "仅点歌人；房管可以切全部", "托盘「弹幕权限 → 切歌权限」"),
+        ("撤回", "仅本人；房管可以撤全部", "托盘「弹幕权限 → 撤回权限」"),
+        ("投票切歌", "没有切歌权限的观众可以投票，默认 5 票通过", "托盘「弹幕权限 → 投票切歌」"),
+    ],
+    widths=[2.4, 7.2, 6.4],
+)
+para("没有切歌权限的观众发「切歌」时，不会切成当前，而是进入投票；同一观众每首歌只能投一票。", color=GRAY)
+
+H("队列与“下一首”", level=2)
+para("第一首点歌会自动开播，后面按顺序播放。放不了的歌会提示并跳过，不会把队列卡住。")
+bullet("桌面浮窗和浏览器源都会显示「下一首」；队列空了会自动收起。")
+bullet("托盘「点歌队列」可以看前 10 首、下一首、清空队列。")
+bullet("有一点歌队列时，「下一首 / 切歌」优先播队列第 1 首，和列表编号一致。")
+bullet("观众看不到第 9 首之后的详细列表，但「切歌 15」仍然有效。")
+
+H("直播间连接与测试", level=2)
+numbered("托盘「弹幕点歌」里填入直播间号，点「连接直播间」。")
+numbered("如果房间只给登录用户下发弹幕，点「B 站：登录（扫码，弹幕用）」扫码。")
+numbered("看不到弹幕时，打开「直播间状态」：会显示是否开播、收到多少条、最近错误，以及最近 12 条弹幕原文。")
+numbered("想单独验证播放链路，用「测试点歌」；它不会影响正式队列。")
+image("live-status.png", 8.5, "直播间状态：适合排查“为什么没收到弹幕”")
+
+# =====================================================================
+# 06 默认歌单 / 视频
+# =====================================================================
+page_break()
+H("06  默认歌单与视频点歌", level=1)
+H("没人点歌时放什么：默认歌单", level=2)
+para("如果你不想冷场，可以设置一个默认歌单。点歌队列空了，它会自动继续放。")
+numbered("托盘「默认歌单」→ 选网易云或 QQ 音乐。")
+numbered("粘贴歌单链接或歌单 ID，确定。")
+numbered("启用默认歌单；新点歌会排在当前歌曲之后，队列空了再回到默认歌单。")
+callout("只保存歌单 ID，不下载歌曲", [
+    [("应用只记住歌单的平台和 ID，播放时逐首获取直链；不会把你的歌单或账号上传到别处。", False)],
+])
+para("默认歌单里的歌如果放不了（版权、登录失效等），会自动跳过并在日志里记录原因。", color=GRAY)
+
+H("点 B 站视频：BV 点歌", level=2)
+para("观众发「点歌 BV…」时，视频会出现在直播画面里的小窗，主播自己的桌面看不到。")
+numbered("OBS 里再添加一个浏览器源，地址用托盘「复制视频小窗地址」复制的链接（通常在同一个端口后加 /video）。")
+numbered("建议宽 480、高 270，放在画面角落。")
+numbered("声音默认走应用播放器，和音乐共用一个音量滑块；这样 OBS 里一定有声音。")
+numbered("视频放完或下一首是音乐时，小窗会自动消失。")
+image("v2-bv-play.png", 10.5, "BV 视频点播的小窗效果")
+callout("视频没声音？", [
+    [("先看托盘「播放控制 → 视频声音」是否设成「走应用播放器」；这是默认值，也是最稳的。", False)],
+    [("如果确认 OBS 允许带声自动播放，可以改成「跟随视频」获得音画同源。", False)],
+])
+
+# =====================================================================
+# 07 更新 / 断点恢复
+# =====================================================================
+page_break()
+H("07  更新与断点恢复", level=1)
+H("检查更新", level=2)
+para("托盘「检查更新」会读取 GitHub 最新版本。有新版本时会弹出更新说明；点「立即安装」即可。")
+callout("更新时你会看到什么", [
+    [("新版本说明、文件大小和 SHA256 校验结果；校验不通过不会安装。", False)],
+    [("安装位置会沿用上次设置，不会偷偷装回 C 盘。", False)],
+], fill="EEF3F8", bar="14213D", title_color=NAVY)
+para("更新过程是：保存现场 → 退出应用 → 静默安装 → 重新打开。安装失败会自动保留旧版本。", color=GRAY)
+callout("网络打不开 GitHub？", [
+    [("自动更新依赖 GitHub。如果一直超时，可以手动到 Releases 页面下载 MusicToppin-Setup.exe 覆盖安装。", False)],
+    [("设置和队列不会因为覆盖安装而丢失。", False)],
+], fill="EEF3F8", bar="14213D", title_color=NAVY)
+
+H("升级断点恢复（v1.10.5）", level=2)
+para("v1.10.5 开始，点「立即安装」前会保存：")
+bullet("还没轮到的点歌队列")
+bullet("正在播放的那首歌，以及已经播到第几秒")
+para("重新打开后，会先接着播当前这首，并从原位置继续；然后接着放待播队列。")
+callout("说清楚它的边界", [
+    [("恢复粒度是「歌曲级 + 秒级位置」，不是无缝衔接：安装重启仍会中断几秒。", False)],
+    [("普通关闭应用不会保存，也不会下次突然重放；只有“更新导致的中断”才会恢复。", False)],
+    [("从 1.10.4 第一次升到 1.10.5 时，旧版本只保存待播队列，所以这一次只恢复队列。", False)],
+], fill="FFF7E8", bar="C95A3B", title_color=CORAL)
+
+H("更新后 OBS 画面空白？", level=2)
+para("v1.10.5 把页面版本升到了 v9。旧的浏览器源会自动刷新一次。如果仍然空白：")
+numbered("在 OBS 里删除旧的浏览器源，重新添加，粘贴托盘复制的地址。")
+numbered("确认守望先锋样式的源是 1920 × 1080，普通样式是 400 × 320。")
+numbered("打开 %TEMP%\\musictoppin.log，搜索「ow page: loaded v9」；没有这一行说明页面还没刷新。")
+
+# =====================================================================
+# 08 快捷键
+# =====================================================================
+page_break()
+_h = H("08  快捷键与音量", level=1)
+_h.paragraph_format.page_break_before = True
+para("所有全局快捷键都会尽量避开系统占用。实际生效的键位以托盘「播放控制」显示为准。")
+data_table(
+    ["操作", "默认快捷键", "说明"],
+    [
+        ("解锁 / 回锁浮窗", "Alt+Shift+M", "被占用时自动换组合，菜单第一行显示实际键位"),
+        ("下一首", "Ctrl+Alt+PageDown", "播放队列第 1 首；队列空时按历史前进"),
+        ("上一首", "Ctrl+Alt+PageUp", "回退到本应用刚播过的歌曲"),
+        ("切换样式", "Ctrl+Alt+S", "击杀播报 → 极简 → 环状 → 守望先锋 → 黑胶"),
+        ("音量 +", "Ctrl+Alt+上方向键", "每次 +5%，只调应用内播放音量"),
+        ("音量 -", "Ctrl+Alt+下方向键", "每次 -5%，只调应用内播放音量"),
+    ],
+    widths=[3.5, 4.6, 8.1],
+)
+callout("快捷键被占用了？", [
+    [("如果 Ctrl+Alt+上/下方向键被显卡驱动或其它软件占用，应用会自动改用 Ctrl+Shift+上/下方向键，托盘会显示实际键位。", False)],
+    [("不要在 OBS/浏览器里用裸 PageDown 当切歌键：会抢翻页。应用默认统一加 Ctrl+Alt。", False)],
+])
+H("调音量", level=2)
+para("音量快捷键调整的是「点歌姬内部播放器」的音量，不会改变系统音量，也不会影响游戏声音。")
+para("也可以托盘「播放控制 → 点歌音量」用滑块调，默认 60%。设置会记住，下次启动继续用。", color=GRAY)
+
+# =====================================================================
+# 09 FAQ
+# =====================================================================
+page_break()
+H("09  常见问题", level=1)
+faqs = [
+    ("OBS 里是黑屏 / 空白", [
+        "先确认浏览器源 URL 是托盘复制的地址，端口可能不是 4681。",
+        "普通样式宽高 400×320；守望先锋样式必须 1920×1080。",
+        "删除旧源重新添加；v1.10.5 的页面版本是 v9，旧页面会自动刷新。",
+        "还不行就看 %TEMP%\\musictoppin.log，搜索 overlay req 和 ow page。",
+    ]),
+    ("守望先锋样式只有它空白", [
+        "这个样式只走浏览器源，桌面浮窗看不到是正常的。",
+        "源尺寸必须是 1920×1080；用 400×320 会缩得几乎看不见。",
+        "升级到 v1.10.5 后如果仍空白，删除旧浏览器源重新添加一次。",
+    ]),
+    ("点歌没反应", [
+        "弹幕必须以「点歌」开头；聊天里说“点歌姬”不会触发。",
+        "看托盘「弹幕点歌 → 直播间状态」：是否开播、是否连上、最近有没有收到弹幕。",
+        "检查点歌权限、30 秒冷却、5 分钟同曲限制、队列是否满 20 首。",
+    ]),
+    ("点歌有画面但没声音", [
+        "托盘「播放控制 → 点歌音量」是否调到了 0 或静音。",
+        "OBS 浏览器源里是否勾选了「控制音频」；浏览器的音频要在 OBS 混音器里打开。",
+        "视频点歌如果在「跟随视频」模式，OBS 需要允许带声自动播放；不确定就切回「走应用播放器」。",
+    ]),
+    ("浮窗不见了 / 鼠标穿不过去", [
+        "托盘点「显示悬浮窗」；检查是否开了离屏采集或遮挡模式。",
+        "鼠标穿透是默认锁定状态；按托盘第一行显示的快捷键解锁后才能拖动。",
+    ]),
+    ("电脑会不会变卡？", [
+        "纯显示模式不加载播放器，本机实测私有内存约 25–33 MB、空闲 CPU 接近 0。",
+        "点歌/视频播放时会加载 WebView2，内存会明显上升；这是播放器的正常开销。",
+        "守望先锋模式的宠物/音乐律动/击杀互动会额外占用一点 CPU，可在托盘里关掉。",
+    ]),
+    ("登录 / 点歌失败", [
+        "网易云或 QQ 音乐需要先在对应菜单登录；登录失效时重新登录。",
+        "有些歌没有版权或需要会员，应用会提示并跳过，不会卡住队列。",
+        "B 站视频如果 UP 主关闭站外播放，会回退到官方播放器，可能带一点播放器界面。",
+    ]),
+]
+for idx, (q, answers) in enumerate(faqs, 1):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(8)
+    p.paragraph_format.space_after = Pt(2)
+    r = p.add_run(f"{idx:02d}  {q}")
+    set_run(r, size=11, bold=True, color=NAVY)
+    for a in answers:
+        qp = doc.add_paragraph(style="List Bullet")
+        qp.paragraph_format.space_after = Pt(2)
+        r = qp.add_run(a); set_run(r, size=9.5)
+
+callout("还是解决不了？", [
+    [("把 %TEMP%\\musictoppin.log 最后 100 行，以及你的 OBS 版本、样式、源尺寸一起发到 GitHub Issues，会快很多。", False)],
+], fill="EEF3F8", bar="14213D", title_color=NAVY)
+
+# =====================================================================
+# 10 性能/数据/卸载
+# =====================================================================
+page_break()
+_h = H("10  性能、数据与卸载", level=1)
+_h.paragraph_format.page_break_before = True
+H("它有多轻", level=2)
+para("以下为本机 Windows 11 实测，仅供感觉一下量级；不同系统和播放器版本会有差异。")
+data_table(
+    ["项目", "纯显示模式", "点歌 / 视频播放时"],
+    [
+        ("安装包", "约 1556 KB", "同左"),
+        ("主程序", "约 617 KB", "同左"),
+        ("私有内存", "约 25–33 MB", "额外加载 WebView2，约 +160 MB"),
+        ("空闲 CPU", "接近 0%", "由播放器占用"),
+        ("GPU", "0（GDI+ 绘制）", "WebView2 播放时使用"),
+    ],
+    widths=[4.3, 6.0, 6.0],
+)
+para("应用只在内容变化时重绘，窗口/音频查询有缓存；纯显示模式不会加载 WebView2。", color=GRAY)
+
+H("数据存在哪", level=2)
+bullet("设置、颜色、位置、音量：HKEY_CURRENT_USER\\Software\\MusicToppin")
+bullet("日志：%TEMP%\\musictoppin.log")
+bullet("更新前的临时队列：%LOCALAPPDATA%\\MusicToppin\\pending-queue.txt（恢复后自动删除）")
+bullet("登录信息只保存在本机并加密；应用不注入游戏、不读游戏内存、不要求管理员权限。")
+
+H("卸载", level=2)
+para("Windows「设置 → 应用」里找到 Music Toppin，点卸载；或运行安装目录里的 Uninstall.exe。")
+para("卸载会同时清除 HKCU\\Software\\MusicToppin 里的颜色、位置等设置。", color=GRAY)
+callout("重装前的小提醒", [
+    [("如果只是想升级，不需要卸载：直接运行新版安装包即可，设置会保留。", False)],
+    [("只有想彻底清空颜色/位置/登录等本地设置时，才需要卸载。", False)],
+], fill="FFF7E8", bar="C95A3B", title_color=CORAL)
+
+# =====================================================================
+# 速查卡 / 结尾
+# =====================================================================
+page_break()
+H("一页速查", level=1)
+data_table(
+    ["场景", "最快做法"],
+    [
+        ("第一次上屏", "托盘 → 直播叠加层 → OBS 浏览器源粘贴地址 → 普通 400×320"),
+        ("守望先锋样式", "浏览器源 1920×1080；对不齐用「样式 → 对位微调」"),
+        ("观众点歌", "弹幕发「点歌 歌名」；第一首自动播"),
+        ("切到队列第 3 首", "弹幕发「切歌 3」；列表编号从 1 开始"),
+        ("调音量", "Ctrl+Alt+上/下方向键；实际键位看托盘"),
+        ("更新后接着播", "点「立即安装」；v1.10.5 会恢复当前歌+进度+待播队列"),
+        ("画面空白", "删源重加 → 检查尺寸 → 页面 v9 → 看日志"),
+        ("找不到托盘", "点任务栏 ^ 展开，把图标拖出来"),
+    ],
+    widths=[5.0, 11.2],
+)
+
+H("写在最后", level=2)
+para("Music Toppin 的目标不是做一个复杂的点歌台，而是让“直播间有人点歌”这件事变得轻松一点：观众发一条弹幕，你继续打游戏，歌就排上了。")
+para("如果你在使用中遇到问题，或者有想要的功能，欢迎到 GitHub Issues 留言。带上日志和截图，会更容易定位。")
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(18)
+r = p.add_run("项目主页  https://github.com/EonloveL/D-music_toppin")
+set_run(r, size=9.5, color=TEAL)
+p = doc.add_paragraph()
+r = p.add_run("版本 v1.10.5  ·  手册最后更新 2026-11-30")
+set_run(r, size=9, color=LIGHT_GRAY)
+
+H("几个使用小习惯", level=2)
+for tip in [
+    "开播前先发一条「点歌 测试」或点一次「测试点歌」，确认声音和画面都正常。",
+    "OBS 里给浏览器源起固定名字（比如 Music Toppin 主画面），换样式时不容易找错。",
+    "点「立即安装」前不用手动保存队列；v1.10.5 会自动保存当前歌和待播队列。",
+    "遇到问题先看 %TEMP%\\musictoppin.log 的最后 100 行，比盲目重装更快。",
+]:
+    bullet(tip)
+
+doc.save(OUT_DOCX)
+print("saved", OUT_DOCX)
