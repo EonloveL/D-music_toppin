@@ -1363,6 +1363,7 @@ internal sealed class OverlayServer : IDisposable
     }
     else if(st && st.style === 3){
       wrap.className=''; vinyl.className='';
+      ow.className='on';
       applyOw();
     }
     else{
