@@ -669,7 +669,11 @@ internal sealed class TrayApp : ApplicationContext
     private const int HK_NEXT = 2;
     private const int HK_LOCK = 3;
     private const int HK_STYLE = 4;
+    private const int HK_VOL_UP = 5;
+    private const int HK_VOL_DOWN = 6;
     private const uint VK_LEFT = 0x25;
+    private const uint VK_UP = 0x26;
+    private const uint VK_DOWN = 0x28;
     private const uint VK_RIGHT = 0x27;
     private const uint VK_M = 0x4D;
     private const uint VK_PRIOR = 0x21;
@@ -688,6 +692,8 @@ internal sealed class TrayApp : ApplicationContext
     private string _hotkeyNextLabel = "";
     private string _hotkeyPrevLabel = "";
     private string _hotkeyStyleLabel = "";
+    private string _hotkeyVolUpLabel = "";
+    private string _hotkeyVolDownLabel = "";
     private ToolStripMenuItem _hotkeyInfo;
     private ToolStripMenuItem _itemHotkey;
     private ToolStripMenuItem _itemWizard;
@@ -805,6 +811,7 @@ internal sealed class TrayApp : ApplicationContext
     private volatile OverlayState _overlaySnapshot;
     private volatile bool _exiting;
     private DateTime _lastSkipCommandUtc;
+    private double _resumeSeekSeconds;
     private DateTime _lastSkipNoticeUtc;
     private DateTime _lastRequestDeniedNoticeUtc;
     private DateTime _lastRemoveCommandUtc;
@@ -1182,6 +1189,42 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>热更新/重启前把待播队列落盘，安装重启后恢复，避免更新丢点歌。</summary>
+    /// <summary>升级前把当前应用内播放转成可重新解析的请求（队列/默认歌单/手动 BV）。</summary>
+    private SongRequest BuildResumeRequest()
+    {
+        var entry = _currentOwnEntry;
+        if (entry == null) return null;
+
+        if (entry.QueueItem != null && entry.QueueItem.Request != null)
+        {
+            return entry.QueueItem.Request;
+        }
+
+        if (entry.Track != null && !string.IsNullOrWhiteSpace(entry.Track.Id))
+        {
+            return new SongRequest
+            {
+                Raw = entry.Track.DisplayName,
+                Source = entry.Track.Source == PlaylistSource.QQMusic ? SongSource.QQ : SongSource.Netease,
+                Query = entry.Track.Id,
+                IsId = true
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(entry.Bvid))
+        {
+            return new SongRequest
+            {
+                Raw = entry.Bvid,
+                Source = SongSource.Bilibili,
+                Query = entry.Bvid,
+                IsVideo = true
+            };
+        }
+
+        return null;
+    }
+
     private void SaveQueueForUpdate()
     {
         // Updater 在后台线程回调；队列只能在 UI 线程枚举。
@@ -1200,8 +1243,11 @@ internal sealed class TrayApp : ApplicationContext
         {
             if (item != null && item.Request != null) requests.Add(item.Request);
         }
-        var saved = QueuePersistence.Save(requests);
-        Logger.Write("update queue " + (saved ? "saved: " : "save failed: ") + requests.Count + " request(s)");
+        var current = BuildResumeRequest();
+        var position = HasOwnPlayback && _latest.HasSession ? Math.Max(0, _latest.Position.TotalSeconds) : 0;
+        var saved = QueuePersistence.Save(requests, current, position);
+        Logger.Write("update queue " + (saved ? "saved: " : "save failed: ") + requests.Count + " pending" +
+                     (current == null ? "" : " + current " + current.Query + " @" + position.ToString("0.0") + "s"));
         if (!saved) ShowOverlayToast("点歌队列保存失败，更新后可能无法恢复待播歌曲");
     }
 
@@ -1224,6 +1270,19 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         var restored = 0;
+        _resumeSeekSeconds = 0;
+
+        // 先恢复升级瞬间正在播的那首，再恢复待播队列；这样它会第一个接着播
+        if (snapshot.CurrentRequest != null && !string.IsNullOrWhiteSpace(snapshot.CurrentRequest.Query))
+        {
+            var currentResult = _queue.Enqueue(snapshot.CurrentRequest, ignoreLimits: true);
+            if (currentResult.Accepted)
+            {
+                restored++;
+                _resumeSeekSeconds = Math.Max(0, snapshot.CurrentPositionSeconds);
+            }
+        }
+
         foreach (var request in snapshot.Requests)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.Query)) continue;
@@ -1336,6 +1395,7 @@ internal sealed class TrayApp : ApplicationContext
 
             await EnsurePlayer().PlayAsync(song);
             if (generation != _playGeneration) return;
+            await ApplyResumeSeekAsync(song);
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
             _ownPlayedCount++;
             PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
@@ -1544,6 +1604,14 @@ internal sealed class TrayApp : ApplicationContext
     {
         ApplyPlayerVolume(percent);
         _settings.Save();
+    }
+
+    private void AdjustPlayerVolume(int delta)
+    {
+        var next = ClampVolume(_settings.PlayerVolume + delta);
+        SetPlayerVolume(next);
+        ShowOverlayToast("点歌音量 " + next + "%");
+        Logger.Write("hotkey volume: " + next + "%");
     }
 
     // ---- 默认歌单 ----
@@ -1974,6 +2042,27 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Write("default playlist: no playable track");
 
         if (_queue.Count > 0) StartNextQueuedSong();
+    }
+
+    private async Task ApplyResumeSeekAsync(ResolvedSong song)
+    {
+        var seconds = _resumeSeekSeconds;
+        if (seconds <= 0) return;
+        _resumeSeekSeconds = 0;
+
+        if (song == null) return;
+        if (song.Duration > TimeSpan.Zero && seconds >= song.Duration.TotalSeconds - 2) seconds = 0;
+        if (seconds <= 0) return;
+
+        try
+        {
+            await EnsurePlayer().SeekAsync(TimeSpan.FromSeconds(seconds));
+            Logger.Write("resume seek: " + song.Title + " @ " + seconds.ToString("0.0") + "s");
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("resume seek failed: " + ex.Message);
+        }
     }
 
     private void ContinuePlayback()
@@ -3552,6 +3641,7 @@ internal sealed class TrayApp : ApplicationContext
 
         if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
         {
+            _resumeSeekSeconds = 0;
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
             _ownPlayedCount++;
             StartVideoPlayback(song);
@@ -3562,6 +3652,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             await EnsurePlayer().PlayAsync(song);
             if (generation != _playGeneration) return;
+            await ApplyResumeSeekAsync(song);
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
             _ownPlayedCount++;
             PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
@@ -4726,8 +4817,13 @@ internal sealed class TrayApp : ApplicationContext
             new[] { "Ctrl+Alt+PageUp", "Ctrl+Shift+PageUp", "Alt+Shift+PageUp" });
         _hotkeyStyleLabel = RegisterHotkeyChoice(HK_STYLE, VK_S,
             new[] { "Ctrl+Alt+S", "Ctrl+Shift+S", "Alt+Shift+S" });
+        _hotkeyVolUpLabel = RegisterHotkeyChoice(HK_VOL_UP, VK_UP,
+            new[] { "Ctrl+Alt+↑", "Ctrl+Shift+↑", "Alt+Shift+↑" });
+        _hotkeyVolDownLabel = RegisterHotkeyChoice(HK_VOL_DOWN, VK_DOWN,
+            new[] { "Ctrl+Alt+↓", "Ctrl+Shift+↓", "Alt+Shift+↓" });
 
-        Log("extra hotkeys: next=" + _hotkeyNextLabel + " prev=" + _hotkeyPrevLabel + " style=" + _hotkeyStyleLabel);
+        Log("extra hotkeys: next=" + _hotkeyNextLabel + " prev=" + _hotkeyPrevLabel + " style=" + _hotkeyStyleLabel +
+            " volUp=" + _hotkeyVolUpLabel + " volDown=" + _hotkeyVolDownLabel);
         UpdateHotkeyLabel();
     }
 
@@ -4863,14 +4959,17 @@ internal sealed class TrayApp : ApplicationContext
             var next = string.IsNullOrEmpty(_hotkeyNextLabel) ? "未注册" : _hotkeyNextLabel;
             var prev = string.IsNullOrEmpty(_hotkeyPrevLabel) ? "未注册" : _hotkeyPrevLabel;
             var style = string.IsNullOrEmpty(_hotkeyStyleLabel) ? "未注册" : _hotkeyStyleLabel;
-            _hotkeyInfo.Text = "快捷键：" + next + " 切歌 / " + prev + " 上一首 / " + style + " 切换样式";
+            var volUp = string.IsNullOrEmpty(_hotkeyVolUpLabel) ? "未注册" : _hotkeyVolUpLabel;
+            var volDown = string.IsNullOrEmpty(_hotkeyVolDownLabel) ? "未注册" : _hotkeyVolDownLabel;
+            _hotkeyInfo.Text = "快捷键：" + next + " 切歌 / " + prev + " 上一首 / " + style + " 切换样式 / " +
+                               volUp + " 音量+ / " + volDown + " 音量-";
         }
     }
 
     private void ReleaseHotkeys()
     {
         if (_hud == null || !_hud.IsHandleCreated) return;
-        foreach (var id in new[] { HK_LOCK, HK_NEXT, HK_PREV, HK_STYLE })
+        foreach (var id in new[] { HK_LOCK, HK_NEXT, HK_PREV, HK_STYLE, HK_VOL_UP, HK_VOL_DOWN })
             UnregisterHotKey(_hud.Handle, id);
         _hotkeysRegistered = false;
         _extraHotkeysRegistered = false;
@@ -4889,6 +4988,8 @@ internal sealed class TrayApp : ApplicationContext
             case HK_NEXT: _ = SkipAsync(previous: false); break;
             case HK_PREV: _ = SkipAsync(previous: true); break;
             case HK_STYLE: CycleStyle(); break;
+            case HK_VOL_UP: AdjustPlayerVolume(5); break;
+            case HK_VOL_DOWN: AdjustPlayerVolume(-5); break;
         }
     }
 

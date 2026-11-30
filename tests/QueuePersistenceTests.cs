@@ -71,6 +71,12 @@ namespace MusicToppin.Tests
             var many = new List<SongRequest>();
             for (var i = 0; i < 25; i++) many.Add(new SongRequest { Raw = "点歌 " + i, Source = SongSource.Netease, Query = "歌" + i, Requester = "人" + i });
             TestRun.Check(QueuePersistence.Decode(QueuePersistence.Encode(many, savedAt)).Requests.Count == 20, "队列：超过 20 首截断");
+
+            var current = new SongRequest { Raw = "点歌 qq", Source = SongSource.QQ, Query = "0039MnYb0qxYhV", IsId = true, Requester = "观众E" };
+            var withCurrent = QueuePersistence.Decode(QueuePersistence.Encode(requests, savedAt, current, 42.5));
+            TestRun.Check(withCurrent.CurrentRequest != null && withCurrent.CurrentRequest.Query == "0039MnYb0qxYhV", "队列：当前歌曲往返");
+            TestRun.Check(Math.Abs(withCurrent.CurrentPositionSeconds - 42.5) < 0.01, "队列：当前播放秒数往返");
+            TestRun.Check(withCurrent.Requests.Count == 3, "队列：当前歌曲不影响待播队列");
         }
     }
 }

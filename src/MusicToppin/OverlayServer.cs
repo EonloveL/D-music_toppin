@@ -64,7 +64,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 8;
+    public const int PageVersion = 9;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -1340,14 +1340,14 @@ internal sealed class OverlayServer : IDisposable
       // OBS 某些配置会禁用 sessionStorage；读失败不能让整个页面渲染中断
       var mtPv = null;
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
-      if(st.pageVersion !== 8){
+      if(st.pageVersion !== 9){
         if(mtPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           location.reload();
         }
         return;
       }
-      if(mtPv !== '8'){ try { sessionStorage.setItem('mt_pv','8'); } catch(e) {} }
+      if(mtPv !== '9'){ try { sessionStorage.setItem('mt_pv','9'); } catch(e) {} }
     }
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
@@ -1505,7 +1505,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=8' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=9' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

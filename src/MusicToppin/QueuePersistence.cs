@@ -10,6 +10,12 @@ internal sealed class QueueSnapshot
 {
     public DateTime SavedAtUtc;
     public List<SongRequest> Requests = new List<SongRequest>();
+
+    /// <summary>升级瞬间正在播放的歌曲；null = 当时没有应用内播放。</summary>
+    public SongRequest CurrentRequest;
+
+    /// <summary>升级瞬间当前歌曲已播放秒数。</summary>
+    public double CurrentPositionSeconds;
 }
 
 /// <summary>
@@ -33,11 +39,25 @@ internal static class QueuePersistence
         }
     }
 
-    public static string Encode(IEnumerable<SongRequest> requests, DateTime savedAtUtc)
+    public static string Encode(IEnumerable<SongRequest> requests, DateTime savedAtUtc, SongRequest current = null, double currentPositionSeconds = 0)
     {
         var sb = new StringBuilder();
         sb.Append(Header).Append('\n');
         sb.Append("saved=").Append(savedAtUtc.Ticks).Append('\n');
+
+        if (current != null && !string.IsNullOrWhiteSpace(current.Query))
+        {
+            sb.Append("current=")
+              .Append(B64(current.Raw)).Append('|')
+              .Append((int)current.Source).Append('|')
+              .Append(B64(current.Query)).Append('|')
+              .Append(B64(current.Requester)).Append('|')
+              .Append(current.RequesterUid).Append('|')
+              .Append(current.IsId ? '1' : '0').Append('|')
+              .Append(current.IsVideo ? '1' : '0').Append('|')
+              .Append(currentPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
+              .Append('\n');
+        }
 
         var count = 0;
         if (requests != null)
@@ -90,37 +110,27 @@ internal static class QueuePersistence
                 continue;
             }
 
+            if (line.StartsWith("current=", StringComparison.Ordinal))
+            {
+                var cp = line.Substring(8).Split('|');
+                if (cp.Length != 8) continue;
+                var current = DecodeRequest(cp, 0);
+                if (current == null) continue;
+                double pos;
+                if (!double.TryParse(cp[7], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pos) || pos < 0) pos = 0;
+                snapshot.CurrentRequest = current;
+                snapshot.CurrentPositionSeconds = pos;
+                continue;
+            }
+
             if (!line.StartsWith("item=", StringComparison.Ordinal)) continue;
 
             var parts = line.Substring(5).Split('|');
             if (parts.Length != 7) continue;
 
-            string raw, query, requester;
-            int source;
-            long uid;
-            if (!TryB64(parts[0], out raw) ||
-                !int.TryParse(parts[1], out source) ||
-                !TryB64(parts[2], out query) ||
-                !TryB64(parts[3], out requester) ||
-                !long.TryParse(parts[4], out uid))
-            {
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(query)) continue;
-            if (source < (int)SongSource.Auto || source > (int)SongSource.Bilibili) continue;
-
-            snapshot.Requests.Add(new SongRequest
-            {
-                Raw = raw,
-                Source = (SongSource)source,
-                Query = query,
-                Requester = requester,
-                RequesterUid = uid,
-                IsId = parts[5] == "1",
-                IsVideo = parts[6] == "1",
-                ReceivedAtUtc = snapshot.SavedAtUtc == default(DateTime) ? DateTime.UtcNow : snapshot.SavedAtUtc
-            });
+            var request = DecodeRequest(parts, 0);
+            if (request == null) continue;
+            snapshot.Requests.Add(request);
 
             if (snapshot.Requests.Count >= MaxItems) break;
         }
@@ -128,13 +138,44 @@ internal static class QueuePersistence
         return hasHeader ? snapshot : null;
     }
 
-    public static bool Save(IEnumerable<SongRequest> requests)
+    private static SongRequest DecodeRequest(string[] parts, int offset)
+    {
+        if (parts == null || parts.Length < offset + 7) return null;
+        string raw, query, requester;
+        int source;
+        long uid;
+        if (!TryB64(parts[offset + 0], out raw) ||
+            !int.TryParse(parts[offset + 1], out source) ||
+            !TryB64(parts[offset + 2], out query) ||
+            !TryB64(parts[offset + 3], out requester) ||
+            !long.TryParse(parts[offset + 4], out uid))
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(query)) return null;
+        if (source < (int)SongSource.Auto || source > (int)SongSource.Bilibili) return null;
+
+        return new SongRequest
+        {
+            Raw = raw,
+            Source = (SongSource)source,
+            Query = query,
+            Requester = requester,
+            RequesterUid = uid,
+            IsId = parts[offset + 5] == "1",
+            IsVideo = parts[offset + 6] == "1",
+            ReceivedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    public static bool Save(IEnumerable<SongRequest> requests, SongRequest current = null, double currentPositionSeconds = 0)
     {
         try
         {
             var path = FilePath;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, Encode(requests, DateTime.UtcNow), new UTF8Encoding(false));
+            File.WriteAllText(path, Encode(requests, DateTime.UtcNow, current, currentPositionSeconds), new UTF8Encoding(false));
             return true;
         }
         catch (Exception ex)

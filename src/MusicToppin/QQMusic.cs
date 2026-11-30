@@ -50,6 +50,12 @@ internal static class QQMusic
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
 
+        // 断点恢复默认歌单时用 songmid 直接取流（普通点歌解析不会进入这里）
+        if (request.IsId)
+        {
+            return ResolveByMid(request.Query.Trim(), "", "", TimeSpan.Zero);
+        }
+
         var candidates = Search(request.Query.Trim());
         if (candidates.Count == 0)
         {
