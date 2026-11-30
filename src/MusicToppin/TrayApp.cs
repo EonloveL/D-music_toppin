@@ -2146,6 +2146,7 @@ internal sealed class TrayApp : ApplicationContext
             Logger.Write("vote skip: passed " + count + "/" + threshold + " | " + message.UserName);
             ShowOverlayToast("投票切歌通过（" + count + "/" + threshold + "），切歌！");
             LiveNotify("投票切歌通过", count + "/" + threshold + " 票，切歌", ToolTipIcon.Info);
+            TriggerPetEvent("voteskip", count + " 票切歌");
             _ = SkipAsync(previous: false, allowForward: false);
         }
         else
@@ -2850,6 +2851,7 @@ internal sealed class TrayApp : ApplicationContext
             if (protoArg != null && int.TryParse(protoArg.Substring("--protover=".Length), out proto)) _danmaku.ProtoVersion = proto;
             _danmaku.Received += OnDanmaku;
         _danmaku.GiftReceived += OnDanmakuGift;
+        _danmaku.FollowReceived += OnDanmakuFollow;
             _danmaku.ConnectionChanged += connected => _ui.Post(_ => OnLiveConnectionChanged(connected), null);
             _danmaku.StatusChanged += status =>
             {
@@ -2991,17 +2993,32 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_exiting || gift == null) return;
 
+        var text = gift.Kind == "up"
+            ? (string.IsNullOrEmpty(gift.UserName) ? "有人上舰" : gift.UserName + " 上舰")
+            : ((string.IsNullOrEmpty(gift.UserName) ? "" : gift.UserName + " 送出 ") +
+               (string.IsNullOrEmpty(gift.GiftName) ? "礼物" : gift.GiftName) +
+               (gift.Count > 1 ? " ×" + gift.Count : ""));
+        TriggerPetEvent(gift.Kind, text);
+    }
+
+    private void OnDanmakuFollow(DanmakuFollow follow)
+    {
+        if (_exiting || follow == null) return;
+        var text = string.IsNullOrEmpty(follow.UserName) ? "有人关注" : follow.UserName + " 关注";
+        TriggerPetEvent("follow", text);
+    }
+
+    /// <summary>触发一次宠物互动事件（礼物/上舰/击杀/点歌/切歌/投票切歌）。</summary>
+    private void TriggerPetEvent(string kind, string text)
+    {
+        if (_exiting) return;
         _ui.Post(_ =>
         {
-            _petEvent = gift.Kind;
-            _petEventText = gift.Kind == "up"
-                ? (string.IsNullOrEmpty(gift.UserName) ? "有人上舰" : gift.UserName + " 上舰")
-                : ((string.IsNullOrEmpty(gift.UserName) ? "" : gift.UserName + " 送出 ") +
-                   (string.IsNullOrEmpty(gift.GiftName) ? "礼物" : gift.GiftName) +
-                   (gift.Count > 1 ? " ×" + gift.Count : ""));
+            _petEvent = kind;
+            _petEventText = text ?? "";
             _petEventId++;
             _petEventAt = DateTime.UtcNow.ToString("o");
-            Logger.Write("pet event: " + _petEvent);
+            Logger.Write("pet event: " + kind + " | " + _petEventText);
             RefreshOverlaySnapshot();
         }, null);
     }
@@ -3086,6 +3103,7 @@ internal sealed class TrayApp : ApplicationContext
             _lastRequestResult = pendingText;
             ShowOverlayToast(pendingText);
             LiveNotify("已加入点歌队列（第 " + result.Position + " 位）", pendingText, ToolTipIcon.Info);
+            TriggerPetEvent("request", message.UserName + " 点歌");
             UpdateQueueMenu();
             StartNextQueuedSong();
             // 无论是否开启点歌列表都解析一次歌名：成功提示要显示歌曲信息，不能回显弹幕原文
@@ -3227,6 +3245,7 @@ internal sealed class TrayApp : ApplicationContext
         _lastRequestResult = "弹幕切歌：" + message.UserName;
         Logger.Write("danmaku skip: " + message.UserName + " (uid " + message.Uid + ")");
         ShowOverlayToast("已切歌：" + message.UserName);
+        TriggerPetEvent("skip", message.UserName + " 切歌");
         _ = SkipAsync(previous: false, allowForward: false);
         return true;
     }
@@ -4101,16 +4120,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OnKillDetected()
     {
-        if (_exiting) return;
-        _ui.Post(_ =>
-        {
-            _petEvent = "kill";
-            _petEventText = "击杀！";
-            _petEventId++;
-            _petEventAt = DateTime.UtcNow.ToString("o");
-            Logger.Write("pet event: kill");
-            RefreshOverlaySnapshot();
-        }, null);
+        TriggerPetEvent("kill", "击杀！");
     }
 
     private void ToggleOccluded()

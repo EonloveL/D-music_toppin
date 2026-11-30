@@ -1145,7 +1145,7 @@ internal sealed class OverlayServer : IDisposable
   var lastOwPetEvent=0, owBaseDone=false, owGlowTimer=null, owPetRetry=0;
   var owBpm=0, owBeatEpoch=0, owBeatTimer=null;
 
-  // 礼物 / 上舰：宠物发光 + 粒子（不改宠物外层 transform，避免破坏对位）
+  // 礼物 / 上舰 / 点歌 / 切歌 / 投票切歌 / 击杀：宠物发光 + 粒子（不改宠物外层 transform，避免破坏对位）
   function owPetReact(kind){
     if(!owPet || owPet.classList.contains('hidden')) return;
     owPet.classList.add('pet-glow');
@@ -1156,11 +1156,18 @@ internal sealed class OverlayServer : IDisposable
     owPet.classList.add('pet-hop');
     setTimeout(function(){ owPet.classList.remove('pet-hop'); }, 600);
 
-    var symbols = kind === 'up' ? ['🎉','✨','💖','👑'] : ['❤️','💛','✨','💫'];
-    var count = kind === 'up' ? 12 : 8;
-    for(var i=0;i<count;i++){
+    var sets={
+      up:{symbols:['🎉','✨','💖','👑'],count:12},
+      request:{symbols:['🎵','🎶','✨','💫'],count:10},
+      skip:{symbols:['⏭️','🎵','✨','💫'],count:10},
+      voteskip:{symbols:['📊','⏭️','✨','💫'],count:12},
+      kill:{symbols:['⚔️','✨','💫','🔥'],count:10},
+      follow:{symbols:['⭐','❤️','✨','💫'],count:10}
+    };
+    var set=sets[kind] || {symbols:['❤️','💛','✨','💫'],count:8};
+    for(var i=0;i<set.count;i++){
       var node=document.createElement('span');
-      node.textContent=symbols[Math.floor(Math.random()*symbols.length)];
+      node.textContent=set.symbols[Math.floor(Math.random()*set.symbols.length)];
       node.style.left=(Math.random()*60-30)+'px';
       node.style.top=(Math.random()*6)+'px';
       node.style.setProperty('--dx',(Math.random()*40-20)+'px');
@@ -1581,7 +1588,8 @@ internal sealed class OverlayServer : IDisposable
         lastOwPetEvent=pe;
         var petAt=Date.parse(st.petEventAt||'');
         if(!isFinite(petAt) || Date.now()-petAt < 5000){
-          var kind = st.petEvent==='up'?'up':(st.petEvent==='kill'?'kill':'gift');
+          var kind = st.petEvent || 'gift';
+          if(['up','request','skip','voteskip','kill','follow'].indexOf(kind) < 0) kind='gift';
           owPetReact(kind);
           if(kind==='kill') showToast('⚔ 击杀！', document.getElementById('owToast'));
           else if(st.petEventText) showToast(st.petEventText, document.getElementById('owToast'));

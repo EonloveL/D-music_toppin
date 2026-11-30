@@ -1,10 +1,10 @@
-﻿# Music Toppin
+# Music Toppin
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
-纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.10.0**。
+纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.10.1**。
 
-图文使用说明：[docs/直播点歌机使用说明_v1.10.0.pdf](docs/直播点歌机使用说明_v1.10.0.pdf)
+图文使用说明：[docs/直播点歌机使用说明_v1.10.1.pdf](docs/直播点歌机使用说明_v1.10.1.pdf)
 
 ![击杀播报浮窗](docs/screenshots/hud-stack.png)
 
@@ -203,7 +203,7 @@ Uninstall.exe /S                                      静默卸载
 > 穿透只影响鼠标，不影响直播软件的窗口采集。
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
 
-## v1.10.0 新功能
+## v1.10.1 新功能
 
 - **宠物摇尾巴动画**：三只宠物改为「主体 + 独立透明尾巴」两层素材，尾巴按各自根部摆动；不再使用 clip-path，不会重复猫。待机浮动、礼物/上舰、节拍反应保留。
 - **页面 v8**：旧浏览器源会自动 reload；若日志没有 `ow page: loaded v8`，刷新或删除重加浏览器源一次。
@@ -247,7 +247,7 @@ Uninstall.exe /S                                      静默卸载
 发布方只需要挂一个静态 JSON：
 
 ```json
-{ "version": "1.10.0", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
+{ "version": "1.10.1", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
 ```
 
 - 也直接支持 GitHub Releases API（自动读 `tag_name` + `browser_download_url` + `body`）
