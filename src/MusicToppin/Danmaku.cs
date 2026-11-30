@@ -16,6 +16,13 @@ internal sealed class DanmakuGift
     public int GuardLevel;
 }
 
+/// <summary>关注事件（喂给叠加层宠物互动用）。</summary>
+internal sealed class DanmakuFollow
+{
+    public string UserName = "";
+    public long Uid;
+}
+
 /// <summary>一条直播间弹幕（只保留点歌用得上的字段）。</summary>
 internal sealed class DanmakuMessage
 {
@@ -280,6 +287,35 @@ internal static class DanmakuProtocol
             GiftName = data["giftName"] != null ? data["giftName"].AsString : "",
             Count = data["num"] != null ? data["num"].AsInt : 1
         };
+    }
+
+    /// <summary>解析 FOLLOW / USER_FOLLOW / INTERACT_WORD(msg_type=关注)；不是关注返回 null。</summary>
+    public static DanmakuFollow ParseFollow(JsonValue root)
+    {
+        if (root == null) return null;
+
+        var cmd = root["cmd"] != null ? root["cmd"].AsString : null;
+        if (string.IsNullOrEmpty(cmd)) return null;
+
+        var isFollowCmd = cmd.IndexOf("FOLLOW", StringComparison.Ordinal) >= 0;
+        var isInteract = cmd.IndexOf("INTERACT_WORD", StringComparison.Ordinal) >= 0;
+        if (!isFollowCmd && !isInteract) return null;
+
+        var data = root["data"];
+        if (data == null || data.Kind != JsonKind.Object) return null;
+
+        if (isInteract)
+        {
+            // msg_type: 1=进场 2=关注 3=分享 4=特别关注 5=互相关注 6=点赞
+            var msgType = data["msg_type"] != null ? data["msg_type"].AsInt : 0;
+            if (msgType != 2 && msgType != 4 && msgType != 5) return null;
+        }
+
+        var uid = data["uid"] != null ? data["uid"].AsLong : 0;
+        var name = data["uname"] != null ? data["uname"].AsString : "";
+        if (string.IsNullOrEmpty(name) && data["username"] != null) name = data["username"].AsString;
+
+        return new DanmakuFollow { Uid = uid, UserName = name ?? "" };
     }
 
     /// <summary>把一条 DANMU_MSG 的 JSON 解析成消息；不是弹幕返回 null。</summary>
@@ -660,6 +696,9 @@ internal sealed class DanmakuClient : IDisposable
 
     /// <summary>礼物 / 上舰事件。</summary>
     public event Action<DanmakuGift> GiftReceived;
+
+    /// <summary>关注事件。</summary>
+    public event Action<DanmakuFollow> FollowReceived;
 
     /// <summary>人气值（心跳回复）。</summary>
     public event Action<int> PopularityChanged;
@@ -1232,6 +1271,19 @@ internal sealed class DanmakuClient : IDisposable
             {
                 try { giftHandler(gift); }
                 catch (Exception ex) { Logger.Write("danmaku gift handler: " + ex.Message); }
+            }
+            return;
+        }
+
+        // 关注：转成宠物互动事件
+        var follow = DanmakuProtocol.ParseFollow(root);
+        if (follow != null)
+        {
+            var followHandler = FollowReceived;
+            if (followHandler != null)
+            {
+                try { followHandler(follow); }
+                catch (Exception ex) { Logger.Write("danmaku follow handler: " + ex.Message); }
             }
             return;
         }

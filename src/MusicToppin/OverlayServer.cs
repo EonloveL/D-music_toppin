@@ -12,6 +12,10 @@ internal sealed class OverlayState
     public string Requester = "";
     public string CurrentPlatform = "";
     public string LyricsTheme = "siamese";
+    /// <summary>是否在浏览器源叠层显示歌词（Style 1 极简除外）。</summary>
+    public bool LyricsEnabled = true;
+    /// <summary>歌词行（全局可用，不仅限于守望先锋模式）。</summary>
+    public List<LyricLine> Lines = new List<LyricLine>();
     /// <summary>守望先锋对位：圆环直径 / 中心 Y（1920×1080 画布像素）。</summary>
     public int RingSize = 104;
     public int RingY = 925;
@@ -76,6 +80,7 @@ internal sealed class OverlayState
         AppendString(builder, "artist", Artist);
         AppendString(builder, "currentPlatform", CurrentPlatform);
         AppendString(builder, "requester", Requester);
+        builder.Append(",\"lyricsEnabled\":").Append(LyricsEnabled ? "true" : "false");
         AppendString(builder, "accent", Accent);
         AppendString(builder, "titleColor", TitleColor);
         AppendString(builder, "artistColor", ArtistColor);
@@ -100,6 +105,8 @@ internal sealed class OverlayState
         AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
         builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         QueueJson.AppendTo(builder, QueueList);
+        builder.Append(',');
+        OverlayState.AppendLyricLines(builder, Lines);
         builder.Append(",\"toastId\":").Append(ToastId);
         builder.Append(",\"style\":").Append(Style);
         builder.Append(",\"playing\":").Append(Playing ? "true" : "false");
@@ -706,6 +713,7 @@ internal sealed class OverlayServer : IDisposable
         OverlayState.AppendString(builder, "nextTitle", state.NextTitle ?? "");
         OverlayState.AppendString(builder, "nextArtist", state.NextArtist ?? "");
         OverlayState.AppendString(builder, "theme", state.LyricsTheme ?? "siamese");
+        builder.Append(",\"lyricsEnabled\":").Append(state.LyricsEnabled ? "true" : "false");
         builder.Append(",\"ringSize\":").Append(state.RingSize);
         builder.Append(",\"ringY\":").Append(state.RingY);
         builder.Append(",\"petOffset\":").Append(state.PetOffset);
@@ -974,6 +982,14 @@ internal sealed class OverlayServer : IDisposable
   #owQueue .q-current .q-idx{color:var(--accent,#FF3B30);}
   #owQueue .q-current .q-name{color:#ffffff;font-weight:600;}
 
+  /* 全局歌词浮层（样式 0/2/4 用；样式 3 仍用 ow-right 内歌词） */
+  #lyricsGlobal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:480px;text-align:center;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.55);}
+  #lyricsGlobal.hidden{display:none;}
+  #lyricsGlobal.below-card{top:calc(50% + 125px);}
+  #lyricsGlobal.below-vinyl{top:calc(50% + 135px);}
+  .gl-lyric{font-size:20px;font-weight:600;line-height:1.5;color:#eaf2ff;overflow-wrap:anywhere;}
+  .gl-lyric.next{font-size:15px;font-weight:400;opacity:.72;margin-top:4px;}
+
   /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素） */
   #vinyl{display:none;position:fixed;left:0;top:0;right:0;bottom:0;align-items:center;justify-content:center;font-family:'Microsoft YaHei UI',sans-serif;}
   #vinyl.on{display:flex;}
@@ -1053,10 +1069,14 @@ internal sealed class OverlayServer : IDisposable
     </div>
     <div class=""ow-toast"" id=""owToast""></div>
   </div>
-  <div id=""owQueue"" class=""hidden"">
-    <div class=""q-title"" id=""owQueueTitle"">点歌队列</div>
-    <div id=""owQueueRows""></div>
-  </div>
+</div>
+<div id=""lyricsGlobal"" class=""hidden"">
+  <div class=""gl-lyric"" id=""glLyric1""></div>
+  <div class=""gl-lyric next"" id=""glLyric2""></div>
+</div>
+<div id=""owQueue"" class=""hidden"">
+  <div class=""q-title"" id=""owQueueTitle"">点歌队列</div>
+  <div id=""owQueueRows""></div>
 </div>
 <div id=""vinyl"">
   <div class=""vcard"" id=""vCard"">
@@ -1129,6 +1149,9 @@ internal sealed class OverlayServer : IDisposable
   var owQueueRows=document.getElementById('owQueueRows');
   var owLyric1=document.getElementById('owLyric1');
   var owLyric2=document.getElementById('owLyric2');
+  var lyricsGlobal=document.getElementById('lyricsGlobal');
+  var glLyric1=document.getElementById('glLyric1');
+  var glLyric2=document.getElementById('glLyric2');
   var owNext=document.getElementById('owNext');
   var owLyricWrap=document.getElementById('owLyricWrap');
   var owLyricTag=document.getElementById('owLyricTag');
@@ -1145,7 +1168,7 @@ internal sealed class OverlayServer : IDisposable
   var lastOwPetEvent=0, owBaseDone=false, owGlowTimer=null, owPetRetry=0;
   var owBpm=0, owBeatEpoch=0, owBeatTimer=null;
 
-  // 礼物 / 上舰：宠物发光 + 粒子（不改宠物外层 transform，避免破坏对位）
+  // 礼物 / 上舰 / 点歌 / 切歌 / 投票切歌 / 击杀：宠物发光 + 粒子（不改宠物外层 transform，避免破坏对位）
   function owPetReact(kind){
     if(!owPet || owPet.classList.contains('hidden')) return;
     owPet.classList.add('pet-glow');
@@ -1156,11 +1179,18 @@ internal sealed class OverlayServer : IDisposable
     owPet.classList.add('pet-hop');
     setTimeout(function(){ owPet.classList.remove('pet-hop'); }, 600);
 
-    var symbols = kind === 'up' ? ['🎉','✨','💖','👑'] : ['❤️','💛','✨','💫'];
-    var count = kind === 'up' ? 12 : 8;
-    for(var i=0;i<count;i++){
+    var sets={
+      up:{symbols:['🎉','✨','💖','👑'],count:12},
+      request:{symbols:['🎵','🎶','✨','💫'],count:10},
+      skip:{symbols:['⏭️','🎵','✨','💫'],count:10},
+      voteskip:{symbols:['📊','⏭️','✨','💫'],count:12},
+      kill:{symbols:['⚔️','✨','💫','🔥'],count:10},
+      follow:{symbols:['⭐','❤️','✨','💫'],count:10}
+    };
+    var set=sets[kind] || {symbols:['❤️','💛','✨','💫'],count:8};
+    for(var i=0;i<set.count;i++){
       var node=document.createElement('span');
-      node.textContent=symbols[Math.floor(Math.random()*symbols.length)];
+      node.textContent=set.symbols[Math.floor(Math.random()*set.symbols.length)];
       node.style.left=(Math.random()*60-30)+'px';
       node.style.top=(Math.random()*6)+'px';
       node.style.setProperty('--dx',(Math.random()*40-20)+'px');
@@ -1322,23 +1352,29 @@ internal sealed class OverlayServer : IDisposable
       wrap.className=''; ow.className='';
       var owToastEl4=document.getElementById('owToast');
       if(owToastEl4){ owToastEl4.classList.remove('on'); owToastEl4.textContent=''; }
-      applyVinyl(st); return;
+      applyVinyl(st);
     }
-    vinyl.className='';
-
-    if(st && st.style === 3){
-      wrap.className='';
-      ow.className='on';
+    else if(st && st.style === 3){
+      wrap.className=''; vinyl.className='';
       applyOw();
-      return;
+    }
+    else{
+      ow.className=''; vinyl.className='';
+      var owToastEl=document.getElementById('owToast');
+      owToastEl.classList.remove('on');
+      owToastEl.textContent='';
+      lastOwTheme=''; lastOwCardKey='';
+      applyCard(st);
     }
 
-    ow.className='';
-    var owToastEl=document.getElementById('owToast');
-    owToastEl.classList.remove('on');
-    owToastEl.textContent='';
-    lastOwTheme=''; lastOwCardKey='';
-    if(!st.show){wrap.className='';return;}
+    // 全局叠层：歌词（Style 1 极简除外）和点歌列表（仅浏览器源）
+    updateGlobalLyrics(st);
+    updateQueueList(st);
+  }
+
+  // 普通卡片：样式 0/2（击杀播报 / 环状毛玻璃）
+  function applyCard(st){
+    if(!st || !st.show){ wrap.className=''; return; }
     wrap.className='on';
     document.documentElement.style.setProperty('--accent',st.accent||'#FF3B30');
     document.documentElement.style.setProperty('--title',st.titleColor||'#F5F8FC');
@@ -1366,6 +1402,78 @@ internal sealed class OverlayServer : IDisposable
         (st.queueCount>1?'（队列 '+st.queueCount+'）':'')+
         (st.nextArtist?' — '+st.nextArtist:'');
     }else{nr.className='nav next';}
+  }
+
+  // 全局歌词浮层：样式 0/2/4 用；样式 3 用 ow-right 内歌词；样式 1 不显示
+  function updateGlobalLyrics(st){
+    if(!lyricsGlobal) return;
+    var enabled = !!(st && st.lyricsEnabled && st.style !== 1 && st.style !== 3 && st.show && (st.lines||[]).length > 0);
+    if(!enabled){ lyricsGlobal.className='hidden'; return; }
+    lyricsGlobal.className = st.style === 4 ? 'below-vinyl' : 'below-card';
+    var lines=st.lines||[];
+    var pos=Number(st.position)||0;
+    var idx=0;
+    for(var i=0;i<lines.length;i++){
+      if(lines[i].t <= pos + 0.15){ idx=i; }
+      else if(lines[i].t > pos) break;
+    }
+    var before = lines.length > 0 && pos < (lines[0].t||0);
+    var next=idx+1;
+    while(next<lines.length && lines[next].t===lines[idx].t) next++;
+    glLyric1.textContent = before ? '' : (lines[idx].text||'');
+    glLyric2.textContent = before ? (lines[0].text||'') : ((next<lines.length)?(lines[next].text||''):'');
+  }
+
+  // 全局点歌列表：所有样式下都在浏览器源显示（守望先锋紧凑源除外）
+  function updateQueueList(st){
+    if(!owQueue) return;
+    var queueItems = st.queueList || [];
+    var qVisible = st.queueListEnabled && !owCompact && (queueItems.length > 0 || !!st.title);
+    var qCorner = st.queueListCorner || 'tr';
+    var qScale = Number(st.queueListScale);
+    if(!isFinite(qScale) || qScale <= 0) qScale = 1;
+    var qTotal = Number(st.queueCount);
+    if(!isFinite(qTotal) || qTotal < queueItems.length) qTotal = queueItems.length;
+
+    var qSig = qVisible + '|' + qCorner + '|' + qScale.toFixed(3) + '|' + qTotal;
+    for(var qi=0; qi<queueItems.length && qi<8; qi++){
+      qSig += '|' + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') + '~' + (queueItems[qi].platform||'');
+    }
+    if(qSig === owQueueSig) return;
+    owQueueSig = qSig;
+
+    if(!qVisible){
+      owQueue.className = 'hidden';
+      return;
+    }
+    owQueue.className = 'q-' + qCorner;
+    owQueue.style.setProperty('--q-scale', qScale);
+    owQueue.style.width = (340 * qScale) + 'px';
+    owQueueTitle.textContent = '播放列表' + (qTotal ? ' · 队列 ' + qTotal + ' 首' : '');
+    owQueueRows.textContent = '';
+
+    if(st.title){
+      var cur=document.createElement('div'); cur.className='q-row q-current';
+      cur.innerHTML = '<span class=""q-idx"">▶</span><span class=""q-name""></span><span class=""q-who""></span>';
+      cur.querySelector('.q-name').textContent = st.title || '';
+      cur.querySelector('.q-who').textContent = st.requester || '';
+      owQueueRows.appendChild(cur);
+    }
+    for(var qi=0; qi<queueItems.length && qi<8; qi++){
+      var row=document.createElement('div'); row.className='q-row';
+      var idxSpan=document.createElement('span'); idxSpan.className='q-idx'; idxSpan.textContent=(qi+1)+'.';
+      var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
+      var qp=queueItems[qi].platform || '';
+      var qr=queueItems[qi].requester || '';
+      var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp?qp+' · ':'')+(qr||'');
+      row.appendChild(idxSpan); row.appendChild(name); row.appendChild(who);
+      owQueueRows.appendChild(row);
+    }
+    if(qTotal > queueItems.length){
+      var more=document.createElement('div'); more.className='q-row';
+      var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - queueItems.length) + ' 首';
+      more.appendChild(mname); owQueueRows.appendChild(more);
+    }
   }
 
   // fetch 带 2.5s 超时：OBS 休眠/断流时半开连接会把 busy 卡死
@@ -1434,7 +1542,8 @@ internal sealed class OverlayServer : IDisposable
       owTitle.style.color = st.titleColor || '#eaf2ff';
       owArtist.style.color = st.artistColor || '#a9bcd3';
 
-      var hasLyrics=!!st.show && (st.lines||[]).length>0;
+      var lyricsOn = !!st.lyricsEnabled;
+      var hasLyrics=lyricsOn && !!st.show && (st.lines||[]).length>0;
       var hasPrev=!!(st.prevTitle||st.prevArtist);
       owLeft.classList.toggle('hidden', !st.title);
       // 没歌词时右侧不消失，降级成浅色「上一首」卡片
@@ -1443,8 +1552,8 @@ internal sealed class OverlayServer : IDisposable
       owLyricWrap.classList.toggle('hidden', !hasLyrics);
       owFallback.classList.toggle('hidden', hasLyrics);
       if(!hasLyrics){
-        owFallbackTag.textContent = hasPrev ? '上一首' : '暂无歌词';
-        owPrevTitle.textContent = hasPrev ? (st.prevTitle||'') : '当前歌曲暂无歌词';
+        owFallbackTag.textContent = hasPrev ? '上一首' : (lyricsOn ? '暂无歌词' : '歌词已关闭');
+        owPrevTitle.textContent = hasPrev ? (st.prevTitle||'') : (lyricsOn ? '当前歌曲暂无歌词' : '');
         owPrevArtist.textContent = hasPrev ? (st.prevArtist||'') : '';
         owLyric1.textContent=''; owLyric2.textContent=''; owNext.textContent='';
       }
@@ -1455,59 +1564,6 @@ internal sealed class OverlayServer : IDisposable
       if(st.requester) owTag.textContent += ' · 点歌人 ' + st.requester;
       owTitle.textContent = st.title || '';
       owArtist.textContent = st.artist || '';
-
-      var queueItems = st.queueList || [];
-      var qVisible = st.queueListEnabled && !owCompact && (queueItems.length > 0 || !!st.title);
-      var qCorner = st.queueListCorner || 'tr';
-      if(qCorner !== 'tl' && qCorner !== 'bl' && qCorner !== 'br') qCorner = 'tr';
-      var qScale = Number(st.queueListScale);
-      if(!isFinite(qScale)) qScale = 1;
-      qScale = Math.max(0.6, Math.min(1.8, qScale));
-      var qTotal = Number(st.queueCount);
-      if(!isFinite(qTotal) || qTotal < queueItems.length) qTotal = queueItems.length;
-      var qSig = (qVisible ? 1 : 0) + '|' + qCorner + '|' + qScale + '|' + qTotal + '|' +
-                 (st.title || '') + '|' + (st.artist || '') + '|' + (st.currentPlatform || '');
-      if(qVisible){
-        for(var qi=0;qi<queueItems.length && qi<8;qi++){
-          qSig += '|' + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') + '~' + (queueItems[qi].platform||'');
-        }
-      }
-      // 只有内容/位置/大小变化才重建 DOM，避免 400ms 轮询反复清空列表
-      if(qSig !== owQueueSig){
-        owQueueSig = qSig;
-        if(!qVisible){
-          owQueue.className = 'hidden';
-        } else {
-          owQueue.className = 'q-' + qCorner;
-          owQueue.style.setProperty('--q-scale', qScale);
-          owQueue.style.width = (340 * qScale) + 'px';
-          owQueueTitle.textContent = '播放列表' + (qTotal ? ' · 队列 ' + qTotal + ' 首' : '');
-          owQueueRows.textContent = '';
-          if(st.title){
-            var cur=document.createElement('div'); cur.className='q-row q-current';
-            var cidx=document.createElement('span'); cidx.className='q-idx'; cidx.textContent='▶';
-            var cname=document.createElement('span'); cname.className='q-name'; cname.textContent=st.title + (st.artist ? ' — ' + st.artist : '');
-            var cwho=document.createElement('span'); cwho.className='q-who'; cwho.textContent=st.currentPlatform || '';
-            cur.appendChild(cidx); cur.appendChild(cname); cur.appendChild(cwho);
-            owQueueRows.appendChild(cur);
-          }
-          for(var qi=0;qi<queueItems.length && qi<8;qi++){
-            var row=document.createElement('div'); row.className='q-row';
-            var idx=document.createElement('span'); idx.className='q-idx'; idx.textContent=(qi+1)+'.';
-            var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
-            var qp=queueItems[qi].platform || '';
-            var qr=queueItems[qi].requester || '';
-            var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp ? qp : '') + (qp && qr ? ' · ' : '') + qr;
-            row.appendChild(idx); row.appendChild(name); row.appendChild(who);
-            owQueueRows.appendChild(row);
-          }
-          if(qTotal > queueItems.length){
-            var more=document.createElement('div'); more.className='q-row';
-            var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - queueItems.length) + ' 首';
-            more.appendChild(mname); owQueueRows.appendChild(more);
-          }
-        }
-      }
 
       if(theme !== lastOwTheme){
         lastOwTheme = theme;
@@ -1581,7 +1637,8 @@ internal sealed class OverlayServer : IDisposable
         lastOwPetEvent=pe;
         var petAt=Date.parse(st.petEventAt||'');
         if(!isFinite(petAt) || Date.now()-petAt < 5000){
-          var kind = st.petEvent==='up'?'up':(st.petEvent==='kill'?'kill':'gift');
+          var kind = st.petEvent || 'gift';
+          if(['up','request','skip','voteskip','kill','follow'].indexOf(kind) < 0) kind='gift';
           owPetReact(kind);
           if(kind==='kill') showToast('⚔ 击杀！', document.getElementById('owToast'));
           else if(st.petEventText) showToast(st.petEventText, document.getElementById('owToast'));
