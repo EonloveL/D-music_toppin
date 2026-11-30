@@ -64,6 +64,9 @@ internal sealed class AppSettings
     /// <summary>守望先锋模式主题：none / siamese / dachshund / devon / spring / xmas / halloween / midautumn / valentine。默认 siamese。</summary>
     public string LyricsTheme = "siamese";
 
+    /// <summary>是否在浏览器源叠层显示歌词（Style 1 极简除外）。默认开启。</summary>
+    public bool LyricsEnabled = true;
+
     /// <summary>守望先锋对位：圆环直径（1920×1080 画布像素），默认 104。</summary>
     public int OverlayRingSize = 104;
 
@@ -211,9 +214,10 @@ internal sealed class AppSettings
                 s.VideoRequestEnabled = ReadInt(key, "VideoRequestEnabled", 1) == 1;
                 legacyLyrics = ReadInt(key, "LyricsOverlayEnabled", -1);
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
+                s.LyricsEnabled = ReadInt(key, "LyricsEnabled", 1) == 1;
                 s.OverlayRingSize = Math.Max(80, Math.Min(140, ReadInt(key, "OverlayRingSize", 104)));
                 s.OverlayRingY = Math.Max(820, Math.Min(1020, ReadInt(key, "OverlayRingY", 925)));
-        s.OverlayPetOffset = Math.Max(-80, Math.Min(80, ReadInt(key, "OverlayPetOffset", PetOffsetDefault)));
+                s.OverlayPetOffset = Math.Max(-80, Math.Min(80, ReadInt(key, "OverlayPetOffset", PetOffsetDefault)));
                 s.OverlayPort = ReadInt(key, "OverlayPort", 0);
                 s.KillInteraction = ReadInt(key, "KillInteraction", 0) == 1;
                 s.KillRegion = ReadString(key, "KillRegion", "");
@@ -376,6 +380,7 @@ internal sealed class AppSettings
                 WriteInt(key, "VideoAudio", VideoAudio);
                 WriteInt(key, "VideoRequestEnabled", VideoRequestEnabled ? 1 : 0);
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
+                WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);
                 WriteInt(key, "OverlayRingSize", OverlayRingSize);
                 WriteInt(key, "OverlayRingY", OverlayRingY);
         WriteInt(key, "OverlayPetOffset", OverlayPetOffset);

@@ -227,7 +227,9 @@ internal sealed class TrayApp : ApplicationContext
         styleMenu.DropDownItems.Add(_itemVinyl);
         styleMenu.DropDownItems.Add(BuildLyricsThemeMenu());
         styleMenu.DropDownItems.Add(BuildAlignMenu());
+        _itemLyricsEnabled = new ToolStripMenuItem("浏览器源显示歌词（极简除外）", null, (_, _) => ToggleLyricsEnabled()) { Checked = _settings.LyricsEnabled };
         _itemQueueListOverlay = new ToolStripMenuItem("浏览器源显示点歌列表", null, (_, _) => ToggleQueueList()) { Checked = _settings.QueueListEnabled };
+        styleMenu.DropDownItems.Add(_itemLyricsEnabled);
         styleMenu.DropDownItems.Add(_itemQueueListOverlay);
         styleMenu.DropDownItems.Add(BuildQueueListMenu());
 
@@ -720,6 +722,7 @@ internal sealed class TrayApp : ApplicationContext
     private bool _beatWasPlaying;
     private ToolStripMenuItem _itemBeatSync;
     private ToolStripMenuItem _itemQueueListOverlay;
+    private ToolStripMenuItem _itemLyricsEnabled;
     private ToolStripMenuItem _itemSkipPolicy;
     private readonly VoteSkipTracker _voteSkip = new VoteSkipTracker();
     private string _voteSkipSongKey = "";
@@ -3639,6 +3642,8 @@ internal sealed class TrayApp : ApplicationContext
             BeatEpochMs = _beatTracker != null && _settings.BeatSync ? _beatTracker.BeatEpochMs : 0,
             BeatCount = _beatTracker != null && _settings.BeatSync ? _beatTracker.BeatCount : 0,
             LyricsTheme = _settings.LyricsTheme ?? "siamese",
+            LyricsEnabled = _settings.LyricsEnabled,
+            Lines = new System.Collections.Generic.List<LyricLine>(LyricsService.Snapshot().Lines),
             RingSize = _settings.OverlayRingSize,
             RingY = _settings.OverlayRingY,
             PetOffset = _settings.OverlayPetOffset,
@@ -3954,6 +3959,17 @@ internal sealed class TrayApp : ApplicationContext
         return list;
     }
 
+    private void ToggleLyricsEnabled()
+    {
+        _settings.LyricsEnabled = !_settings.LyricsEnabled;
+        _settings.Save();
+        if (_itemLyricsEnabled != null) _itemLyricsEnabled.Checked = _settings.LyricsEnabled;
+        RefreshOverlaySnapshot();
+        _tray.ShowBalloonTip(3000, "Music Toppin",
+            _settings.LyricsEnabled ? "浏览器源歌词已开启：除极简样式外都会显示歌词。" : "浏览器源歌词已关闭。",
+            ToolTipIcon.Info);
+    }
+
     private void ToggleQueueList()
     {
         _settings.QueueListEnabled = !_settings.QueueListEnabled;
@@ -3961,7 +3977,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_itemQueueListOverlay != null) _itemQueueListOverlay.Checked = _settings.QueueListEnabled;
         RefreshOverlaySnapshot();
         _tray.ShowBalloonTip(3000, "Music Toppin",
-            _settings.QueueListEnabled ? "点歌列表已开启：只显示在守望先锋全屏浏览器源（OBS/直播姬），桌面浮窗和紧凑源不显示。" : "点歌列表已关闭。",
+            _settings.QueueListEnabled ? "点歌列表已开启：只显示在浏览器源，桌面浮窗不显示。" : "点歌列表已关闭。",
             ToolTipIcon.Info);
     }
 
@@ -4524,7 +4540,7 @@ internal sealed class TrayApp : ApplicationContext
             if (overlayAlreadyOn)
             {
                 _tray.ShowBalloonTip(4000, "Music Toppin",
-                    "守望先锋模式：歌词只在这个样式里显示，桌面浮窗已自动隐藏。\n请在 OBS 用浏览器源显示（宽 1920 高 1080）：" + (_overlay != null ? _overlay.Url : ""),
+                    "守望先锋模式：桌面浮窗已自动隐藏。\n请在 OBS 用浏览器源显示（宽 1920 高 1080）：" + (_overlay != null ? _overlay.Url : ""),
                     ToolTipIcon.Info);
             }
         }
