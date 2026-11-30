@@ -1,5 +1,20 @@
 ﻿# Changelog
 
+## v1.10.4（2026-11-30）
+
+### 修复
+
+- **守望先锋样式浏览器源不显示**：v1.10.2 将歌词/点歌列表全局化时，`apply()` 中 `style === 3` 分支误删了 `ow.className='on'`，导致 `#ow` 容器一直保持 `display:none`；无论换什么主题、重启软件或删除浏览器源都只能临时缓解。已恢复该语句，并增加 OverlayTests 回归测试防止再次误删。
+
+### 改进（低占用）
+
+- **叠加层 HTTP 响应减少分配冗余**：`QueueJson.AppendTo` 不再为每个队列项新建 `StringBuilder`，直接往主 builder append；`CurrentStateJson` 缓存空状态 JSON，避免 fallback 路径重复分配。
+- **移除闲置刷新**：`TrayApp.CheckIdle` 中每分钟一次的 `RefreshOverlaySnapshot` 由 `Apply()` 每 500ms 覆盖，属于冗余工作，已移除。
+
+### 文档
+
+- 用户使用手册（README + PDF/DOCX）同步到 v1.10.4，补充 v1.10.3 全局歌词/点歌列表、宠物互动扩展、Markdown 更新对话框等说明。
+
 ## v1.10.3（2026-11-30）
 
 ### 改进

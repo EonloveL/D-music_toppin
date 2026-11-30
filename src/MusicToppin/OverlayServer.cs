@@ -121,7 +121,13 @@ internal sealed class OverlayState
 
     internal static void AppendString(StringBuilder builder, string key, string value)
     {
-        if (builder.Length > 1) builder.Append(',');
+        AppendString(builder, key, value, builder.Length > 1);
+    }
+
+    /// <summary>显式控制前导逗号，用于嵌套对象（内部已有 `{` 时不能再用 Length 判断）。</summary>
+    internal static void AppendString(StringBuilder builder, string key, string value, bool leadingComma)
+    {
+        if (leadingComma) builder.Append(',');
         builder.Append('"').Append(key).Append("\":\"");
         var text = value ?? "";
         foreach (var ch in text)
@@ -183,12 +189,11 @@ internal static class QueueJson
             for (var i = 0; i < items.Count; i++)
             {
                 if (i > 0) builder.Append(',');
-                var item = new StringBuilder("{");
-                OverlayState.AppendString(item, "title", items[i].Title ?? "");
-                OverlayState.AppendString(item, "requester", items[i].Requester ?? "");
-                OverlayState.AppendString(item, "platform", items[i].Platform ?? "");
-                item.Append('}');
-                builder.Append(item);
+                builder.Append('{');
+                OverlayState.AppendString(builder, "title", items[i].Title ?? "", false);
+                OverlayState.AppendString(builder, "requester", items[i].Requester ?? "", true);
+                OverlayState.AppendString(builder, "platform", items[i].Platform ?? "", true);
+                builder.Append('}');
             }
         }
         builder.Append(']');
@@ -671,18 +676,20 @@ internal sealed class OverlayServer : IDisposable
         return name == "127.0.0.1" || name == "localhost" || name == "[::1]";
     }
 
+    private static readonly string EmptyStateJson = new OverlayState().ToJson();
+
     private string CurrentStateJson()
     {
         try
         {
             var provider = _stateProvider;
-            var state = provider == null ? new OverlayState() : provider();
-            return state == null ? new OverlayState().ToJson() : state.ToJson();
+            var state = provider == null ? null : provider();
+            return state == null ? EmptyStateJson : state.ToJson();
         }
         catch (Exception ex)
         {
             Logger.Write("overlay state: " + ex.Message);
-            return new OverlayState().ToJson();
+            return EmptyStateJson;
         }
     }
 
@@ -1356,6 +1363,7 @@ internal sealed class OverlayServer : IDisposable
     }
     else if(st && st.style === 3){
       wrap.className=''; vinyl.className='';
+      ow.className='on';
       applyOw();
     }
     else{

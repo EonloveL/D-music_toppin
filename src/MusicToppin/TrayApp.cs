@@ -5154,7 +5154,7 @@ internal sealed class TrayApp : ApplicationContext
                 }
             }
 
-            RefreshOverlaySnapshot();
+            // Apply() 已每 500ms 刷新一次快照，这里不需要再刷；保留 TrimCooldowns 和开播状态检查即可
         }
 
         if (_latest.HasSession || !_hud.Visible) return;
