@@ -59,6 +59,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings = AppSettings.Load();
 
         Logger.Write("args: " + string.Join(" | ", Environment.GetCommandLineArgs()));
+        Logger.Write("version: " + Updater.CurrentVersionText + " (page v" + OverlayState.PageVersion + ")");
         VideoCache.CleanupOld();
 
         // 曲源登录态：cookie 存注册表，启动时装回静态字段
