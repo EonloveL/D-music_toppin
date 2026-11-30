@@ -3149,6 +3149,11 @@ internal sealed class TrayApp : ApplicationContext
         "切歌", "切歌吧", "换歌", "下一首", "跳过", "跳过这首", "跳过这歌", "切了"
     };
 
+    /// <summary>「切歌 5」：切到点歌列表第 5 首（1 起，和列表显示序号一致）。</summary>
+    private static readonly Regex SkipToPositionPattern = new Regex(
+        @"^(?:切歌|切歌吧|换歌|下一首|跳过|跳过这首|跳过这歌|切了)\s*(?:第\s*)?(\d{1,3})\s*首?$",
+        RegexOptions.Compiled);
+
     /// <summary>点歌权限：所有人 / 粉丝团灯牌或舰长 / 仅舰长 / 关闭。</summary>
     private bool CanUserRequestSong(DanmakuMessage message)
     {
@@ -3195,7 +3200,16 @@ internal sealed class TrayApp : ApplicationContext
     private bool TryHandleSkipCommand(DanmakuMessage message)
     {
         var text = (message.Text ?? "").Trim().TrimEnd('。', '!', '！', '~', '～', ' ');
-        if (!SkipCommands.Contains(text)) return false;
+        var targetPosition = 0;
+        var numbered = SkipToPositionPattern.Match(text);
+        if (numbered.Success)
+        {
+            if (!int.TryParse(numbered.Groups[1].Value, out targetPosition) || targetPosition <= 0) return false;
+        }
+        else if (!SkipCommands.Contains(text))
+        {
+            return false;
+        }
 
         var policy = _settings.SkipPolicy;
 
@@ -3212,6 +3226,16 @@ internal sealed class TrayApp : ApplicationContext
         // 房管永远可以切全部；普通观众按权限设置判断；本地测试消息不受限制
         if (!message.IsLocalTest && !DanmakuPermissions.CanSkip(policy, message.IsAdmin, isRequester))
         {
+            // 「切歌 5」是明确目标，不能被投票偷换成切当前；直接按权限拒绝
+            if (targetPosition > 0)
+            {
+                var denyReason = DanmakuPermissions.SkipDeniedMessage(policy);
+                _lastRequestResult = "切歌被拒绝（" + denyReason + "）：" + message.UserName;
+                ShowOverlayToast(denyReason);
+                Logger.Write("danmaku skip-to denied (" + denyReason + ") | " + message.UserName + " target=" + targetPosition);
+                return true;
+            }
+
             // 没有切歌权限的观众：改为投票，票数够了才切
             if (TryVoteSkip(message)) return true;
 
@@ -3238,6 +3262,37 @@ internal sealed class TrayApp : ApplicationContext
         if (!HasOwnPlayback)
         {
             Logger.Write("danmaku skip: nothing playing | " + message.UserName);
+            return true;
+        }
+
+        if (targetPosition > 0)
+        {
+            if (_queue.Count == 0)
+            {
+                ShowOverlayToast("点歌队列是空的，没有第 " + targetPosition + " 首");
+                return true;
+            }
+            if (targetPosition > _queue.Count)
+            {
+                ShowOverlayToast("点歌队列只有 " + _queue.Count + " 首，没有第 " + targetPosition + " 首");
+                return true;
+            }
+
+            // 把目标挪到队首，再切歌；目标序号按列表显示序号（1 起，不含正在播放的 ▶ 行）
+            if (!_queue.Move(targetPosition - 1, 0))
+            {
+                ShowOverlayToast("切歌失败：队列序号已变化，请重试");
+                return true;
+            }
+
+            var targetItem = _queue.PeekNext();
+            var targetName = targetItem != null ? targetItem.DisplayName : ("第 " + targetPosition + " 首");
+            _lastSkipCommandUtc = DateTime.UtcNow;
+            _lastRequestResult = "切到队列第 " + targetPosition + " 首：" + targetName;
+            Logger.Write("danmaku skip-to: " + targetPosition + " -> " + targetName + " | " + message.UserName);
+            ShowOverlayToast("切到队列第 " + targetPosition + " 首：" + targetName);
+            TriggerPetEvent("skip", message.UserName + " 切到第 " + targetPosition + " 首");
+            _ = SkipAsync(previous: false, allowForward: false);
             return true;
         }
 
