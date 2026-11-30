@@ -1404,31 +1404,28 @@ internal sealed class TrayApp : ApplicationContext
             _voteSkip.Reset();
         }
 
-        // 侧卡「下一首」优先显示前进栈里的歌（回退后点下一首会回到它）
+        // 「下一首」必须先和点歌列表编号对齐：有点歌队列时总是显示/播放队列第 1 首。
+        // 只有队列为空、且刚回过上一首时，才把前进栈里的歌作为下一首。
+        var next = _queue.PeekNext();
         var forward = _forwardOwn.Count > 0 ? _forwardOwn[_forwardOwn.Count - 1] : null;
-        if (forward != null && forward.Song != null)
+        if (next != null)
+        {
+            np.NextTitle = next.DisplayName;
+            np.NextArtist = next.Artist;
+            np.QueueCount = _queue.Count;
+        }
+        else if (forward != null && forward.Song != null)
         {
             np.NextTitle = forward.Song.Title;
             np.NextArtist = forward.Song.Artist;
             np.QueueCount = 1;
         }
-        else
+        else if (_settings.DefaultPlaylistEnabled && _defaultPlaylistTracks.Count > 0)
         {
-            // 点歌队列优先显示；没有点歌时显示默认歌单的下一首
-            var next = _queue.PeekNext();
-            if (next != null)
-            {
-                np.NextTitle = next.DisplayName;
-                np.NextArtist = next.Artist;
-                np.QueueCount = _queue.Count;
-            }
-            else if (_settings.DefaultPlaylistEnabled && _defaultPlaylistTracks.Count > 0)
-            {
-                var track = _defaultPlaylistTracks[_defaultPlaylistIndex % _defaultPlaylistTracks.Count];
-                np.NextTitle = track.Title;
-                np.NextArtist = track.Artist;
-                np.QueueCount = 1;
-            }
+            var track = _defaultPlaylistTracks[_defaultPlaylistIndex % _defaultPlaylistTracks.Count];
+            np.NextTitle = track.Title;
+            np.NextArtist = track.Artist;
+            np.QueueCount = 1;
         }
 
         _service.SetOwnPlayback(np);
@@ -4897,8 +4894,9 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        // 下一首：如果刚点过上一首，优先前进回退前那首；外部播放/弹幕切歌不要抢系统下一首
-        if (allowForward && HasOwnPlayback && await PlayForwardOwnAsync()) return;
+        // 下一首：有点歌队列时先播队列第 1 首（与点歌列表编号一致）；
+        // 只有队列为空、且刚回过上一首时，才前进回退前那首
+        if (allowForward && HasOwnPlayback && _queue.Count == 0 && await PlayForwardOwnAsync()) return;
 
         _forwardOwn.Clear();
 
