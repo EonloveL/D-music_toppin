@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace MusicToppin;
 
@@ -19,6 +19,10 @@ internal sealed class SongRequest
     public string Query;
     public string Requester;
     public long RequesterUid;
+
+    /// <summary>断点恢复默认歌单时用的元信息（QQ mid 取流不会反查标题）。</summary>
+    public string HintTitle = "";
+    public string HintArtist = "";
     public DateTime ReceivedAtUtc = DateTime.UtcNow;
 
     /// <summary>query 是平台 id（id:123）而不是关键词。</summary>

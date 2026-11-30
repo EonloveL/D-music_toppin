@@ -1,4 +1,4 @@
-# 把本地代码推到 GitHub
+﻿# 把本地代码推到 GitHub
 
 本机现在已经有可用的 `git`（如果换机器后 `git --version` 找不到，再按下面的「一次性的准备」装一个）。
 
@@ -44,7 +44,7 @@ git tag -a v1.5.4 -m "Music Toppin v1.5.4"
 git push origin main
 git push origin v1.5.4
 # 4. 在 GitHub 上建 Release（已发布、Latest、不能 draft/prerelease）
-#    只传 build\MusicToppin-Setup.exe，并确认 asset digest 为 sha256:… 非空
+#    传 build\MusicToppin-Setup.exe + 手册 PDF，并确认 asset digest 为 sha256:… 非空
 
 > 一次性收编旧版本时：先删 GitHub Release（`gh release delete <tag> --yes --cleanup-tag`，从新到旧），
 > 再删本地 tag `git tag -d v1.4.6 v1.4.7 v1.4.8 v1.4.9 v1.5.1`（v1.5.0 是线上正式发布，保留），

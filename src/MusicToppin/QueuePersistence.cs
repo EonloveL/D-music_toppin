@@ -55,7 +55,9 @@ internal static class QueuePersistence
               .Append(current.RequesterUid).Append('|')
               .Append(current.IsId ? '1' : '0').Append('|')
               .Append(current.IsVideo ? '1' : '0').Append('|')
-              .Append(currentPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
+              .Append(currentPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append('|')
+              .Append(B64(current.HintTitle)).Append('|')
+              .Append(B64(current.HintArtist))
               .Append('\n');
         }
 
@@ -113,11 +115,16 @@ internal static class QueuePersistence
             if (line.StartsWith("current=", StringComparison.Ordinal))
             {
                 var cp = line.Substring(8).Split('|');
-                if (cp.Length != 8) continue;
+                if (cp.Length < 8) continue;
                 var current = DecodeRequest(cp, 0);
                 if (current == null) continue;
+                if (cp.Length >= 10)
+                {
+                    TryB64(cp[8], out current.HintTitle);
+                    TryB64(cp[9], out current.HintArtist);
+                }
                 double pos;
-                if (!double.TryParse(cp[7], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pos) || pos < 0) pos = 0;
+                if (!double.TryParse(cp[7], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pos) || double.IsNaN(pos) || double.IsInfinity(pos) || pos < 0) pos = 0;
                 snapshot.CurrentRequest = current;
                 snapshot.CurrentPositionSeconds = pos;
                 continue;

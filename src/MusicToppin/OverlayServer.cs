@@ -1343,7 +1343,7 @@ internal sealed class OverlayServer : IDisposable
       if(st.pageVersion !== 9){
         if(mtPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
-          location.reload();
+          location.replace('/?pv=' + st.pageVersion + '&t=' + Date.now());
         }
         return;
       }

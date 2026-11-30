@@ -53,7 +53,7 @@ internal static class QQMusic
         // 断点恢复默认歌单时用 songmid 直接取流（普通点歌解析不会进入这里）
         if (request.IsId)
         {
-            return ResolveByMid(request.Query.Trim(), "", "", TimeSpan.Zero);
+            return ResolveByMid(request.Query.Trim(), request.HintTitle, request.HintArtist, TimeSpan.Zero);
         }
 
         var candidates = Search(request.Query.Trim());

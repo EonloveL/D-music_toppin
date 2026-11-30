@@ -1207,7 +1207,9 @@ internal sealed class TrayApp : ApplicationContext
                 Raw = entry.Track.DisplayName,
                 Source = entry.Track.Source == PlaylistSource.QQMusic ? SongSource.QQ : SongSource.Netease,
                 Query = entry.Track.Id,
-                IsId = true
+                IsId = true,
+                HintTitle = entry.Track.Title,
+                HintArtist = entry.Track.Artist
             };
         }
 
@@ -1263,7 +1265,7 @@ internal sealed class TrayApp : ApplicationContext
 
         var snapshot = QueuePersistence.Load();
         if (snapshot == null) return;
-        if (snapshot.Requests.Count == 0)
+        if (snapshot.Requests.Count == 0 && snapshot.CurrentRequest == null)
         {
             QueuePersistence.Clear();
             return;
@@ -1271,6 +1273,9 @@ internal sealed class TrayApp : ApplicationContext
 
         var restored = 0;
         _resumeSeekSeconds = 0;
+        var savedMaxSize = _queue.MaxSize;
+        // 队列容量是「20 待播 + 1 当前」；恢复时临时 +1，避免 20 首待播时丢最后一首
+        if (snapshot.CurrentRequest != null) _queue.MaxSize = Math.Max(savedMaxSize, 21);
 
         // 先恢复升级瞬间正在播的那首，再恢复待播队列；这样它会第一个接着播
         if (snapshot.CurrentRequest != null && !string.IsNullOrWhiteSpace(snapshot.CurrentRequest.Query))
@@ -1289,6 +1294,7 @@ internal sealed class TrayApp : ApplicationContext
             var result = _queue.Enqueue(request, ignoreLimits: true);
             if (result.Accepted) restored++;
         }
+        _queue.MaxSize = savedMaxSize;
         QueuePersistence.Clear();
         Logger.Write("update queue restored: " + restored);
 
@@ -1513,6 +1519,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _playingFromQueue = false;
         _playingDefaultPlaylist = false;
+        _resumeSeekSeconds = 0;
         _voteSkip.Reset();
         _voteSkipSongKey = "";
         _manualPlaybackPending = false;
@@ -3611,6 +3618,7 @@ internal sealed class TrayApp : ApplicationContext
                 ToolTipIcon.Warning);
             ShowOverlayToast("放不了：" + label + " " + query);
 
+            _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
             _playingFromQueue = false;
             UpdateQueueMenu();
@@ -3663,6 +3671,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         catch (Exception ex)
         {
+            _resumeSeekSeconds = 0;
             Logger.Write("queue play failed: " + ex.Message);
             _lastRequestResult = "播放失败：" + song.Title + "（" + ex.Message + "）";
             LiveNotify("Music Toppin", ex.Message, ToolTipIcon.Warning);
@@ -4908,6 +4917,7 @@ internal sealed class TrayApp : ApplicationContext
                 _settings.Hotkeys = false;
                 _settings.Hotkey = "";
                 _hotkeyLabel = "已禁用";
+                _hotkeyNextLabel = _hotkeyPrevLabel = _hotkeyStyleLabel = _hotkeyVolUpLabel = _hotkeyVolDownLabel = "";
                 UpdateHotkeyLabel();
                 _settings.Save();
                 _tray.ShowBalloonTip(2000, "Music Toppin", "快捷键已禁用（托盘菜单仍可解锁）", ToolTipIcon.Info);
@@ -4937,6 +4947,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.Hotkey = display;
             _settings.Hotkeys = true;
             _settings.Save();
+            EnsureExtraHotkeys();
             UpdateHotkeyLabel();
             Log("registered custom " + display);
             _tray.ShowBalloonTip(2000, "Music Toppin", "锁定快捷键已改为 " + display, ToolTipIcon.Info);
