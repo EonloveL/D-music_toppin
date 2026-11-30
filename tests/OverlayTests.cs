@@ -61,6 +61,29 @@ namespace MusicToppin.Tests
             OverlayState.AppendLyricLines(emptyJson, new LyricLine[0]);
             emptyJson.Append('}');
             TestRun.Check(Json.Parse(emptyJson.ToString())["lines"].Count == 0, "空歌词数组合法");
+
+            // 回归：QueueJson 应直接往 builder  append，不每个 item 都 new StringBuilder
+            var queueJson = new StringBuilder();
+            queueJson.Append('{');
+            OverlayState.AppendString(queueJson, "style", "3");
+            QueueJson.AppendTo(queueJson, new List<OverlayQueueItem>
+            {
+                new OverlayQueueItem { Title = "歌\"名", Requester = "A\\B", Platform = "netease" },
+                new OverlayQueueItem { Title = "第二首", Requester = "用户", Platform = "qq" }
+            });
+            queueJson.Append('}');
+            var queueParsed = Json.Parse(queueJson.ToString());
+            TestRun.Check(queueParsed["queueList"].Count == 2, "点歌列表 JSON 长度");
+            TestRun.Check(queueParsed["queueList"][0]["title"].AsString == "歌\"名", "点歌列表 title 转义");
+            TestRun.Check(queueParsed["queueList"][0]["requester"].AsString == "A\\B", "点歌列表 requester 转义");
+            TestRun.Check(queueParsed["queueList"][1]["platform"].AsString == "qq", "点歌列表 platform");
+
+            var emptyQueueJson = new StringBuilder();
+            emptyQueueJson.Append('{');
+            OverlayState.AppendString(emptyQueueJson, "style", "3");
+            QueueJson.AppendTo(emptyQueueJson, new List<OverlayQueueItem>());
+            emptyQueueJson.Append('}');
+            TestRun.Check(Json.Parse(emptyQueueJson.ToString())["queueList"].Count == 0, "空点歌列表 JSON 合法");
         }
     }
 }
