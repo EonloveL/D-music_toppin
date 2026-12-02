@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -11,6 +12,12 @@ internal sealed class PlaybackState
     public bool Ended;
     public TimeSpan Position;
     public TimeSpan Duration;
+}
+
+internal sealed class AudioOutputDevice
+{
+    public string Id = "";
+    public string Name = "";
 }
 
 /// <summary>
@@ -28,6 +35,13 @@ internal sealed class WebView2Player : IDisposable
         "function stopAudio(){var a=document.getElementById('a');a.pause();a.removeAttribute('src');a.load();}" +
         "function seekTo(t){var a=document.getElementById('a');try{a.currentTime=t;}catch(e){}}" +
         "function setVolume(v){var a=document.getElementById('a');try{a.volume=Math.max(0,Math.min(1,v));}catch(e){}}" +
+        "function setSink(id){window.__sinkErr='';var a=document.getElementById('a');if(!a.setSinkId){window.__sinkErr='unsupported';return;}" +
+        "a.setSinkId(id||'default').then(function(){window.__sinkErr='';}).catch(function(e){window.__sinkErr=String(e);});}" +
+        "function listSinks(){window.__sinkList='';if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){window.__sinkList='unsupported';return;}" +
+        "navigator.mediaDevices.enumerateDevices().then(function(ds){var out=[];for(var i=0;i<ds.length;i++){var d=ds[i];" +
+        "if(d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications')" +
+        "out.push({id:d.deviceId,name:d.label||('设备 '+(out.length+1))});}window.__sinkList=JSON.stringify(out);})" +
+        ".catch(function(e){window.__sinkList='ERR:'+e;});}" +
         "function getState(){var a=document.getElementById('a');return JSON.stringify({t:a.currentTime||0,d:a.duration||0,p:a.paused,e:(a.error?a.error.code:(window.__playError?1:0)),ended:a.ended});}" +
         "</script></body></html>";
 
@@ -68,6 +82,14 @@ internal sealed class WebView2Player : IDisposable
 
     /// <summary>音量 0..1（默认 0.6，直播时别用满音量）。</summary>
     public float Volume { get; set; } = 0.6f;
+
+    /// <summary>
+    /// Chromium 的输出设备 id（空 = 跟随系统默认）。选虚拟声卡（如 CABLE Input）后，
+    /// 点歌声音只进直播/OBS，不影响本机扬声器。设备 id 由 <see cref="ListAudioOutputsAsync"/> 获取。
+    /// </summary>
+    public string OutputDeviceId { get; set; } = "";
+
+    private bool _sinkWarned;
 
     public async Task EnsureReadyAsync()
     {
@@ -119,8 +141,32 @@ internal sealed class WebView2Player : IDisposable
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += OnWebResourceRequested;
 
-            core.NavigateToString(Html);
-            await Task.Delay(400);
+            // 设备枚举（navigator.mediaDevices）只在安全上下文可用：
+            // about:blank / NavigateToString 不算，所以用虚拟 https 主机加载播放页。
+            var playerDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "MusicToppin", "player");
+            Directory.CreateDirectory(playerDir);
+            var pagePath = Path.Combine(playerDir, "player.html");
+            if (!File.Exists(pagePath) || File.ReadAllText(pagePath) != Html)
+            {
+                File.WriteAllText(pagePath, Html, new UTF8Encoding(false));
+            }
+
+            core.SetVirtualHostNameToFolderMapping("musictoppin.local", playerDir,
+                CoreWebView2HostResourceAccessKind.Allow);
+
+            var navigated = new TaskCompletionSource<bool>();
+            EventHandler<CoreWebView2NavigationCompletedEventArgs> onNav =
+                (_, e) => navigated.TrySetResult(e.IsSuccess);
+            core.NavigationCompleted += onNav;
+            core.Navigate("https://musictoppin.local/player.html");
+            var done = await Task.WhenAny(navigated.Task, Task.Delay(5000));
+            core.NavigationCompleted -= onNav;
+            if (done != navigated.Task || !navigated.Task.Result)
+            {
+                throw new InvalidOperationException("播放页加载失败");
+            }
 
             _poll = new System.Windows.Forms.Timer { Interval = 500 };
             _poll.Tick += (_, _) => PollState();
@@ -206,6 +252,7 @@ internal sealed class WebView2Player : IDisposable
         _failureReported = false;
 
         await ApplyVolumeAsync();
+        await ApplySinkAsync();
         if (token != Volatile.Read(ref _playToken)) return;
 
         await _web.CoreWebView2.ExecuteScriptAsync("playAudio(" + ToJsString(song.AudioUrl) + ")");
@@ -270,6 +317,121 @@ internal sealed class WebView2Player : IDisposable
         {
             Logger.Write("player volume: " + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 列出可选输出设备。首次需要 requestPermission=true：会触发一次麦克风权限来解锁设备名称，
+    /// 拿到轨道后立刻停止，不录音。
+    /// </summary>
+    public async Task<List<AudioOutputDevice>> ListAudioOutputsAsync(bool requestPermission)
+    {
+        var result = new List<AudioOutputDevice>();
+        await EnsureReadyAsync();
+
+        if (requestPermission)
+        {
+            // 枚举输出设备名需要媒体权限；只把我们自己的本地播放页授权为 Allow，
+            // 不调用 getUserMedia、不打开麦克风，也不会弹系统录音提示。
+            try
+            {
+                await _web.CoreWebView2.Profile.SetPermissionStateAsync(
+                    CoreWebView2PermissionKind.Microphone,
+                    "https://musictoppin.local",
+                    CoreWebView2PermissionState.Allow);
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("player sinks permission: " + ex.Message);
+            }
+        }
+
+        var json = await RunAndWaitAsync("listSinks()", "window.__sinkList", 5000);
+        if (string.IsNullOrEmpty(json) || json == "unsupported")
+        {
+            if (json == "unsupported") Logger.Write("player sinks: 当前 WebView2 不支持输出设备选择");
+            return result;
+        }
+        if (json.StartsWith("ERR:", StringComparison.Ordinal))
+        {
+            Logger.Write("player sinks: " + json);
+            return result;
+        }
+
+        try
+        {
+            var root = Json.Parse(json);
+            if (root == null || root.Kind != JsonKind.Array) return result;
+
+            foreach (var item in root.Items)
+            {
+                if (item == null) continue;
+                var id = item["id"] != null ? (item["id"].AsString ?? "") : "";
+                var name = item["name"] != null ? (item["name"].AsString ?? "") : "";
+                if (id.Length == 0) continue;
+                result.Add(new AudioOutputDevice { Id = id, Name = string.IsNullOrEmpty(name) ? "未命名设备" : name });
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("player sinks parse: " + ex.Message);
+        }
+
+        return result;
+    }
+
+    public async Task SetOutputDeviceAsync(string deviceId)
+    {
+        OutputDeviceId = deviceId ?? "";
+        _sinkWarned = false;
+        await ApplySinkAsync();
+    }
+
+    private async Task ApplySinkAsync()
+    {
+        if (!_ready) return;
+
+        try
+        {
+            await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(OutputDeviceId) + ")");
+            if (!string.IsNullOrEmpty(OutputDeviceId))
+            {
+                Logger.Write("player sink: " + OutputDeviceId);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_sinkWarned) return;
+            _sinkWarned = true;
+            Logger.Write("player sink: " + ex.Message);
+        }
+    }
+
+    private async Task<string> RunAndWaitAsync(string script, string resultExpression, int timeoutMs)
+    {
+        if (!_ready) return "";
+
+        await _web.CoreWebView2.ExecuteScriptAsync(script);
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(120);
+            var raw = await _web.CoreWebView2.ExecuteScriptAsync(resultExpression);
+            var text = Unquote(raw);
+            if (!string.IsNullOrEmpty(text)) return text;
+        }
+        return "";
+    }
+
+    private static string Unquote(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return "";
+        json = json.Trim();
+        if (json.Length >= 2 && json[0] == '"')
+        {
+            try { return Regex.Unescape(json.Substring(1, json.Length - 2)); }
+            catch { return ""; }
+        }
+        return json;
     }
 
     public async Task SeekAsync(TimeSpan position)

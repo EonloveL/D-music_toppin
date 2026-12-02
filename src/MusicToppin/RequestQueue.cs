@@ -35,6 +35,9 @@ internal sealed class QueueItem
     public TimeSpan Duration = TimeSpan.Zero;
     public bool Resolved;
 
+    /// <summary>付费留言置顶进来的歌（列表里标出来，播完自动清掉）。</summary>
+    public bool Pinned;
+
     /// <summary>队列列表显示的平台：已解析用实际平台，未解析按请求前缀推断。</summary>
     public string Platform
     {

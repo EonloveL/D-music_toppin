@@ -23,6 +23,23 @@ internal sealed class DanmakuFollow
     public long Uid;
 }
 
+/// <summary>付费留言（醒目留言 / Super Chat）。</summary>
+internal sealed class DanmakuSuperChat
+{
+    public long Id;
+    public long Uid;
+    public string UserName = "";
+    public string Text = "";
+    public int Price;
+    /// <summary>B 站给的展示时长（秒）。0 = 数据里没有，按金额兜底。</summary>
+    public int DurationSeconds;
+    public string BackgroundColor = "";
+
+    /// <summary>撤回事件：DeletedIds 里的留言要从画面上移除。</summary>
+    public bool Deleted;
+    public List<long> DeletedIds = new List<long>();
+}
+
 /// <summary>一条直播间弹幕（只保留点歌用得上的字段）。</summary>
 internal sealed class DanmakuMessage
 {
@@ -287,6 +304,51 @@ internal static class DanmakuProtocol
             UserName = data["uname"] != null ? data["uname"].AsString : "",
             GiftName = data["giftName"] != null ? data["giftName"].AsString : "",
             Count = data["num"] != null ? data["num"].AsInt : 1
+        };
+    }
+
+    /// <summary>解析 SUPER_CHAT_MESSAGE / SUPER_CHAT_MESSAGE_DELETE；不是付费留言返回 null。</summary>
+    public static DanmakuSuperChat ParseSuperChat(JsonValue root)
+    {
+        if (root == null) return null;
+
+        var cmd = root["cmd"] != null ? root["cmd"].AsString : null;
+        if (string.IsNullOrEmpty(cmd)) return null;
+        if (cmd.IndexOf("SUPER_CHAT_MESSAGE", StringComparison.Ordinal) < 0) return null;
+
+        // 日文翻译副本和主消息重复，只处理主消息
+        if (cmd.IndexOf("_JPN", StringComparison.Ordinal) >= 0) return null;
+
+        var data = root["data"];
+        if (data == null || data.Kind != JsonKind.Object) return null;
+
+        if (cmd.IndexOf("DELETE", StringComparison.Ordinal) >= 0)
+        {
+            var deleted = new DanmakuSuperChat { Deleted = true };
+            var ids = data["ids"];
+            if (ids != null && ids.Kind == JsonKind.Array)
+            {
+                foreach (var item in ids.Items)
+                {
+                    if (item != null) deleted.DeletedIds.Add(item.AsLong);
+                }
+            }
+            return deleted.DeletedIds.Count > 0 ? deleted : null;
+        }
+
+        var user = data["user_info"];
+        var name = user != null && user["uname"] != null ? user["uname"].AsString : null;
+        if (string.IsNullOrEmpty(name) && data["uname"] != null) name = data["uname"].AsString;
+
+        return new DanmakuSuperChat
+        {
+            Id = data["id"] != null ? data["id"].AsLong : 0,
+            Uid = data["uid"] != null ? data["uid"].AsLong : 0,
+            UserName = name ?? "",
+            Text = data["message"] != null ? (data["message"].AsString ?? "") : "",
+            Price = data["price"] != null ? data["price"].AsInt : 0,
+            DurationSeconds = data["time"] != null ? data["time"].AsInt : 0,
+            BackgroundColor = data["background_color"] != null ? (data["background_color"].AsString ?? "") : ""
         };
     }
 
@@ -684,7 +746,53 @@ internal static class BilibiliLive
         }
     }
 
+    private static readonly object EndpointGate = new object();
+    private static long _cachedRoomId;
+    private static DanmakuEndpoint _cachedEndpoint;
+    private static DateTime _cachedEndpointUtc;
+
+    /// <summary>
+    /// 短时间复用 token/host：断线重连不必每次都打 getDanmuInfo。
+    /// 同一 IP 上还有其他弹幕工具时，少发请求也能少触发 B 站风控。
+    /// 240 秒 &lt; 会话刷新 300 秒，刷新会话时仍会拿新 token。
+    /// </summary>
     public static DanmakuEndpoint GetEndpoint(long realRoomId)
+    {
+        lock (EndpointGate)
+        {
+            if (_cachedEndpoint != null && _cachedRoomId == realRoomId &&
+                (DateTime.UtcNow - _cachedEndpointUtc).TotalSeconds < 240)
+            {
+                Logger.Write("danmaku: reuse endpoint for room " + realRoomId);
+                return _cachedEndpoint;
+            }
+        }
+
+        var endpoint = FetchEndpoint(realRoomId);
+        if (endpoint != null && !string.IsNullOrEmpty(endpoint.Token) && endpoint.WssHosts.Count > 0)
+        {
+            lock (EndpointGate)
+            {
+                _cachedRoomId = realRoomId;
+                _cachedEndpoint = endpoint;
+                _cachedEndpointUtc = DateTime.UtcNow;
+            }
+        }
+        return endpoint;
+    }
+
+    /// <summary>登录态/游客切换或 token 秒断时清掉缓存，下次重新取。</summary>
+    public static void ResetEndpointCache()
+    {
+        lock (EndpointGate)
+        {
+            _cachedRoomId = 0;
+            _cachedEndpoint = null;
+            _cachedEndpointUtc = DateTime.MinValue;
+        }
+    }
+
+    private static DanmakuEndpoint FetchEndpoint(long realRoomId)
     {
         var modern = GetDanmuInfoEndpoint(realRoomId);
         if (modern != null && !string.IsNullOrEmpty(modern.Token) && modern.WssHosts.Count > 0)
@@ -797,6 +905,9 @@ internal sealed class DanmakuClient : IDisposable
     /// <summary>礼物 / 上舰事件。</summary>
     public event Action<DanmakuGift> GiftReceived;
 
+    /// <summary>付费留言（醒目留言 / Super Chat）。</summary>
+    public event Action<DanmakuSuperChat> SuperChatReceived;
+
     /// <summary>关注事件。</summary>
     public event Action<DanmakuFollow> FollowReceived;
 
@@ -829,6 +940,7 @@ internal sealed class DanmakuClient : IDisposable
 
     private int _packetCount;
     private volatile bool _reconnectRequested;
+    private readonly Random _reconnectJitter = new Random();
 
     /// <summary>会话刷新间隔（秒，0 = 关闭）。B 站弹幕 token 长时间使用后会静默失效，定期换新连接更稳。</summary>
     public int SessionRefreshSeconds { get; set; } = 300;
@@ -983,6 +1095,7 @@ internal sealed class DanmakuClient : IDisposable
                     {
                         Logger.Write("danmaku: 登录态连续秒断，临时改用游客连接");
                         BilibiliLive.Cookie = "";
+                        BilibiliLive.ResetEndpointCache();
                         Uid = 0;
                         _quickCloses = 0;
                         backoff = 2;
@@ -992,7 +1105,9 @@ internal sealed class DanmakuClient : IDisposable
 
             ReconnectCount++;
             ReportStatus(backoff + " 秒后重连（第 " + ReconnectCount + " 次）");
-            try { await Task.Delay(TimeSpan.FromSeconds(backoff), ct); }
+            // 加一点随机抖动：同机/同 IP 上还有其他弹幕工具时，别让所有客户端同一秒重连
+            var waitMs = (int)(backoff * 1000 + _reconnectJitter.Next(0, 1500));
+            try { await Task.Delay(waitMs, ct); }
             catch (OperationCanceledException) { break; }
 
             backoff = Math.Min(backoff * 2, 30);
@@ -1362,6 +1477,23 @@ internal sealed class DanmakuClient : IDisposable
 
         // 房间生命周期：重开直播后旧连接还在、但弹幕订阅会失效，主动换新连接
         if (HandleRoomLifecycle(root)) return;
+
+        // 付费留言：显示在直播画面 + 可点歌/置顶
+        var superChat = DanmakuProtocol.ParseSuperChat(root);
+        if (superChat != null)
+        {
+            Logger.Write(superChat.Deleted
+                ? "danmaku superchat delete: " + string.Join(",", superChat.DeletedIds)
+                : "danmaku superchat: ¥" + superChat.Price + " " + superChat.UserName + ": " + superChat.Text);
+
+            var scHandler = SuperChatReceived;
+            if (scHandler != null)
+            {
+                try { scHandler(superChat); }
+                catch (Exception ex) { Logger.Write("danmaku superchat handler: " + ex.Message); }
+            }
+            return;
+        }
 
         // 礼物 / 上舰：转成宠物互动事件
         var gift = DanmakuProtocol.ParseGift(root);

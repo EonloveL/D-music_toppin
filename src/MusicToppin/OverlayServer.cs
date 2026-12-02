@@ -46,6 +46,10 @@ internal sealed class OverlayState
     public double QueueListScale = 1.0;
     public List<OverlayQueueItem> QueueList = new List<OverlayQueueItem>();
 
+    /// <summary>付费留言（醒目留言 / SC）：在直播画面顶部按金额时长显示。</summary>
+    public bool SuperChatEnabled = true;
+    public List<OverlaySuperChat> SuperChats = new List<OverlaySuperChat>();
+
     /// <summary>给观众看的提示（点歌成功 / 放不了），6 秒内有效；ToastId 变化时前端才重新弹。</summary>
     public string Toast = "";
     public int ToastId;
@@ -64,7 +68,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 9;
+    public const int PageVersion = 10;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -105,6 +109,8 @@ internal sealed class OverlayState
         AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
         builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         QueueJson.AppendTo(builder, QueueList);
+        builder.Append(",\"scEnabled\":").Append(SuperChatEnabled ? "true" : "false");
+        SuperChatJson.AppendTo(builder, SuperChats);
         builder.Append(',');
         OverlayState.AppendLyricLines(builder, Lines);
         builder.Append(",\"toastId\":").Append(ToastId);
@@ -177,6 +183,55 @@ internal sealed class OverlayQueueItem
     public string Title = "";
     public string Requester = "";
     public string Platform = "";
+    public bool Pinned;
+}
+
+/// <summary>画面上要显示的付费留言（醒目留言 / SC）。</summary>
+internal sealed class OverlaySuperChat
+{
+    /// <summary>本地自增 id（只用于前端判断是否换了一条；B 站 id 可能超过 JS 安全整数）。</summary>
+    public long Id;
+    /// <summary>B 站留言 id，撤回时用来匹配。</summary>
+    public long RemoteId;
+    public string User = "";
+    public string Text = "";
+    public int Price;
+    public long StartMs;
+    public long UntilMs;
+    public string Color = "";
+    public string Song = "";
+    public bool Pinned;
+}
+
+internal static class SuperChatJson
+{
+    internal static void AppendTo(StringBuilder builder, List<OverlaySuperChat> items)
+    {
+        builder.Append(",\"scList\":[");
+        if (items != null)
+        {
+            var first = true;
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                if (item == null) continue;
+                if (!first) builder.Append(',');
+                first = false;
+                builder.Append('{');
+                builder.Append("\"id\":").Append(item.Id);
+                OverlayState.AppendString(builder, "user", item.User ?? "", true);
+                OverlayState.AppendString(builder, "text", item.Text ?? "", true);
+                builder.Append(",\"price\":").Append(item.Price);
+                builder.Append(",\"start\":").Append(item.StartMs);
+                builder.Append(",\"until\":").Append(item.UntilMs);
+                OverlayState.AppendString(builder, "color", item.Color ?? "", true);
+                OverlayState.AppendString(builder, "song", item.Song ?? "", true);
+                builder.Append(",\"pinned\":").Append(item.Pinned ? "true" : "false");
+                builder.Append('}');
+            }
+        }
+        builder.Append(']');
+    }
 }
 
 internal static class QueueJson
@@ -193,6 +248,7 @@ internal static class QueueJson
                 OverlayState.AppendString(builder, "title", items[i].Title ?? "", false);
                 OverlayState.AppendString(builder, "requester", items[i].Requester ?? "", true);
                 OverlayState.AppendString(builder, "platform", items[i].Platform ?? "", true);
+                builder.Append(",\"pinned\":").Append(items[i].Pinned ? "true" : "false");
                 builder.Append('}');
             }
         }
@@ -988,6 +1044,25 @@ internal sealed class OverlayServer : IDisposable
   #owQueue .q-who{color:#9fb0c6;font-size:calc(var(--q-scale,1) * 12px);flex:none;max-width:calc(var(--q-scale,1) * 120px);overflow:hidden;text-overflow:ellipsis;}
   #owQueue .q-current .q-idx{color:var(--accent,#FF3B30);}
   #owQueue .q-current .q-name{color:#ffffff;font-weight:600;}
+  #owQueue .q-pinned .q-name{color:#FFD166;font-weight:700;}
+
+  /* 付费留言（醒目留言 / SC）：所有样式共用，固定在直播画面顶部 */
+  .sc-banner{position:fixed;left:50%;top:20px;transform:translate(-50%,-12px);z-index:30;display:none;
+    min-width:280px;max-width:92vw;box-sizing:border-box;padding:10px 16px 12px;border-radius:14px;
+    background:rgba(14,17,23,.94);border:1px solid var(--sc-color,#FFD166);
+    box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.06);
+    color:#fff;opacity:0;transition:opacity .25s ease,transform .25s ease;pointer-events:none;
+    font-family:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;}
+  .sc-banner.on{display:block;opacity:1;transform:translate(-50%,0);}
+  .sc-top{display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(255,255,255,.72);}
+  .sc-price{flex:none;font-weight:800;font-size:14px;line-height:1.2;color:#1b1500;background:var(--sc-color,#FFD166);border-radius:999px;padding:2px 9px;}
+  .sc-user{font-weight:700;font-size:13px;color:#fff;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .sc-kind{margin-left:auto;flex:none;font-size:11px;letter-spacing:.08em;color:rgba(255,255,255,.55);}
+  .sc-text{margin-top:6px;font-size:16px;line-height:1.45;color:#fff;word-break:break-word;white-space:pre-wrap;}
+  .sc-song{margin-top:6px;font-size:11.5px;color:var(--sc-color,#FFD166);word-break:break-word;}
+  .sc-song:empty{display:none;}
+  .sc-bar{margin-top:8px;height:3px;border-radius:2px;background:rgba(255,255,255,.16);overflow:hidden;}
+  .sc-bar i{display:block;height:100%;width:100%;background:var(--sc-color,#FFD166);transition:width .2s linear;}
 
   /* 全局歌词浮层（样式 0/2/4 用；样式 3 仍用 ow-right 内歌词） */
   #lyricsGlobal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:480px;text-align:center;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.55);}
@@ -1085,6 +1160,7 @@ internal sealed class OverlayServer : IDisposable
   <div class=""q-title"" id=""owQueueTitle"">点歌队列</div>
   <div id=""owQueueRows""></div>
 </div>
+<div id=""scBanner"" class=""sc-banner""></div>
 <div id=""vinyl"">
   <div class=""vcard"" id=""vCard"">
     <div class=""vdisc""><div class=""vlabel""></div><div class=""vhole""></div></div>
@@ -1112,6 +1188,46 @@ internal sealed class OverlayServer : IDisposable
   var vPos=document.getElementById('vPos');
   var vDur=document.getElementById('vDur');
   var vNext=document.getElementById('vNext');
+  var scBanner=document.getElementById('scBanner');
+  var scLastId=0;
+
+  // 付费留言：按 start/until 时间窗显示，重叠时后出现的优先；进度条每拍更新
+  function updateSuperChat(st){
+    if(!scBanner) return;
+    var list=(st && st.scEnabled!==false) ? (st.scList||[]) : [];
+    var now=Date.now(), cur=null;
+    for(var i=0;i<list.length;i++){
+      var s=list[i];
+      if(s && s.start<=now && now<s.until) cur=s;
+    }
+    if(!cur){ scBanner.className='sc-banner'; scBanner.textContent=''; scLastId=0; return; }
+
+    if(cur.id!==scLastId){
+      scLastId=cur.id;
+      scBanner.textContent='';
+      var top=document.createElement('div'); top.className='sc-top';
+      var price=document.createElement('span'); price.className='sc-price'; price.textContent='¥'+(cur.price||0);
+      var user=document.createElement('span'); user.className='sc-user'; user.textContent=cur.user||'';
+      var kind=document.createElement('span'); kind.className='sc-kind'; kind.textContent='醒目留言';
+      top.appendChild(price); top.appendChild(user); top.appendChild(kind);
+
+      var text=document.createElement('div'); text.className='sc-text'; text.textContent=cur.text||'';
+      var song=document.createElement('div'); song.className='sc-song';
+      song.textContent=cur.song?((cur.pinned?'📌 已置顶：':'已点歌：')+cur.song):'';
+      var bar=document.createElement('div'); bar.className='sc-bar';
+      var fill=document.createElement('i'); bar.appendChild(fill);
+
+      scBanner.appendChild(top); scBanner.appendChild(text); scBanner.appendChild(song); scBanner.appendChild(bar);
+      var color=/^#[0-9a-f]{6}$/i.test(cur.color||'')?cur.color:'#FFD166';
+      scBanner.style.setProperty('--sc-color',color);
+    }
+
+    var total=Math.max(1,cur.until-cur.start);
+    var left=Math.max(0,cur.until-now);
+    var fillEl=scBanner.querySelector('.sc-bar i');
+    if(fillEl) fillEl.style.width=(left/total*100).toFixed(1)+'%';
+    scBanner.className='sc-banner on';
+  }
 
   // 黑胶卡片：浏览器源样式 4，1:1 像素、440×240
   function applyVinyl(st){
@@ -1340,15 +1456,16 @@ internal sealed class OverlayServer : IDisposable
       // OBS 某些配置会禁用 sessionStorage；读失败不能让整个页面渲染中断
       var mtPv = null;
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
-      if(st.pageVersion !== 9){
+      if(st.pageVersion !== 10){
         if(mtPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           location.replace('/?pv=' + st.pageVersion + '&t=' + Date.now());
         }
         return;
       }
-      if(mtPv !== '9'){ try { sessionStorage.setItem('mt_pv','9'); } catch(e) {} }
+      if(mtPv !== '10'){ try { sessionStorage.setItem('mt_pv','10'); } catch(e) {} }
     }
+    updateSuperChat(st);
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
       lastToast = st.toastId;
@@ -1445,7 +1562,7 @@ internal sealed class OverlayServer : IDisposable
 
     var qSig = qVisible + '|' + qCorner + '|' + qScale.toFixed(3) + '|' + qTotal;
     for(var qi=0; qi<queueItems.length && qi<8; qi++){
-      qSig += '|' + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') + '~' + (queueItems[qi].platform||'');
+      qSig += '|' + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') + '~' + (queueItems[qi].platform||'') + '~' + (queueItems[qi].pinned?'1':'0');
     }
     if(qSig === owQueueSig) return;
     owQueueSig = qSig;
@@ -1468,9 +1585,9 @@ internal sealed class OverlayServer : IDisposable
       owQueueRows.appendChild(cur);
     }
     for(var qi=0; qi<queueItems.length && qi<8; qi++){
-      var row=document.createElement('div'); row.className='q-row';
+      var row=document.createElement('div'); row.className='q-row'+(queueItems[qi].pinned?' q-pinned':'');
       var idxSpan=document.createElement('span'); idxSpan.className='q-idx'; idxSpan.textContent=(qi+1)+'.';
-      var name=document.createElement('span'); name.className='q-name'; name.textContent=queueItems[qi].title || '';
+      var name=document.createElement('span'); name.className='q-name'; name.textContent=(queueItems[qi].pinned?'📌 ':'')+(queueItems[qi].title || '');
       var qp=queueItems[qi].platform || '';
       var qr=queueItems[qi].requester || '';
       var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp?qp+' · ':'')+(qr||'');
@@ -1505,7 +1622,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=9' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=10' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

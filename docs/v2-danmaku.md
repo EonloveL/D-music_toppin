@@ -124,3 +124,19 @@ info[7]      大航海等级（数字，0 无 / 1 总督 / 2 提督 / 3 舰长�
 
 日志：`%TEMP%\musictoppin.log`（UTF-8；PowerShell 5.1 读要 `Get-Content -Encoding UTF8`）。
 调试开关：`MusicToppin.exe --room=5050` 启动即连；`--fake-danmaku="点歌 BV…"` 注入一条假弹幕走全链路。
+
+## 9. 付费留言（Super Chat）
+
+| 字段 | 含义 |
+|---|---|
+| `data.id` | 留言 id（撤回时用） |
+| `data.uid` / `data.user_info.uname` | 发送者 |
+| `data.price` | 金额（元） |
+| `data.time` | B 站给的展示时长（秒）；0 时按金额兜底 |
+| `data.message` | 留言正文 |
+| `data.background_color` | 背景色（`#RRGGBB`） |
+
+- 只处理 `SUPER_CHAT_MESSAGE`；`SUPER_CHAT_MESSAGE_JPN` 是翻译副本，忽略，否则同一条会显示两次。
+- `SUPER_CHAT_MESSAGE_DELETE` 的 `data.ids` 是撤回列表，前端按 id 移除。
+- 应用把留言放进 `OverlayState.SuperChats`，页面用 `start/until` 时间窗显示（重叠时后出现的优先）。
+- 留言正文里以「点歌」开头才会入队；含「置顶」时插到队列第一首。付费留言点歌跳过普通权限/冷却，但仍受「视频点播」开关限制。

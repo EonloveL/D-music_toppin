@@ -52,8 +52,18 @@ internal sealed class AppSettings
     /// <summary>点歌/播放时是否弹 Windows 气泡（默认关闭：直播中弹窗会干扰键鼠输入）。</summary>
     public bool LiveToast;
 
+    /// <summary>在直播画面（浏览器源）顶部显示付费留言（醒目留言 / SC）。</summary>
+    public bool SuperChatEnabled = true;
+
+    /// <summary>付费留言里的「点歌 歌名」也接受（加「置顶」插到下一首）。</summary>
+    public bool SuperChatRequest = true;
+
     /// <summary>内置播放器音量（0-100）。默认 60，避免直播时盖过游戏/人声。</summary>
     public int PlayerVolume = 60;
+
+    /// <summary>点歌播放器输出设备（Chromium 设备 id；空 = 跟随系统默认）。</summary>
+    public string PlayerOutputDevice = "";
+    public string PlayerOutputDeviceName = "";
 
     /// <summary>视频点播的声音：1 = 跟随视频（音画同步），0 = 走应用播放器（默认，确保 OBS 有声）。</summary>
     public int VideoAudio;
@@ -209,7 +219,11 @@ internal sealed class AppSettings
                 s.LiveRoomId = ReadInt(key, "LiveRoomId", 0);
                 s.LiveAutoConnect = ReadInt(key, "LiveAutoConnect", 1) == 1;
                 s.LiveToast = ReadInt(key, "LiveToast", 0) == 1;
+                s.SuperChatEnabled = ReadInt(key, "SuperChatEnabled", 1) == 1;
+                s.SuperChatRequest = ReadInt(key, "SuperChatRequest", 1) == 1;
                 s.PlayerVolume = ReadInt(key, "PlayerVolume", 60);
+                s.PlayerOutputDevice = ReadString(key, "PlayerOutputDevice", "");
+                s.PlayerOutputDeviceName = ReadString(key, "PlayerOutputDeviceName", "");
                 s.VideoAudio = ReadInt(key, "VideoAudio", 0);
                 s.VideoRequestEnabled = ReadInt(key, "VideoRequestEnabled", 1) == 1;
                 legacyLyrics = ReadInt(key, "LyricsOverlayEnabled", -1);
@@ -376,7 +390,11 @@ internal sealed class AppSettings
                 WriteInt(key, "LiveRoomId", LiveRoomId);
                 WriteInt(key, "LiveAutoConnect", LiveAutoConnect ? 1 : 0);
                 WriteInt(key, "LiveToast", LiveToast ? 1 : 0);
+                WriteInt(key, "SuperChatEnabled", SuperChatEnabled ? 1 : 0);
+                WriteInt(key, "SuperChatRequest", SuperChatRequest ? 1 : 0);
                 WriteInt(key, "PlayerVolume", PlayerVolume);
+                try { key.SetValue("PlayerOutputDevice", PlayerOutputDevice ?? "", RegistryValueKind.String); } catch { }
+                try { key.SetValue("PlayerOutputDeviceName", PlayerOutputDeviceName ?? "", RegistryValueKind.String); } catch { }
                 WriteInt(key, "VideoAudio", VideoAudio);
                 WriteInt(key, "VideoRequestEnabled", VideoRequestEnabled ? 1 : 0);
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }

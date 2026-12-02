@@ -21,6 +21,7 @@ namespace MusicToppin.Tests
             TestRun.Check(page.Contains("?v=" + OverlayState.PageVersion), "OW 页面请求版本参数一致");
             // 回归：v1.10.2 全局歌词改造时误删了 ow.className='on'，导致守望先锋样式浏览器源永远不显示
             TestRun.Check(page.Contains("st.style === 3") && page.Contains("ow.className='on'"), "OW 样式会显式显示 ow 容器");
+            TestRun.Check(page.Contains("id=\"scBanner\"") && page.Contains("function updateSuperChat"), "付费留言画布元素与渲染函数");
 
             long start;
             long end;
@@ -86,6 +87,31 @@ namespace MusicToppin.Tests
             QueueJson.AppendTo(emptyQueueJson, new List<OverlayQueueItem>());
             emptyQueueJson.Append('}');
             TestRun.Check(Json.Parse(emptyQueueJson.ToString())["queueList"].Count == 0, "空点歌列表 JSON 合法");
+
+            var scJson = new StringBuilder();
+            scJson.Append('{');
+            OverlayState.AppendString(scJson, "style", "3");
+            SuperChatJson.AppendTo(scJson, new List<OverlaySuperChat>
+            {
+                new OverlaySuperChat
+                {
+                    Id = 7, User = "老板", Text = "点歌 \"x\"\n第二行", Price = 30,
+                    StartMs = 1000, UntilMs = 61000, Color = "#FFD700", Song = "起风了", Pinned = true
+                }
+            });
+            scJson.Append('}');
+            var scParsed = Json.Parse(scJson.ToString());
+            TestRun.Check(scParsed["scList"].Count == 1, "SC 列表 JSON 长度");
+            TestRun.Check(scParsed["scList"][0]["text"].AsString == "点歌 \"x\"\n第二行", "SC 文本转义");
+            TestRun.Check(scParsed["scList"][0]["price"].AsInt == 30 && scParsed["scList"][0]["pinned"].AsBool, "SC 金额/置顶");
+            TestRun.Check(scParsed["scList"][0]["until"].AsLong == 61000, "SC 结束时间");
+
+            var emptyScJson = new StringBuilder();
+            emptyScJson.Append('{');
+            OverlayState.AppendString(emptyScJson, "style", "3");
+            SuperChatJson.AppendTo(emptyScJson, new List<OverlaySuperChat>());
+            emptyScJson.Append('}');
+            TestRun.Check(Json.Parse(emptyScJson.ToString())["scList"].Count == 0, "空 SC 列表 JSON 合法");
         }
     }
 }

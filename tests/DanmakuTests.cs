@@ -19,7 +19,34 @@ namespace MusicToppin.Tests
             PermissionTests();
             RoomIdTests();
             GiftTests();
+            SuperChatTests();
             BuvidTests();
+        }
+
+        private static void SuperChatTests()
+        {
+            TestRun.Section("付费留言（SC）");
+
+            var sc = DanmakuProtocol.ParseSuperChat(Json.Parse(
+                "{\"cmd\":\"SUPER_CHAT_MESSAGE\",\"data\":{\"id\":123456,\"uid\":42,\"price\":30,\"time\":60," +
+                "\"message\":\"点歌 起风了\",\"background_color\":\"#FFD700\"," +
+                "\"user_info\":{\"uname\":\"老板\"}}}"));
+            TestRun.Check(sc != null && sc.Id == 123456 && sc.Uid == 42, "SC id/uid");
+            TestRun.Check(sc != null && sc.Price == 30 && sc.DurationSeconds == 60, "SC 金额与展示时长");
+            TestRun.Check(sc != null && sc.UserName == "老板" && sc.Text == "点歌 起风了", "SC 用户与内容");
+            TestRun.Check(sc != null && sc.BackgroundColor == "#FFD700" && !sc.Deleted, "SC 背景色");
+
+            var jpn = DanmakuProtocol.ParseSuperChat(Json.Parse(
+                "{\"cmd\":\"SUPER_CHAT_MESSAGE_JPN\",\"data\":{\"id\":1,\"message\":\"x\"}}"));
+            TestRun.Check(jpn == null, "SC 日文副本忽略");
+
+            var deleted = DanmakuProtocol.ParseSuperChat(Json.Parse(
+                "{\"cmd\":\"SUPER_CHAT_MESSAGE_DELETE\",\"data\":{\"ids\":[1,2]}}"));
+            TestRun.Check(deleted != null && deleted.Deleted && deleted.DeletedIds.Count == 2 && deleted.DeletedIds[1] == 2,
+                "SC 撤回");
+
+            TestRun.Check(DanmakuProtocol.ParseSuperChat(Json.Parse("{\"cmd\":\"DANMU_MSG\",\"info\":[]}")) == null,
+                "非 SC 返回 null");
         }
 
         private static void BuvidTests()
