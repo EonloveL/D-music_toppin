@@ -1562,7 +1562,8 @@ internal sealed class TrayApp : ApplicationContext
             _player = new WebView2Player
             {
                 Volume = ClampVolume(_settings.PlayerVolume) / 100f,
-                OutputDeviceId = _settings.PlayerOutputDevice ?? ""
+                OutputDeviceId = _settings.PlayerOutputDevice ?? "",
+                OutputDeviceName = _settings.PlayerOutputDeviceName ?? ""
             };
             _player.StateChanged += OnOwnPlaybackState;
             _player.Failed += OnPlayerFailed;
@@ -2624,7 +2625,10 @@ internal sealed class TrayApp : ApplicationContext
             _settings.Save();
 
             player.OutputDeviceId = _settings.PlayerOutputDevice;
-            var applied = await player.SetOutputDeviceAsync(_settings.PlayerOutputDevice);
+            player.OutputDeviceName = _settings.PlayerOutputDeviceName;
+            var applied = await player.SetOutputDeviceAsync(
+                _settings.PlayerOutputDevice,
+                string.IsNullOrEmpty(_settings.PlayerOutputDevice) ? "" : _settings.PlayerOutputDeviceName);
             if (!applied)
             {
                 // 音频实际已经回退到系统默认：同步设置，避免误以为已经隔离
@@ -2673,6 +2677,11 @@ internal sealed class TrayApp : ApplicationContext
             _settings.PlayerOutputDevice = "";
             _settings.PlayerOutputDeviceName = "";
             _settings.Save();
+            if (_player != null)
+            {
+                _player.OutputDeviceId = "";
+                _player.OutputDeviceName = "";
+            }
             if (_itemPlayerDevice != null) _itemPlayerDevice.Text = "点歌播放设备：" + PlayerDeviceLabel();
             Logger.Write("player sink fallback: " + error);
 

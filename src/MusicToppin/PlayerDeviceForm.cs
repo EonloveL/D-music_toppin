@@ -141,7 +141,7 @@ internal sealed class PlayerDeviceForm : Form
                     seen[name] = 1;
                 }
 
-                _list.Items.Add(new AudioOutputDevice { Id = device.Id, Name = name });
+                _list.Items.Add(new AudioOutputDevice { Id = device.Id, Name = name, MatchName = device.Name ?? "" });
             }
 
             var selected = 0;
@@ -186,7 +186,7 @@ internal sealed class PlayerDeviceForm : Form
         if (item == null) return;
 
         SelectedId = item.Id ?? "";
-        SelectedName = item.Name ?? "";
+        SelectedName = string.IsNullOrEmpty(item.MatchName) ? (item.Name ?? "") : item.MatchName;
         DialogResult = DialogResult.OK;
         Close();
     }

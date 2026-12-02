@@ -20,6 +20,8 @@ internal sealed class AudioOutputDevice
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+    /// <summary>设备真实名称（重名时 Name 会加序号，匹配设备要用这个）。</summary>
+    public string MatchName { get; set; } = "";
 
     public override string ToString()
     {
@@ -98,7 +100,14 @@ internal sealed class WebView2Player : IDisposable
     /// </summary>
     public string OutputDeviceId { get; set; } = "";
 
+    /// <summary>
+    /// 设备名。Chromium 的 deviceId 会随页面 origin（端口）变化，重启后旧 id 可能失效；
+    /// 保留名字用于按名字重新匹配当前 id。
+    /// </summary>
+    public string OutputDeviceName { get; set; } = "";
+
     private bool _sinkWarned;
+    private string _lastSinkError = "";
     private PlayerPageServer _pageServer;
     private string _playerOrigin = "";
 
@@ -389,51 +398,85 @@ internal sealed class WebView2Player : IDisposable
         return result;
     }
 
-    public async Task<bool> SetOutputDeviceAsync(string deviceId)
+    public async Task<bool> SetOutputDeviceAsync(string deviceId, string deviceName = null)
     {
         OutputDeviceId = deviceId ?? "";
+        if (deviceName != null) OutputDeviceName = deviceName;
+        if (string.IsNullOrEmpty(OutputDeviceId)) OutputDeviceName = "";
         _sinkWarned = false;
         return await ApplySinkAsync();
     }
 
     private async Task<bool> ApplySinkAsync()
     {
-        if (!_ready) return true;
+        if (!_ready || string.IsNullOrEmpty(OutputDeviceId)) return true;
 
+        var ok = await TryApplySinkAsync(OutputDeviceId);
+
+        // 重启/端口变化后 Chromium 的 deviceId 可能变了：按保存的设备名重新匹配一次
+        if (!ok && !string.IsNullOrEmpty(OutputDeviceName))
+        {
+            var resolved = await ResolveDeviceIdByNameAsync();
+            if (!string.IsNullOrEmpty(resolved))
+            {
+                OutputDeviceId = resolved;
+                ok = await TryApplySinkAsync(resolved);
+            }
+        }
+
+        if (!ok)
+        {
+            if (!_sinkWarned)
+            {
+                _sinkWarned = true;
+                var message = string.IsNullOrEmpty(_lastSinkError) ? OutputDeviceName : _lastSinkError;
+                Logger.Write("player sink failed: " + message);
+                var handler = SinkFailed;
+                if (handler != null) try { handler(message); } catch { }
+            }
+            return false;
+        }
+
+        Logger.Write("player sink: " + OutputDeviceName);
+        return true;
+    }
+
+    private async Task<bool> TryApplySinkAsync(string deviceId)
+    {
+        _lastSinkError = "";
         try
         {
-            await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(OutputDeviceId) + ")");
-            if (string.IsNullOrEmpty(OutputDeviceId)) return true;
-
+            await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(deviceId) + ")");
             // setSinkId 是异步 Promise：等一小拍读 __sinkErr，失败时明确回退并通知 UI
             await Task.Delay(120);
             var error = Unquote(await _web.CoreWebView2.ExecuteScriptAsync("window.__sinkErr||''"));
             if (!string.IsNullOrEmpty(error))
             {
-                if (!_sinkWarned)
-                {
-                    _sinkWarned = true;
-                    Logger.Write("player sink failed: " + error);
-                    var handler = SinkFailed;
-                    if (handler != null) try { handler(error); } catch { }
-                }
+                _lastSinkError = error;
                 return false;
             }
-
-            Logger.Write("player sink: " + OutputDeviceId);
             return true;
         }
         catch (Exception ex)
         {
-            if (!_sinkWarned)
-            {
-                _sinkWarned = true;
-                Logger.Write("player sink: " + ex.Message);
-                var handler = SinkFailed;
-                if (handler != null) try { handler(ex.Message); } catch { }
-            }
+            _lastSinkError = ex.Message;
             return false;
         }
+    }
+
+    private async Task<string> ResolveDeviceIdByNameAsync()
+    {
+        if (string.IsNullOrEmpty(OutputDeviceName)) return "";
+
+        var devices = await ListAudioOutputsAsync(true);
+        foreach (var device in devices)
+        {
+            if (string.Equals(device.Name, OutputDeviceName, StringComparison.OrdinalIgnoreCase))
+            {
+                return device.Id;
+            }
+        }
+        return "";
     }
 
     private async Task<string> RunAndWaitAsync(string script, string resultExpression, int timeoutMs)
