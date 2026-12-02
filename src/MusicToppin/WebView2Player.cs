@@ -123,6 +123,7 @@ internal sealed class WebView2Player : IDisposable
         try
         {
             await _initTask;
+            if (_disposed) throw new ObjectDisposedException(nameof(WebView2Player));
         }
         catch
         {
@@ -188,6 +189,12 @@ internal sealed class WebView2Player : IDisposable
             if (done != navigated.Task || !navigated.Task.Result)
             {
                 throw new InvalidOperationException("播放页加载失败");
+            }
+            if (_disposed)
+            {
+                try { _pageServer?.Dispose(); } catch { }
+                _pageServer = null;
+                return;
             }
 
             _poll = new System.Windows.Forms.Timer { Interval = 500 };

@@ -39,6 +39,14 @@ namespace MusicToppin.Tests
                           request != null && request.Query == "起风了" && !pin, "非置顶尾部客套话");
             TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 谢谢你的爱", "老板", 42, out request, out pin) &&
                           request != null && request.Query == "谢谢你的爱" && !pin, "不误删《谢谢你的爱》");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 谢谢", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "谢谢" && !pin, "歌名就叫《谢谢》");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 感谢", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "感谢" && !pin, "歌名就叫《感谢》");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 谢谢老板", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "谢谢老板" && !pin, "歌名就叫《谢谢老板》");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 起风了…", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && !pin, "尾部省略号");
 
             TestRun.Check(!SuperChatPolicy.TryParseRequest("qq 起风了", "老板", 42, out request, out pin), "SC 不允许裸平台前缀");
             TestRun.Check(!SuperChatPolicy.TryParseRequest("谢谢主播", "老板", 42, out request, out pin), "普通 SC 不点歌");

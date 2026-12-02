@@ -411,7 +411,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（320 项：解析/队列/协议/JSON/曲源/权限/付费留言）
+tests/                  单元测试（332 项：解析/队列/协议/JSON/曲源/权限/付费留言）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -473,7 +473,7 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.4 默认歌单**：托盘「默认歌单」导入网易云或 QQ 音乐歌单（二选一）；默认歌单持续播放，新点歌排在当前曲目之后，点歌队列空了自动继续
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **320 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单、权限和付费留言；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **332 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单、权限和付费留言；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 

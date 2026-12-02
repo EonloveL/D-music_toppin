@@ -28,12 +28,17 @@ internal static class SuperChatPolicy
         }
 
         value = Regex.Replace(value, @"\s+", " ");
-        value = value.Trim(' ', '：', ':', '，', ',', '。', '.', '！', '!', '？', '?', '～', '~', '、', '（', '(', '【', '[', '）', ')', '】', ']');
+        value = value.Trim(' ', '：', ':', '，', ',', '。', '.', '！', '!', '？', '?', '～', '~', '、', '…', '”', '“', '（', '(', '【', '[', '）', ')', '】', ']');
 
-        // 尾部常见客套话：只在有分隔符时去掉，避免误伤《谢谢你的爱》这类歌名
-        value = Regex.Replace(value,
+        // 尾部常见客套话：只在有分隔符时去掉；如果删完只剩「点歌」，说明歌名本身就叫谢谢/感谢，保留原查询
+        var cleaned = Regex.Replace(value,
             @"[\s，,。.！!？?～~、]+(?:谢谢|感谢|多谢)(?:[\s，,。.！!？?～~、]*(?:主播|老板|大家|各位|支持))?[\s，,。.！!？?～~、！!]*$",
             "", RegexOptions.None).Trim();
+        if (!string.Equals(cleaned, "点歌", StringComparison.Ordinal) &&
+            !string.Equals(cleaned, "點歌", StringComparison.Ordinal))
+        {
+            value = cleaned;
+        }
 
         // 付费留言不能像普通弹幕那样用裸「qq 歌名」/裸 BV 触发，必须明确写「点歌」
         if (!value.StartsWith("点歌", StringComparison.Ordinal) &&

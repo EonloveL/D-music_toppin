@@ -837,6 +837,7 @@ internal sealed class TrayApp : ApplicationContext
     private bool _updateDialogOpen;
     private bool _checkingUpdate;
     private WebView2Player _player;
+    private bool _playerDeviceDialogOpen;
     private OverlayServer _overlay;
     private DateTime _lastLockToggleUtc = DateTime.MinValue;
     private string _anchor = "";
@@ -1285,8 +1286,9 @@ internal sealed class TrayApp : ApplicationContext
         var restored = 0;
         _resumeSeekSeconds = 0;
         var savedMaxSize = _queue.MaxSize;
-        // 队列容量是「20 待播 + 1 当前」；恢复时临时 +1，避免 20 首待播时丢最后一首
-        if (snapshot.CurrentRequest != null) _queue.MaxSize = Math.Max(savedMaxSize, 21);
+        // 恢复时按文件里的实际数量临时放宽，避免普通 20 首 + 付费 3 首溢出被截断
+        var restoreCount = snapshot.Requests.Count + (snapshot.CurrentRequest != null ? 1 : 0);
+        _queue.MaxSize = Math.Max(savedMaxSize, restoreCount);
 
         // 先恢复升级瞬间正在播的那首，再恢复待播队列；这样它会第一个接着播
         if (snapshot.CurrentRequest != null && !string.IsNullOrWhiteSpace(snapshot.CurrentRequest.Query))
@@ -2610,15 +2612,19 @@ internal sealed class TrayApp : ApplicationContext
 
     private async void ShowPlayerDeviceDialog()
     {
-        var created = _player == null;
-        var player = EnsurePlayer();
-        using (var form = new PlayerDeviceForm(player, _settings.PlayerOutputDevice, _settings.PlayerOutputDeviceName))
+        if (_playerDeviceDialogOpen) return;
+        _playerDeviceDialogOpen = true;
+        try
         {
-            if (form.ShowDialog(_hud) != DialogResult.OK)
+            var created = _player == null;
+            var player = EnsurePlayer();
+            using (var form = new PlayerDeviceForm(player, _settings.PlayerOutputDevice, _settings.PlayerOutputDeviceName))
             {
-                DisposeIdlePlayer(created, player);
-                return;
-            }
+                if (form.ShowDialog(_hud) != DialogResult.OK)
+                {
+                    DisposeIdlePlayer(created, player);
+                    return;
+                }
 
             _settings.PlayerOutputDevice = form.SelectedId ?? "";
             _settings.PlayerOutputDeviceName = form.SelectedName ?? "";
@@ -2637,6 +2643,9 @@ internal sealed class TrayApp : ApplicationContext
                 _settings.PlayerOutputDeviceName = "";
                 _settings.Save();
                 player.OutputDeviceId = "";
+                player.OutputDeviceName = "";
+                // 事件被 notifyFailure:false 抑制了，这里必须自己把 sink 切回默认
+                await player.SetOutputDeviceAsync("", "", notifyFailure: false);
             }
 
             if (_itemPlayerDevice != null) _itemPlayerDevice.Text = "点歌播放设备：" + PlayerDeviceLabel();
@@ -2656,6 +2665,11 @@ internal sealed class TrayApp : ApplicationContext
 
             // 只是打开对话框看一眼/切换设备：如果没在播歌，释放隐藏 WebView2，保持低占用
             DisposeIdlePlayer(created, player);
+        }
+        }
+        finally
+        {
+            _playerDeviceDialogOpen = false;
         }
     }
 
