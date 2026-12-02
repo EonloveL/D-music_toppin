@@ -2796,6 +2796,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.Save();
 
             BilibiliLive.Cookie = cookie;
+            BilibiliLive.ResetGuestBuvid();
             if (_danmaku != null) _danmaku.Uid = uid;
 
             Logger.Write("bilibili login: uid=" + uid);
@@ -2839,6 +2840,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings.Save();
 
         BilibiliLive.Cookie = "";
+        BilibiliLive.ResetGuestBuvid();
         if (_danmaku != null) _danmaku.Uid = 0;
         if (_settings.LiveRoomId > 0) ConnectLive(_settings.LiveRoomId, remember: false);
     }

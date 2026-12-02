@@ -183,6 +183,7 @@ internal static class DanmakuProtocol
     public static byte[] BuildAuthPacket(long roomId, string token, long uid = 0, int protoVersion = 3)
     {
         var buvid = BilibiliLive.ExtractCookieValue("buvid3");
+        if (string.IsNullOrEmpty(buvid)) buvid = BilibiliLive.GuestBuvid3;
 
         var body =
             "{\"uid\":" + uid.ToString() + ",\"roomid\":" + roomId.ToString() +
@@ -415,9 +416,15 @@ internal static class BilibiliLive
     /// <summary>从登录 cookie 里取某个键（如 SESSDATA / buvid3）。</summary>
     public static string ExtractCookieValue(string name)
     {
-        if (string.IsNullOrWhiteSpace(Cookie)) return "";
+        return ExtractCookieValue(Cookie, name);
+    }
 
-        var parts = Cookie.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+    /// <summary>从任意 cookie 串里取某个键。</summary>
+    public static string ExtractCookieValue(string cookie, string name)
+    {
+        if (string.IsNullOrWhiteSpace(cookie)) return "";
+
+        var parts = cookie.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (var part in parts)
         {
             var trimmed = part.Trim();
@@ -431,6 +438,88 @@ internal static class BilibiliLive
         }
 
         return "";
+    }
+
+    private static readonly object BuvidGate = new object();
+    private static bool _buvidTried;
+    private static string _guestBuvid3 = "";
+    private static string _guestBuvid4 = "";
+
+    /// <summary>
+    /// 游客 buvid3。B 站 2025-06-27 起 getDanmuInfo 要求 cookie 带 buvid3，
+    /// 不带时容易直接 -352 风控（表现为「拿不到弹幕服务器或 token」）。
+    /// 登录 cookie 自带 buvid3 时不会走这里。
+    /// </summary>
+    public static string GuestBuvid3
+    {
+        get { lock (BuvidGate) { return _guestBuvid3; } }
+        set { lock (BuvidGate) { _guestBuvid3 = value ?? ""; } }
+    }
+
+    /// <summary>-352/-403 后丢掉缓存的游客 buvid3，下次重新领一个再试。</summary>
+    public static void ResetGuestBuvid()
+    {
+        lock (BuvidGate)
+        {
+            _buvidTried = false;
+            _guestBuvid3 = "";
+            _guestBuvid4 = "";
+        }
+    }
+
+    private static void EnsureGuestBuvid()
+    {
+        lock (BuvidGate)
+        {
+            if (_buvidTried) return;
+            _buvidTried = true;
+
+            if (!string.IsNullOrEmpty(ExtractCookieValue(Cookie, "buvid3"))) return;
+
+            var json = HttpGet("https://api.bilibili.com/x/frontend/finger/spi", "https://www.bilibili.com/", Cookie);
+            if (json == null) return;
+
+            var root = ParseOrNull(json);
+            var data = root != null ? root["data"] : null;
+            var buvid3 = data != null && data["b_3"] != null ? data["b_3"].AsString : null;
+            var buvid4 = data != null && data["b_4"] != null ? data["b_4"].AsString : null;
+
+            if (string.IsNullOrEmpty(buvid3))
+            {
+                Logger.Write("danmaku buvid: 取游客 buvid3 失败");
+                return;
+            }
+
+            _guestBuvid3 = buvid3;
+            _guestBuvid4 = buvid4 ?? "";
+            Logger.Write("danmaku buvid: 游客 buvid3 ok");
+        }
+    }
+
+    /// <summary>把游客 buvid3/buvid4 补进 cookie；已有 buvid3 时原样返回。纯函数，方便离线测试。</summary>
+    public static string ComposeCookie(string cookie, string buvid3, string buvid4)
+    {
+        cookie = cookie ?? "";
+        if (string.IsNullOrEmpty(buvid3)) return cookie;
+        if (!string.IsNullOrEmpty(ExtractCookieValue(cookie, "buvid3"))) return cookie;
+
+        var extra = "buvid3=" + buvid3 + (string.IsNullOrEmpty(buvid4) ? "" : "; buvid4=" + buvid4);
+        return cookie.Length == 0 ? extra : cookie.TrimEnd(';', ' ') + "; " + extra;
+    }
+
+    /// <summary>API / WebSocket 实际发送的 cookie：登录 cookie + 游客 buvid3。</summary>
+    public static string CookieHeader()
+    {
+        EnsureGuestBuvid();
+
+        string buvid3, buvid4;
+        lock (BuvidGate)
+        {
+            buvid3 = _guestBuvid3;
+            buvid4 = _guestBuvid4;
+        }
+
+        return ComposeCookie(Cookie, buvid3, buvid4);
     }
 
     private static readonly Regex RoomIdPattern = new Regex(@"\d{1,12}", RegexOptions.Compiled);
@@ -556,7 +645,8 @@ internal static class BilibiliLive
                 {
                     _wbiKey = null;
                     _wbiKeyFetchedUtc = DateTime.MinValue;
-                    Logger.Write("danmaku getDanmuInfo: code " + code + "，刷新 wbi 重试");
+                    ResetGuestBuvid();
+                    Logger.Write("danmaku getDanmuInfo: code " + code + "，刷新 wbi / buvid3 重试");
                     return GetDanmuInfoEndpoint(roomId, true);
                 }
 
@@ -603,12 +693,17 @@ internal static class BilibiliLive
             return modern;
         }
 
+        Logger.Write("danmaku: getDanmuInfo 不可用，改用 getConf");
         var json = Get("https://api.live.bilibili.com/room/v1/Danmu/getConf?room_id=" + realRoomId,
             "https://live.bilibili.com/" + realRoomId);
         if (json == null) return null;
 
         var root = ParseOrNull(json);
-        if (root == null || root["code"] == null || root["code"].AsInt != 0) return null;
+        if (root == null || root["code"] == null || root["code"].AsInt != 0)
+        {
+            Logger.Write("danmaku getConf: code " + (root != null && root["code"] != null ? root["code"].AsInt : -1));
+            return null;
+        }
 
         var data = root["data"];
         if (data == null) return null;
@@ -650,6 +745,11 @@ internal static class BilibiliLive
 
     private static string Get(string url, string referer)
     {
+        return HttpGet(url, referer, CookieHeader());
+    }
+
+    private static string HttpGet(string url, string referer, string cookie)
+    {
         try
         {
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
@@ -658,7 +758,7 @@ internal static class BilibiliLive
             request.UserAgent = UserAgent;
             request.Referer = referer;
             request.Accept = "application/json, text/plain, */*";
-            if (!string.IsNullOrWhiteSpace(Cookie)) request.Headers["Cookie"] = Cookie;
+            if (!string.IsNullOrWhiteSpace(cookie)) request.Headers["Cookie"] = cookie;
             request.Timeout = 12000;
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
 
@@ -1026,7 +1126,8 @@ internal sealed class DanmakuClient : IDisposable
             var socket = new ClientWebSocket();
             try { socket.Options.SetRequestHeader("User-Agent", BilibiliLive.UserAgent); } catch { }
             try { socket.Options.SetRequestHeader("Origin", "https://live.bilibili.com"); } catch { }
-            if (!string.IsNullOrWhiteSpace(BilibiliLive.Cookie) && !BilibiliLive.WsNoCookie) { try { socket.Options.SetRequestHeader("Cookie", BilibiliLive.Cookie); } catch { } }
+            var wsCookie = BilibiliLive.CookieHeader();
+            if (!string.IsNullOrWhiteSpace(wsCookie) && !BilibiliLive.WsNoCookie) { try { socket.Options.SetRequestHeader("Cookie", wsCookie); } catch { } }
 
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {

@@ -35,6 +35,18 @@ GET api.live.bilibili.com/room/v1/Danmu/getConf?room_id=…
 
 wbiKey 缓存 11 小时；失败会回退 `getConf`。
 
+### 游客 buvid3（2025-06-27 起强制）
+
+B 站要求 `getDanmuInfo` 的 Cookie 带 `buvid3`，缺失时经常直接返回 `-352` 风控。
+游客在 `BilibiliLive` 首次发请求时调 `https://api.bilibili.com/x/frontend/finger/spi`
+领 `data.b_3` / `data.b_4`，之后所有 live 接口和 WebSocket 鉴权都自动带上：
+
+- `room_init` / `getDanmuInfo` / `getConf` 的 Cookie；
+- WebSocket 握手的 Cookie；
+- 鉴权体里的 `"buvid":"<buvid3>"`。
+
+登录 Cookie 已带 `buvid3` 时不再领取。`-352` / `-403` 会丢掉缓存的 buvid3 再领一次。
+
 ## 3. 包格式
 
 16 字节头（大端）+ body：

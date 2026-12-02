@@ -1,6 +1,10 @@
 ﻿# -*- coding: utf-8 -*-
-"""Build the user-facing Music Toppin manual v1.10.5."""
+"""Build the user-facing Music Toppin manual."""
 import os
+
+VERSION = "1.10.6"
+DATE_DISPLAY = "2026 年 12 月"
+DATE_ISO = "2026-12-02"
 from docx import Document
 from docx.shared import Cm, Pt, RGBColor, Emu
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
@@ -10,7 +14,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.enum.text import WD_LINE_SPACING
 
-ROOT = r"D:\music_toppin"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SHOTS = os.path.join(ROOT, "docs", "screenshots")
 MANUAL_ASSETS = os.path.join(ROOT, "docs", "manual", "assets")
 os.makedirs(MANUAL_ASSETS, exist_ok=True)
@@ -26,7 +30,7 @@ try:
     src.crop((20, 20, src.width - 20, 205)).save(os.path.join(MANUAL_ASSETS, "hud-neon-crop.png"))
 except Exception:
     pass
-OUT_DOCX = os.path.join(ROOT, "docs", "直播点歌机使用说明_v1.10.5.docx")
+OUT_DOCX = os.path.join(ROOT, "docs", "直播点歌机使用说明_v" + VERSION + ".docx")
 
 NAVY = RGBColor(0x14, 0x21, 0x3D)
 TEAL = RGBColor(0x2A, 0x6F, 0x6B)
@@ -297,7 +301,7 @@ def data_table(headers, rows, widths=None, font=9.5):
 hdr = sec.header
 hp = hdr.paragraphs[0]
 hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-r = hp.add_run("Music Toppin 使用手册  ·  v1.10.5")
+r = hp.add_run("Music Toppin 使用手册  ·  v" + VERSION)
 set_run(r, size=8.5, color=LIGHT_GRAY)
 
 ftr = sec.footer
@@ -351,7 +355,7 @@ shade(c, "14213D")
 cell_margins(c, top=120, bottom=120, left=220, right=220)
 p = c.paragraphs[0]
 p.paragraph_format.space_after = Pt(0)
-r = p.add_run("v1.10.5   ·   2026 年 11 月")
+r = p.add_run("v" + VERSION + "   ·   " + DATE_DISPLAY)
 set_run(r, size=9.5, bold=True, color=WHITE)
 
 p = doc.add_paragraph()
@@ -791,6 +795,11 @@ faqs = [
         "有些歌没有版权或需要会员，应用会提示并跳过，不会卡住队列。",
         "B 站视频如果 UP 主关闭站外播放，会回退到官方播放器，可能带一点播放器界面。",
     ]),
+    ("进直播间收不到弹幕 / 一直重连", [
+        "先在托盘「B 站登录」扫码登录：部分房间只给登录用户下发弹幕。",
+        "v1.10.6 起会自动领一个游客 buvid3（B 站风控要求），不用手动填 cookie。",
+        "如果日志里是 getDanmuInfo code -352，等几分钟再试；同一 IP 短时间反复重连会被限流。",
+    ]),
 ]
 for idx, (q, answers) in enumerate(faqs, 1):
     p = doc.add_paragraph()
@@ -856,6 +865,7 @@ data_table(
         ("切到队列第 3 首", "弹幕发「切歌 3」；列表编号从 1 开始"),
         ("调音量", "Ctrl+Alt+上/下方向键；实际键位看托盘"),
         ("更新后接着播", "点「立即安装」；v1.10.5 会恢复当前歌+进度+待播队列"),
+        ("进直播间没弹幕", "先登录 B 站；v1.10.6 自动补 buvid3 过风控"),
         ("画面空白", "删源重加 → 检查尺寸 → 页面 v9 → 看日志"),
         ("找不到托盘", "点任务栏 ^ 展开，把图标拖出来"),
     ],
@@ -870,7 +880,7 @@ p.paragraph_format.space_before = Pt(18)
 r = p.add_run("项目主页  https://github.com/EonloveL/D-music_toppin")
 set_run(r, size=9.5, color=TEAL)
 p = doc.add_paragraph()
-r = p.add_run("版本 v1.10.5  ·  手册最后更新 2026-11-30")
+r = p.add_run("版本 v" + VERSION + "  ·  手册最后更新 " + DATE_ISO)
 set_run(r, size=9, color=LIGHT_GRAY)
 
 H("几个使用小习惯", level=2)

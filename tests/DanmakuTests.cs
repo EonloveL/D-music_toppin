@@ -19,6 +19,37 @@ namespace MusicToppin.Tests
             PermissionTests();
             RoomIdTests();
             GiftTests();
+            BuvidTests();
+        }
+
+        private static void BuvidTests()
+        {
+            TestRun.Section("游客 buvid3");
+
+            TestRun.Check(BilibiliLive.ExtractCookieValue("SESSDATA=a; buvid3=B3; bili_jct=c", "buvid3") == "B3",
+                "从 cookie 取 buvid3");
+            TestRun.Check(BilibiliLive.ComposeCookie("", "B3", "B4") == "buvid3=B3; buvid4=B4",
+                "空 cookie 补游客 buvid");
+            TestRun.Check(BilibiliLive.ComposeCookie("SESSDATA=x", "B3", "") == "SESSDATA=x; buvid3=B3",
+                "登录 cookie 补 buvid3");
+            TestRun.Check(BilibiliLive.ComposeCookie("SESSDATA=x; buvid3=OLD;", "NEW", "") == "SESSDATA=x; buvid3=OLD;",
+                "已有 buvid3 不覆盖");
+
+            var oldCookie = BilibiliLive.Cookie;
+            var oldBuvid = BilibiliLive.GuestBuvid3;
+            try
+            {
+                BilibiliLive.Cookie = "";
+                BilibiliLive.GuestBuvid3 = "GUEST3";
+                var auth = DanmakuProtocol.BuildAuthPacket(123, "tok");
+                var body = Encoding.UTF8.GetString(auth, 16, auth.Length - 16);
+                TestRun.Check(Json.Parse(body)["buvid"].AsString == "GUEST3", "鉴权包带游客 buvid");
+            }
+            finally
+            {
+                BilibiliLive.Cookie = oldCookie;
+                BilibiliLive.GuestBuvid3 = oldBuvid;
+            }
         }
 
         private static void JsonTests()
