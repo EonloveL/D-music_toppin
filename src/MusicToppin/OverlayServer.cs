@@ -1053,8 +1053,10 @@ internal sealed class OverlayServer : IDisposable
     box-shadow:0 10px 30px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.06);
     color:#fff;opacity:0;transition:opacity .25s ease,transform .25s ease;pointer-events:none;
     font-family:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;}
+  .sc-banner.sc-pos-top{top:20px;bottom:auto;transform:translate(-50%,-12px);}
+  .sc-banner.sc-pos-bottom{top:auto;bottom:16px;transform:translate(-50%,12px);}
   .sc-banner.on{display:block;opacity:1;transform:translate(-50%,0);}
-  .sc-top{display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(255,255,255,.72);}
+  .sc-head{display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(255,255,255,.72);}
   .sc-price{flex:none;font-weight:800;font-size:14px;line-height:1.2;color:#1b1500;background:var(--sc-color,#FFD166);border-radius:999px;padding:2px 9px;}
   .sc-user{font-weight:700;font-size:13px;color:#fff;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .sc-kind{margin-left:auto;flex:none;font-size:11px;letter-spacing:.08em;color:rgba(255,255,255,.55);}
@@ -1063,6 +1065,26 @@ internal sealed class OverlayServer : IDisposable
   .sc-song:empty{display:none;}
   .sc-bar{margin-top:8px;height:3px;border-radius:2px;background:rgba(255,255,255,.16);overflow:hidden;}
   .sc-bar i{display:block;height:100%;width:100%;background:var(--sc-color,#FFD166);transition:width .2s linear;}
+  @media (max-height:340px){
+    .sc-banner{min-width:240px;padding:7px 11px 9px;border-radius:11px;}
+    .sc-head{font-size:11px;}
+    .sc-price{font-size:12.5px;padding:1px 7px;}
+    .sc-text{font-size:13.5px;}
+    .sc-song{font-size:10.5px;}
+  }
+  /* 440×240 黑胶源几乎没有空白：SC 压成单行贴底，黑胶卡缩小一点让出空间 */
+  @media (max-height:260px){
+    .sc-banner{width:90vw;min-width:0;max-width:96vw;padding:4px 8px 5px;border-radius:8px;}
+    .sc-banner.sc-pos-bottom{bottom:2px;}
+    .sc-head{font-size:10px;gap:5px;}
+    .sc-price{font-size:11px;padding:0 5px;}
+    .sc-user{font-size:10.5px;max-width:120px;}
+    .sc-kind{font-size:9px;}
+    .sc-text{font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .sc-song{display:none;}
+    .sc-bar{margin-top:3px;height:2px;}
+    body.has-sc #vinyl .vcard{transform:scale(.86);transition:transform .2s ease;}
+  }
 
   /* 全局歌词浮层（样式 0/2/4 用；样式 3 仍用 ow-right 内歌词） */
   #lyricsGlobal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:480px;text-align:center;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.55);}
@@ -1191,6 +1213,16 @@ internal sealed class OverlayServer : IDisposable
   var scBanner=document.getElementById('scBanner');
   var scLastId=0;
 
+  // SC 放哪：默认避开当前卡片；OW 放顶部，点歌列表在底部时也放顶部；?sc=top|bottom 可强制
+  function scPlacement(st){
+    var pos='';
+    try { pos = new URLSearchParams(location.search).get('sc') || ''; } catch(e) {}
+    if(pos==='top' || pos==='bottom') return pos;
+    if(st && st.style===3) return 'top';
+    if(st && st.queueListEnabled && st.queueListCorner && String(st.queueListCorner).charAt(0)==='b') return 'top';
+    return 'bottom';
+  }
+
   // 付费留言：按 start/until 时间窗显示，重叠时后出现的优先；进度条每拍更新
   function updateSuperChat(st){
     if(!scBanner) return;
@@ -1200,16 +1232,21 @@ internal sealed class OverlayServer : IDisposable
       var s=list[i];
       if(s && s.start<=now && now<s.until) cur=s;
     }
-    if(!cur){ scBanner.className='sc-banner'; scBanner.textContent=''; scLastId=0; return; }
+    var cls='sc-banner '+(scPlacement(st)==='top'?'sc-pos-top':'sc-pos-bottom');
+    if(document.body){
+      if(cur) document.body.classList.add('has-sc');
+      else document.body.classList.remove('has-sc');
+    }
+    if(!cur){ scBanner.className=cls; scBanner.textContent=''; scLastId=0; return; }
 
     if(cur.id!==scLastId){
       scLastId=cur.id;
       scBanner.textContent='';
-      var top=document.createElement('div'); top.className='sc-top';
+      var head=document.createElement('div'); head.className='sc-head';
       var price=document.createElement('span'); price.className='sc-price'; price.textContent='¥'+(cur.price||0);
       var user=document.createElement('span'); user.className='sc-user'; user.textContent=cur.user||'';
       var kind=document.createElement('span'); kind.className='sc-kind'; kind.textContent='醒目留言';
-      top.appendChild(price); top.appendChild(user); top.appendChild(kind);
+      head.appendChild(price); head.appendChild(user); head.appendChild(kind);
 
       var text=document.createElement('div'); text.className='sc-text'; text.textContent=cur.text||'';
       var song=document.createElement('div'); song.className='sc-song';
@@ -1217,7 +1254,7 @@ internal sealed class OverlayServer : IDisposable
       var bar=document.createElement('div'); bar.className='sc-bar';
       var fill=document.createElement('i'); bar.appendChild(fill);
 
-      scBanner.appendChild(top); scBanner.appendChild(text); scBanner.appendChild(song); scBanner.appendChild(bar);
+      scBanner.appendChild(head); scBanner.appendChild(text); scBanner.appendChild(song); scBanner.appendChild(bar);
       var color=/^#[0-9a-f]{6}$/i.test(cur.color||'')?cur.color:'#FFD166';
       scBanner.style.setProperty('--sc-color',color);
     }
@@ -1226,7 +1263,7 @@ internal sealed class OverlayServer : IDisposable
     var left=Math.max(0,cur.until-now);
     var fillEl=scBanner.querySelector('.sc-bar i');
     if(fillEl) fillEl.style.width=(left/total*100).toFixed(1)+'%';
-    scBanner.className='sc-banner on';
+    scBanner.className=cls+' on';
   }
 
   // 黑胶卡片：浏览器源样式 4，1:1 像素、440×240
@@ -1456,10 +1493,16 @@ internal sealed class OverlayServer : IDisposable
       // OBS 某些配置会禁用 sessionStorage；读失败不能让整个页面渲染中断
       var mtPv = null;
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
+      var urlPv = null;
+      try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
       if(st.pageVersion !== 10){
-        if(mtPv !== String(st.pageVersion)){
+        if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
-          location.replace('/?pv=' + st.pageVersion + '&t=' + Date.now());
+          // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
+          var query = new URLSearchParams(location.search);
+          query.set('pv', String(st.pageVersion));
+          query.set('t', String(Date.now()));
+          location.replace(location.pathname + '?' + query.toString());
         }
         return;
       }

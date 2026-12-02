@@ -1566,6 +1566,7 @@ internal sealed class TrayApp : ApplicationContext
             };
             _player.StateChanged += OnOwnPlaybackState;
             _player.Failed += OnPlayerFailed;
+            _player.SinkFailed += OnPlayerSinkFailed;
         }
         return _player;
     }
@@ -2606,32 +2607,82 @@ internal sealed class TrayApp : ApplicationContext
             : _settings.PlayerOutputDeviceName;
     }
 
-    private void ShowPlayerDeviceDialog()
+    private async void ShowPlayerDeviceDialog()
     {
+        var created = _player == null;
         var player = EnsurePlayer();
         using (var form = new PlayerDeviceForm(player, _settings.PlayerOutputDevice, _settings.PlayerOutputDeviceName))
         {
-            if (form.ShowDialog(_hud) != DialogResult.OK) return;
+            if (form.ShowDialog(_hud) != DialogResult.OK)
+            {
+                DisposeIdlePlayer(created, player);
+                return;
+            }
 
             _settings.PlayerOutputDevice = form.SelectedId ?? "";
             _settings.PlayerOutputDeviceName = form.SelectedName ?? "";
             _settings.Save();
 
             player.OutputDeviceId = _settings.PlayerOutputDevice;
-            _ = player.SetOutputDeviceAsync(_settings.PlayerOutputDevice);
+            var applied = await player.SetOutputDeviceAsync(_settings.PlayerOutputDevice);
+            if (!applied)
+            {
+                // 音频实际已经回退到系统默认：同步设置，避免误以为已经隔离
+                _settings.PlayerOutputDevice = "";
+                _settings.PlayerOutputDeviceName = "";
+                _settings.Save();
+                player.OutputDeviceId = "";
+            }
+
             if (_itemPlayerDevice != null) _itemPlayerDevice.Text = "点歌播放设备：" + PlayerDeviceLabel();
             Logger.Write("player device: " + (string.IsNullOrEmpty(_settings.PlayerOutputDevice) ? "default" : _settings.PlayerOutputDeviceName));
 
             try
             {
-                _tray.ShowBalloonTip(3000, "Music Toppin",
-                    string.IsNullOrEmpty(_settings.PlayerOutputDevice)
-                        ? "点歌声音已跟随系统默认设备"
-                        : "点歌声音已送到：" + _settings.PlayerOutputDeviceName,
-                    ToolTipIcon.Info);
+                _tray.ShowBalloonTip(3500, "Music Toppin",
+                    !applied
+                        ? "这个输出设备不可用，点歌声音已回退系统默认。"
+                        : (string.IsNullOrEmpty(_settings.PlayerOutputDevice)
+                            ? "点歌声音已跟随系统默认设备"
+                            : "点歌声音已送到：" + _settings.PlayerOutputDeviceName),
+                    applied ? ToolTipIcon.Info : ToolTipIcon.Warning);
             }
             catch { }
+
+            // 只是打开对话框看一眼/切换设备：如果没在播歌，释放隐藏 WebView2，保持低占用
+            DisposeIdlePlayer(created, player);
         }
+    }
+
+    /// <summary>设备对话框临时创建的播放器：没在播歌就释放，避免纯显示模式常驻 100+ MB。</summary>
+    private void DisposeIdlePlayer(bool created, WebView2Player player)
+    {
+        if (!created || player == null || player.Current != null ||
+            _playingFromQueue || _playingDefaultPlaylist) return;
+
+        try { player.Dispose(); } catch { }
+        if (ReferenceEquals(_player, player)) _player = null;
+    }
+
+    private void OnPlayerSinkFailed(string error)
+    {
+        _ui.Post(_ =>
+        {
+            if (_exiting) return;
+
+            _settings.PlayerOutputDevice = "";
+            _settings.PlayerOutputDeviceName = "";
+            _settings.Save();
+            if (_itemPlayerDevice != null) _itemPlayerDevice.Text = "点歌播放设备：" + PlayerDeviceLabel();
+            Logger.Write("player sink fallback: " + error);
+
+            try
+            {
+                _tray.ShowBalloonTip(4000, "Music Toppin",
+                    "点歌播放设备不可用，已回退系统默认：" + error, ToolTipIcon.Warning);
+            }
+            catch { }
+        }, null);
     }
 
     private void OnPlayerFailed(string message)
@@ -3023,6 +3074,13 @@ internal sealed class TrayApp : ApplicationContext
 
     private void ConnectLive(long roomId, bool remember)
     {
+        // 换房间/重连时不残留上一个直播间的 SC（昵称/内容/长时长都不该跨房间）
+        if (_superChats.Count > 0)
+        {
+            _superChats.Clear();
+            RefreshOverlaySnapshot();
+        }
+
         if (_danmaku == null)
         {
             _danmaku = new DanmakuClient();
@@ -3047,6 +3105,7 @@ internal sealed class TrayApp : ApplicationContext
             // 上次秒断可能把会话降级成游客；用户手动重连时从设置恢复登录态
             _danmaku.Uid = _noBiliLogin ? 0 : ParseUid(_settings.BilibiliUid);
             if (!_noBiliLogin) BilibiliLive.Cookie = _settings.BilibiliCookie ?? "";
+            BilibiliLive.ResetEndpointCache();
         }
 
         _danmaku.Start(roomId);
@@ -3066,6 +3125,12 @@ internal sealed class TrayApp : ApplicationContext
     private void DisconnectLive()
     {
         if (_danmaku != null) _danmaku.Stop();
+
+        if (_superChats.Count > 0)
+        {
+            _superChats.Clear();
+            RefreshOverlaySnapshot();
+        }
 
         _settings.LiveAutoConnect = false;
         _settings.Save();
@@ -3203,17 +3268,37 @@ internal sealed class TrayApp : ApplicationContext
 
         if (sc.Deleted)
         {
-            var removed = _superChats.RemoveAll(x => x != null && x.RemoteId != 0 && sc.DeletedIds.Contains(x.RemoteId));
-            if (removed > 0)
+            var ids = new HashSet<long>(sc.DeletedIds);
+            var removed = _superChats.RemoveAll(x => x != null && x.RemoteId != 0 && ids.Contains(x.RemoteId));
+
+            // 撤回 SC：同时撤掉由它产生的待播歌曲；如果已经在播，只清置顶标记，不强停
+            var removedQueue = 0;
+            for (var i = _queue.Items.Count - 1; i >= 0; i--)
             {
-                Logger.Write("superchat delete: " + removed);
+                var queued = _queue.Items[i];
+                if (queued != null && queued.SourceSuperChatId != 0 && ids.Contains(queued.SourceSuperChatId) &&
+                    _queue.Remove(queued.Id))
+                {
+                    removedQueue++;
+                }
+            }
+            if (_queue.Current != null && _queue.Current.SourceSuperChatId != 0 &&
+                ids.Contains(_queue.Current.SourceSuperChatId))
+            {
+                _queue.Current.Pinned = false;
+            }
+
+            if (removed > 0 || removedQueue > 0)
+            {
+                Logger.Write("superchat delete: display=" + removed + " queue=" + removedQueue);
+                UpdateQueueMenu();
                 RefreshOverlaySnapshot();
             }
             return;
         }
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var seconds = sc.DurationSeconds > 0 ? sc.DurationSeconds : SuperChatDuration(sc.Price);
+        var seconds = sc.DurationSeconds > 0 ? sc.DurationSeconds : SuperChatPolicy.DurationSeconds(sc.Price);
         var item = new OverlaySuperChat
         {
             Id = ++_superChatLocalId,
@@ -3221,14 +3306,24 @@ internal sealed class TrayApp : ApplicationContext
             User = sc.UserName ?? "",
             Text = sc.Text ?? "",
             Price = sc.Price,
-            Color = NormalizeSuperChatColor(sc.BackgroundColor),
+            Color = SuperChatPolicy.NormalizeColor(sc.BackgroundColor),
             StartMs = now,
             UntilMs = now + Math.Max(10, seconds) * 1000L
         };
 
         _superChats.RemoveAll(x => x == null || x.UntilMs < now - 120000);
         _superChats.Add(item);
-        while (_superChats.Count > 8) _superChats.RemoveAt(0);
+
+        // 超出上限时优先淘汰最早结束的（短时长 SC），别把 2000 元的长 SC 挤掉
+        while (_superChats.Count > 12)
+        {
+            var soonest = 0;
+            for (var i = 1; i < _superChats.Count; i++)
+            {
+                if (_superChats[i].UntilMs < _superChats[soonest].UntilMs) soonest = i;
+            }
+            _superChats.RemoveAt(soonest);
+        }
 
         AddRecentDanmaku("SC ¥" + item.Price + " " + item.User + "：" + item.Text);
         if (_settings.SuperChatRequest) TrySuperChatRequest(sc, item);
@@ -3237,21 +3332,12 @@ internal sealed class TrayApp : ApplicationContext
 
     private void TrySuperChatRequest(DanmakuSuperChat sc, OverlaySuperChat item)
     {
-        var text = (sc.Text ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
-        if (text.Length == 0) return;
-
-        var pin = text.Contains("置顶") || text.Contains("置頂");
-        if (pin)
-        {
-            text = text.Replace("置顶", " ").Replace("置頂", " ");
-            text = Regex.Replace(text, @"[（(【\[]\s*[）)】\]]", " ");
-            text = Regex.Replace(text, @"\s+", " ").Trim(' ', '：', ':', '，', ',', '。', '.');
-        }
-
         SongRequest request;
-        if (!SongRequestParser.TryParse(text, sc.UserName, sc.Uid, out request))
+        bool pin;
+        if (!SuperChatPolicy.TryParseRequest(sc.Text, sc.UserName, sc.Uid, out request, out pin))
         {
-            if (text.Contains("点歌") || text.Contains("點歌"))
+            if (!string.IsNullOrEmpty(sc.Text) &&
+                (sc.Text.Contains("点歌") || sc.Text.Contains("點歌")))
             {
                 ShowOverlayToast("付费留言点歌格式没认出来（发「点歌 歌名」，可加「置顶」）");
             }
@@ -3264,18 +3350,16 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        var result = _queue.Enqueue(request, ignoreLimits: true);
+        // 付费留言跳过普通权限/冷却/去重；队列满时允许少量溢出，避免付费置顶被拒绝
+        var result = _queue.Enqueue(request, ignoreLimits: true, allowOverflow: true);
         if (!result.Accepted)
         {
             ShowOverlayToast("付费留言点歌未加入：" + result.Message);
             return;
         }
 
-        if (pin)
-        {
-            _queue.Promote(result.Item.Id);
-            result.Item.Pinned = true;
-        }
+        result.Item.SourceSuperChatId = sc.Id;
+        if (pin) _queue.Promote(result.Item.Id, pinned: true);
 
         item.Pinned = pin;
         item.Song = result.Item.DisplayName;
@@ -3293,21 +3377,6 @@ internal sealed class TrayApp : ApplicationContext
         UpdateQueueMenu();
         StartNextQueuedSong();
         _ = ResolveQueueDisplayAsync(result.Item);
-    }
-
-    private static int SuperChatDuration(int price)
-    {
-        if (price >= 2000) return 7200;
-        if (price >= 1000) return 3600;
-        if (price >= 500) return 1800;
-        if (price >= 100) return 300;
-        if (price >= 50) return 120;
-        return 60;
-    }
-
-    private static string NormalizeSuperChatColor(string color)
-    {
-        return !string.IsNullOrEmpty(color) && Regex.IsMatch(color, "^#[0-9a-fA-F]{6}$") ? color : "#FFD166";
     }
 
     /// <summary>触发一次宠物互动事件（礼物/上舰/击杀/点歌/切歌/投票切歌）。</summary>
@@ -3920,6 +3989,15 @@ internal sealed class TrayApp : ApplicationContext
 
         _ui.Post(_ =>
         {
+            // 解析出正式歌名后回写 SC 横幅上的「已点歌」
+            if (item.SourceSuperChatId != 0)
+            {
+                foreach (var sc in _superChats)
+                {
+                    if (sc != null && sc.RemoteId == item.SourceSuperChatId) sc.Song = item.DisplayName;
+                }
+            }
+
             RefreshOverlaySnapshot();
             if (item.Resolved) return;
             var name = string.IsNullOrWhiteSpace(item.DisplayName) ? (item.Request != null ? item.Request.Query : "") : item.DisplayName;

@@ -108,6 +108,16 @@ namespace MusicToppin.Tests
             TestRun.Check(queue.Promote(queue.Items[1].Id), "顶歌");
             TestRun.Check(queue.Items[0].Request.Query == "Lemon", "顶歌后排第一");
 
+            var overflow = new RequestQueue { MaxSize = 2, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero };
+            overflow.Enqueue(Parse("点歌 甲", "A", 7001));
+            overflow.Enqueue(Parse("点歌 乙", "B", 7002));
+            var overflowRejected = overflow.Enqueue(Parse("点歌 丙", "C", 7003));
+            TestRun.Check(!overflowRejected.Accepted && overflowRejected.Reason == QueueRejectReason.Full, "队列满：普通点歌拒绝");
+            var paidOverflow = overflow.Enqueue(Parse("点歌 丁", "D", 7004), ignoreLimits: true, allowOverflow: true);
+            TestRun.Check(paidOverflow.Accepted, "队列满：付费点歌允许少量溢出");
+            TestRun.Check(overflow.Promote(paidOverflow.Item.Id, pinned: true), "付费置顶");
+            TestRun.Check(overflow.Items[0] == paidOverflow.Item && paidOverflow.Item.Pinned, "置顶到第一且带 📌 标记");
+
             var moveQueue = new RequestQueue { MaxSize = 3 };
             moveQueue.Enqueue(Parse("点歌 起风了", "观众A", 3001));
             moveQueue.Enqueue(Parse("点歌 群青", "观众B", 3002));

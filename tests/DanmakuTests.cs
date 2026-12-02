@@ -36,6 +36,17 @@ namespace MusicToppin.Tests
             TestRun.Check(sc != null && sc.UserName == "老板" && sc.Text == "点歌 起风了", "SC 用户与内容");
             TestRun.Check(sc != null && sc.BackgroundColor == "#FFD700" && !sc.Deleted, "SC 背景色");
 
+            var stringFields = DanmakuProtocol.ParseSuperChat(Json.Parse(
+                "{\"cmd\":\"SUPER_CHAT_MESSAGE\",\"data\":{\"id\":\"123456\",\"uid\":\"42\",\"price\":\"30\"," +
+                "\"time\":\"60\",\"message\":\"hi\",\"background_price_color\":\"#FFD700\"}}"));
+            TestRun.Check(stringFields != null && stringFields.Id == 123456 && stringFields.Uid == 42 &&
+                          stringFields.Price == 30 && stringFields.DurationSeconds == 60, "SC 字符串 id/uid/price/time");
+            TestRun.Check(stringFields != null && stringFields.BackgroundColor == "#FFD700", "SC 优先 price 颜色");
+
+            var empty = DanmakuProtocol.ParseSuperChat(Json.Parse(
+                "{\"cmd\":\"SUPER_CHAT_MESSAGE\",\"data\":{}}"));
+            TestRun.Check(empty == null, "SC 空 data 不生成空横幅");
+
             var jpn = DanmakuProtocol.ParseSuperChat(Json.Parse(
                 "{\"cmd\":\"SUPER_CHAT_MESSAGE_JPN\",\"data\":{\"id\":1,\"message\":\"x\"}}"));
             TestRun.Check(jpn == null, "SC 日文副本忽略");

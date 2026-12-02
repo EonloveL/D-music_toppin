@@ -10,6 +10,7 @@ internal sealed class PlayerDeviceForm : Form
     private readonly ListBox _list;
     private readonly Label _status;
     private readonly Button _refresh;
+    private readonly Button _ok;
     private readonly string _initialId;
 
     public string SelectedId { get; private set; } = "";
@@ -53,6 +54,9 @@ internal sealed class PlayerDeviceForm : Form
             DisplayMember = "Name"
         };
         _list.DoubleClick += (_, _) => Accept();
+        // 扫描完成前先放默认项：避免用户直接按 Enter 把已保存设备清空
+        _list.Items.Add(new AudioOutputDevice { Id = "", Name = "跟随系统默认" });
+        _list.SelectedIndex = 0;
 
         _status = new Label
         {
@@ -72,7 +76,7 @@ internal sealed class PlayerDeviceForm : Form
         };
         _refresh.Click += async (_, _) => await LoadAsync(true);
 
-        var ok = new Button
+        _ok = new Button
         {
             Text = "确定",
             Location = new Point(430, 372),
@@ -81,8 +85,8 @@ internal sealed class PlayerDeviceForm : Form
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat
         };
-        ok.FlatAppearance.BorderSize = 0;
-        ok.Click += (_, _) => Accept();
+        _ok.FlatAppearance.BorderSize = 0;
+        _ok.Click += (_, _) => Accept();
 
         var cancel = new Button
         {
@@ -97,9 +101,9 @@ internal sealed class PlayerDeviceForm : Form
             Close();
         };
 
-        AcceptButton = ok;
+        AcceptButton = _ok;
         CancelButton = cancel;
-        Controls.AddRange(new Control[] { hint, _list, _status, _refresh, ok, cancel });
+        Controls.AddRange(new Control[] { hint, _list, _status, _refresh, _ok, cancel });
     }
 
     protected override async void OnShown(EventArgs e)
@@ -111,6 +115,7 @@ internal sealed class PlayerDeviceForm : Form
     private async Task LoadAsync(bool requestPermission)
     {
         _refresh.Enabled = false;
+        _ok.Enabled = false;
         _status.Text = "正在扫描输出设备…";
 
         try
@@ -165,15 +170,23 @@ internal sealed class PlayerDeviceForm : Form
         }
         finally
         {
-            if (!IsDisposed) _refresh.Enabled = true;
+            if (!IsDisposed)
+            {
+                _refresh.Enabled = true;
+                _ok.Enabled = true;
+            }
         }
     }
 
     private void Accept()
     {
+        if (_ok != null && !_ok.Enabled) return;
+
         var item = _list.SelectedItem as AudioOutputDevice;
-        SelectedId = item != null ? item.Id : "";
-        SelectedName = item != null ? item.Name : "";
+        if (item == null) return;
+
+        SelectedId = item.Id ?? "";
+        SelectedName = item.Name ?? "";
         DialogResult = DialogResult.OK;
         Close();
     }

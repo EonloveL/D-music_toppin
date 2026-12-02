@@ -25,6 +25,7 @@ $sources = @(
     'Json.cs',
     'ResolvedSong.cs',
     'Danmaku.cs',
+    'SuperChatPolicy.cs',
     'Netease.cs',
     'IniFile.cs',
     'QQMusic.cs',
@@ -43,5 +44,13 @@ $code = Invoke-Csc -Arguments $arguments
 if ($code -ne 0) { exit $code }
 
 Write-Host ""
+if (-not (Test-Path $out))
+{
+    Start-Sleep -Milliseconds 300
+}
+if (-not (Test-Path $out))
+{
+    throw "测试程序未生成：$out"
+}
 & $out
 exit $LASTEXITCODE

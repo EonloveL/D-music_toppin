@@ -22,6 +22,8 @@ namespace MusicToppin.Tests
             // 回归：v1.10.2 全局歌词改造时误删了 ow.className='on'，导致守望先锋样式浏览器源永远不显示
             TestRun.Check(page.Contains("st.style === 3") && page.Contains("ow.className='on'"), "OW 样式会显式显示 ow 容器");
             TestRun.Check(page.Contains("id=\"scBanner\"") && page.Contains("function updateSuperChat"), "付费留言画布元素与渲染函数");
+            TestRun.Check(page.Contains("sc-pos-top") && page.Contains("sc-pos-bottom"), "SC 支持顶部/底部两种布局");
+            TestRun.Check(page.Contains("new URLSearchParams(location.search)") && page.Contains("query.set('pv'"), "页面升级保留 ow/align/pet 等查询参数");
 
             long start;
             long end;

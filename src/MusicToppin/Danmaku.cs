@@ -340,16 +340,24 @@ internal static class DanmakuProtocol
         var name = user != null && user["uname"] != null ? user["uname"].AsString : null;
         if (string.IsNullOrEmpty(name) && data["uname"] != null) name = data["uname"].AsString;
 
-        return new DanmakuSuperChat
+        var priceColor = data["background_price_color"] != null ? (data["background_price_color"].AsString ?? "") : "";
+        var backgroundColor = data["background_color"] != null ? (data["background_color"].AsString ?? "") : "";
+        if (!priceColor.StartsWith("#", StringComparison.Ordinal)) priceColor = backgroundColor;
+
+        var result = new DanmakuSuperChat
         {
             Id = data["id"] != null ? data["id"].AsLong : 0,
             Uid = data["uid"] != null ? data["uid"].AsLong : 0,
             UserName = name ?? "",
             Text = data["message"] != null ? (data["message"].AsString ?? "") : "",
             Price = data["price"] != null ? data["price"].AsInt : 0,
-            DurationSeconds = data["time"] != null ? data["time"].AsInt : 0,
-            BackgroundColor = data["background_color"] != null ? (data["background_color"].AsString ?? "") : ""
+            DurationSeconds = data["time"] != null ? Math.Max(0, data["time"].AsInt) : 0,
+            BackgroundColor = priceColor
         };
+
+        // 空 data / 异常包不生成 ¥0 空横幅
+        if (result.Id == 0 && result.Price <= 0 && string.IsNullOrWhiteSpace(result.Text)) return null;
+        return result;
     }
 
     /// <summary>解析 FOLLOW / USER_FOLLOW / INTERACT_WORD(msg_type=关注)；不是关注返回 null。</summary>
@@ -750,16 +758,19 @@ internal static class BilibiliLive
     private static long _cachedRoomId;
     private static DanmakuEndpoint _cachedEndpoint;
     private static DateTime _cachedEndpointUtc;
+    private static int _endpointGeneration;
 
     /// <summary>
     /// 短时间复用 token/host：断线重连不必每次都打 getDanmuInfo。
     /// 同一 IP 上还有其他弹幕工具时，少发请求也能少触发 B 站风控。
-    /// 240 秒 &lt; 会话刷新 300 秒，刷新会话时仍会拿新 token。
+    /// 会话刷新的 60/120/300 秒会显式清缓存，所以这里不需要和刷新间隔做耦合。
     /// </summary>
     public static DanmakuEndpoint GetEndpoint(long realRoomId)
     {
+        int generation;
         lock (EndpointGate)
         {
+            generation = _endpointGeneration;
             if (_cachedEndpoint != null && _cachedRoomId == realRoomId &&
                 (DateTime.UtcNow - _cachedEndpointUtc).TotalSeconds < 240)
             {
@@ -773,9 +784,13 @@ internal static class BilibiliLive
         {
             lock (EndpointGate)
             {
-                _cachedRoomId = realRoomId;
-                _cachedEndpoint = endpoint;
-                _cachedEndpointUtc = DateTime.UtcNow;
+                // 取数期间登录态/房间/token 被重置：不要把旧身份的结果写回缓存
+                if (generation == _endpointGeneration)
+                {
+                    _cachedRoomId = realRoomId;
+                    _cachedEndpoint = endpoint;
+                    _cachedEndpointUtc = DateTime.UtcNow;
+                }
             }
         }
         return endpoint;
@@ -789,6 +804,7 @@ internal static class BilibiliLive
             _cachedRoomId = 0;
             _cachedEndpoint = null;
             _cachedEndpointUtc = DateTime.MinValue;
+            _endpointGeneration++;
         }
     }
 
@@ -1090,8 +1106,13 @@ internal sealed class DanmakuClient : IDisposable
                 {
                     // 秒断：多半是登录态/token 不匹配（或被限流），退避久一点
                     backoff = Math.Max(backoff, 30);
+                    _quickCloses++;
 
-                    if (!string.IsNullOrEmpty(BilibiliLive.Cookie) && ++_quickCloses >= 3)
+                    // 不管登录还是游客，连续秒断就丢掉 token，别在 240 秒里反复用坏 token
+                    if (_quickCloses == 2) Logger.Write("danmaku: 连续秒断，清 token 缓存");
+                    if (_quickCloses >= 2) BilibiliLive.ResetEndpointCache();
+
+                    if (!string.IsNullOrEmpty(BilibiliLive.Cookie) && _quickCloses >= 3)
                     {
                         Logger.Write("danmaku: 登录态连续秒断，临时改用游客连接");
                         BilibiliLive.Cookie = "";
@@ -1106,7 +1127,9 @@ internal sealed class DanmakuClient : IDisposable
             ReconnectCount++;
             ReportStatus(backoff + " 秒后重连（第 " + ReconnectCount + " 次）");
             // 加一点随机抖动：同机/同 IP 上还有其他弹幕工具时，别让所有客户端同一秒重连
-            var waitMs = (int)(backoff * 1000 + _reconnectJitter.Next(0, 1500));
+            int jitter;
+            lock (_reconnectJitter) { jitter = _reconnectJitter.Next(0, 1500); }
+            var waitMs = (int)(backoff * 1000 + jitter);
             try { await Task.Delay(waitMs, ct); }
             catch (OperationCanceledException) { break; }
 
@@ -1145,6 +1168,7 @@ internal sealed class DanmakuClient : IDisposable
                         (DateTime.UtcNow - sessionStarted).TotalSeconds >= SessionRefreshSeconds)
                     {
                         Logger.Write("danmaku: 会话刷新（" + SessionRefreshSeconds + "s），换一条新连接");
+                        BilibiliLive.ResetEndpointCache();
                         _reconnectRequested = true;
                         break;
                     }
@@ -1432,6 +1456,7 @@ internal sealed class DanmakuClient : IDisposable
         if (code != 0)
         {
             LastError = "鉴权失败 code=" + code;
+            BilibiliLive.ResetEndpointCache();
             Logger.Write("danmaku auth failed: " + text);
             throw new InvalidOperationException(LastError);
         }

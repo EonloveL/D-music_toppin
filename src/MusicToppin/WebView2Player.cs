@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -16,8 +18,13 @@ internal sealed class PlaybackState
 
 internal sealed class AudioOutputDevice
 {
-    public string Id = "";
-    public string Name = "";
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+
+    public override string ToString()
+    {
+        return Name ?? "";
+    }
 }
 
 /// <summary>
@@ -28,7 +35,7 @@ internal sealed class AudioOutputDevice
 internal sealed class WebView2Player : IDisposable
 {
     private const string Html =
-        "<html><body style='margin:0;background:#000'>" +
+        "<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0;background:#000'>" +
         "<audio id='a' preload='auto'></audio>" +
         "<script>" +
         "function playAudio(u){window.__playError=0;var a=document.getElementById('a');a.src=u;var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}" +
@@ -69,6 +76,8 @@ internal sealed class WebView2Player : IDisposable
 
     public event Action<PlaybackState> StateChanged;
     public event Action<string> Failed;
+    /// <summary>输出设备切换失败（设备被拔掉/ID 失效/WebView2 不支持）。</summary>
+    public event Action<string> SinkFailed;
 
     public ResolvedSong Current
     {
@@ -90,6 +99,8 @@ internal sealed class WebView2Player : IDisposable
     public string OutputDeviceId { get; set; } = "";
 
     private bool _sinkWarned;
+    private PlayerPageServer _pageServer;
+    private string _playerOrigin = "";
 
     public async Task EnsureReadyAsync()
     {
@@ -141,26 +152,17 @@ internal sealed class WebView2Player : IDisposable
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += OnWebResourceRequested;
 
-            // 设备枚举（navigator.mediaDevices）只在安全上下文可用：
-            // about:blank / NavigateToString 不算，所以用虚拟 https 主机加载播放页。
-            var playerDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MusicToppin", "player");
-            Directory.CreateDirectory(playerDir);
-            var pagePath = Path.Combine(playerDir, "player.html");
-            if (!File.Exists(pagePath) || File.ReadAllText(pagePath) != Html)
-            {
-                File.WriteAllText(pagePath, Html, new UTF8Encoding(false));
-            }
-
-            core.SetVirtualHostNameToFolderMapping("musictoppin.local", playerDir,
-                CoreWebView2HostResourceAccessKind.Allow);
+            // 设备枚举（navigator.mediaDevices）只在安全上下文可用。
+            // 用 127.0.0.1 的本地 HTTP 页：localhost 属于安全上下文，同时不会像 https 页面
+            // 那样把网易云等 http:// 音频当混合内容拦截。
+            _pageServer = new PlayerPageServer(Html);
+            _playerOrigin = _pageServer.Origin;
 
             var navigated = new TaskCompletionSource<bool>();
             EventHandler<CoreWebView2NavigationCompletedEventArgs> onNav =
                 (_, e) => navigated.TrySetResult(e.IsSuccess);
             core.NavigationCompleted += onNav;
-            core.Navigate("https://musictoppin.local/player.html");
+            core.Navigate(_pageServer.Url);
             var done = await Task.WhenAny(navigated.Task, Task.Delay(5000));
             core.NavigationCompleted -= onNav;
             if (done != navigated.Task || !navigated.Task.Result)
@@ -336,7 +338,7 @@ internal sealed class WebView2Player : IDisposable
             {
                 await _web.CoreWebView2.Profile.SetPermissionStateAsync(
                     CoreWebView2PermissionKind.Microphone,
-                    "https://musictoppin.local",
+                    _playerOrigin,
                     CoreWebView2PermissionState.Allow);
             }
             catch (Exception ex)
@@ -346,6 +348,14 @@ internal sealed class WebView2Player : IDisposable
         }
 
         var json = await RunAndWaitAsync("listSinks()", "window.__sinkList", 5000);
+
+        // 刚授予权限时 Chromium 的设备列表可能还没刷新，空数组再等一拍重试一次
+        if (json == "[]")
+        {
+            await Task.Delay(250);
+            json = await RunAndWaitAsync("listSinks()", "window.__sinkList", 3000);
+        }
+
         if (string.IsNullOrEmpty(json) || json == "unsupported")
         {
             if (json == "unsupported") Logger.Write("player sinks: 当前 WebView2 不支持输出设备选择");
@@ -379,30 +389,50 @@ internal sealed class WebView2Player : IDisposable
         return result;
     }
 
-    public async Task SetOutputDeviceAsync(string deviceId)
+    public async Task<bool> SetOutputDeviceAsync(string deviceId)
     {
         OutputDeviceId = deviceId ?? "";
         _sinkWarned = false;
-        await ApplySinkAsync();
+        return await ApplySinkAsync();
     }
 
-    private async Task ApplySinkAsync()
+    private async Task<bool> ApplySinkAsync()
     {
-        if (!_ready) return;
+        if (!_ready) return true;
 
         try
         {
             await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(OutputDeviceId) + ")");
-            if (!string.IsNullOrEmpty(OutputDeviceId))
+            if (string.IsNullOrEmpty(OutputDeviceId)) return true;
+
+            // setSinkId 是异步 Promise：等一小拍读 __sinkErr，失败时明确回退并通知 UI
+            await Task.Delay(120);
+            var error = Unquote(await _web.CoreWebView2.ExecuteScriptAsync("window.__sinkErr||''"));
+            if (!string.IsNullOrEmpty(error))
             {
-                Logger.Write("player sink: " + OutputDeviceId);
+                if (!_sinkWarned)
+                {
+                    _sinkWarned = true;
+                    Logger.Write("player sink failed: " + error);
+                    var handler = SinkFailed;
+                    if (handler != null) try { handler(error); } catch { }
+                }
+                return false;
             }
+
+            Logger.Write("player sink: " + OutputDeviceId);
+            return true;
         }
         catch (Exception ex)
         {
-            if (_sinkWarned) return;
-            _sinkWarned = true;
-            Logger.Write("player sink: " + ex.Message);
+            if (!_sinkWarned)
+            {
+                _sinkWarned = true;
+                Logger.Write("player sink: " + ex.Message);
+                var handler = SinkFailed;
+                if (handler != null) try { handler(ex.Message); } catch { }
+            }
+            return false;
         }
     }
 
@@ -425,13 +455,16 @@ internal sealed class WebView2Player : IDisposable
     private static string Unquote(string json)
     {
         if (string.IsNullOrEmpty(json)) return "";
-        json = json.Trim();
-        if (json.Length >= 2 && json[0] == '"')
+        try
         {
-            try { return Regex.Unescape(json.Substring(1, json.Length - 2)); }
-            catch { return ""; }
+            var value = Json.Parse(json);
+            if (value != null && value.Kind == JsonKind.String) return value.AsString ?? "";
+            return json;
         }
-        return json;
+        catch
+        {
+            return json;
+        }
     }
 
     public async Task SeekAsync(TimeSpan position)
@@ -547,8 +580,80 @@ internal sealed class WebView2Player : IDisposable
 
     public void Dispose()
     {
+        _ready = false;
         try { _poll?.Stop(); _poll?.Dispose(); } catch { }
+        try { _pageServer?.Dispose(); } catch { }
         try { _web?.Dispose(); } catch { }
         try { _host?.Close(); _host?.Dispose(); } catch { }
+    }
+}
+
+/// <summary>只服务播放页 HTML 的极简本地 HTTP 服务（127.0.0.1，随机端口）。</summary>
+internal sealed class PlayerPageServer : IDisposable
+{
+    private readonly TcpListener _listener;
+    private readonly byte[] _body;
+    private readonly Thread _thread;
+    private volatile bool _running = true;
+
+    public string Origin { get; private set; }
+    public string Url { get; private set; }
+
+    public PlayerPageServer(string html)
+    {
+        _body = Encoding.UTF8.GetBytes(html ?? "");
+        _listener = new TcpListener(IPAddress.Loopback, 0);
+        _listener.Start();
+
+        var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        Origin = "http://127.0.0.1:" + port;
+        Url = Origin + "/player.html";
+
+        _thread = new Thread(AcceptLoop) { IsBackground = true, Name = "PlayerPageServer" };
+        _thread.Start();
+    }
+
+    private void AcceptLoop()
+    {
+        while (_running)
+        {
+            try
+            {
+                var client = _listener.AcceptTcpClient();
+                ThreadPool.QueueUserWorkItem(_ => Serve(client));
+            }
+            catch
+            {
+                if (!_running) return;
+            }
+        }
+    }
+
+    private void Serve(TcpClient client)
+    {
+        try
+        {
+            using (client)
+            using (var stream = client.GetStream())
+            {
+                stream.ReadTimeout = 3000;
+                var buffer = new byte[4096];
+                try { stream.Read(buffer, 0, buffer.Length); } catch { }
+
+                var head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
+                           "Cache-Control: no-store\r\nContent-Length: " + _body.Length +
+                           "\r\nConnection: close\r\n\r\n";
+                var headBytes = Encoding.ASCII.GetBytes(head);
+                stream.Write(headBytes, 0, headBytes.Length);
+                stream.Write(_body, 0, _body.Length);
+            }
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        _running = false;
+        try { _listener.Stop(); } catch { }
     }
 }

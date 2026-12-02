@@ -38,6 +38,9 @@ internal sealed class QueueItem
     /// <summary>付费留言置顶进来的歌（列表里标出来，播完自动清掉）。</summary>
     public bool Pinned;
 
+    /// <summary>来源付费留言的 B 站 id（0 = 普通点歌）；撤回 SC 时用来撤歌。</summary>
+    public long SourceSuperChatId;
+
     /// <summary>队列列表显示的平台：已解析用实际平台，未解析按请求前缀推断。</summary>
     public string Platform
     {
@@ -106,7 +109,7 @@ internal sealed class RequestQueue
         return string.IsNullOrEmpty(request.Requester) ? "" : "n:" + request.Requester;
     }
 
-    public QueueResult Enqueue(SongRequest request, bool ignoreLimits = false)
+    public QueueResult Enqueue(SongRequest request, bool ignoreLimits = false, bool allowOverflow = false)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Query))
         {
@@ -154,9 +157,11 @@ internal sealed class RequestQueue
             }
         }
 
-        if (_items.Count >= MaxSize)
+        // 付费留言允许少量溢出（最多 +3），避免「队列已满」把付费置顶直接拒掉
+        var limit = MaxSize + (allowOverflow ? 3 : 0);
+        if (_items.Count >= limit)
         {
-            return Reject(QueueRejectReason.Full, "队列已满（" + MaxSize + " 首）");
+            return Reject(QueueRejectReason.Full, "队列已满（" + limit + " 首）");
         }
 
         var item = new QueueItem { Request = request };
@@ -329,16 +334,20 @@ internal sealed class RequestQueue
         RaiseChanged();
     }
 
-    /// <summary>顶歌：把某一首挪到最前面。</summary>
-    public bool Promote(string id)
+    /// <summary>顶歌：把某一首挪到最前面。pinned 用于付费留言置顶的 📌 标记。</summary>
+    public bool Promote(string id, bool pinned = false)
     {
         for (var i = 0; i < _items.Count; i++)
         {
             if (!string.Equals(_items[i].Id, id, StringComparison.OrdinalIgnoreCase)) continue;
-            if (i == 0) return true;
+
             var item = _items[i];
-            _items.RemoveAt(i);
-            _items.Insert(0, item);
+            item.Pinned = pinned;
+            if (i > 0)
+            {
+                _items.RemoveAt(i);
+                _items.Insert(0, item);
+            }
             RaiseChanged();
             return true;
         }

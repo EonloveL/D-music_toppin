@@ -9,6 +9,7 @@ namespace MusicToppin.Tests
         {
             RequestTests.Run();
             DanmakuTests.Run();
+            SuperChatPolicyTests.Run();
             NeteaseTests.Run();
             QQMusicTests.Run();
             ResolverTests.Run();
