@@ -26,7 +26,8 @@ internal sealed class QueueSnapshot
 internal static class QueuePersistence
 {
     private const string Header = "# MusicToppin pending queue v1";
-    private const int MaxItems = 20;
+    // 普通上限 20 + 付费留言允许的 3 首溢出
+    private const int MaxItems = 23;
 
     public static string FilePath
     {

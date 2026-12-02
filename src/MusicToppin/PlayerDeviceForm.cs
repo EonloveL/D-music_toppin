@@ -12,6 +12,8 @@ internal sealed class PlayerDeviceForm : Form
     private readonly Button _refresh;
     private readonly Button _ok;
     private readonly string _initialId;
+    private readonly string _initialName;
+    private bool _initialMissing;
 
     public string SelectedId { get; private set; } = "";
     public string SelectedName { get; private set; } = "";
@@ -20,6 +22,7 @@ internal sealed class PlayerDeviceForm : Form
     {
         _player = player;
         _initialId = currentId ?? "";
+        _initialName = currentName ?? "";
 
         Text = "点歌播放设备 · Music Toppin";
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -117,6 +120,7 @@ internal sealed class PlayerDeviceForm : Form
         _refresh.Enabled = false;
         _ok.Enabled = false;
         _status.Text = "正在扫描输出设备…";
+        var failed = false;
 
         try
         {
@@ -145,6 +149,7 @@ internal sealed class PlayerDeviceForm : Form
             }
 
             var selected = 0;
+            var matched = false;
             if (!string.IsNullOrEmpty(_initialId))
             {
                 for (var i = 0; i < _list.Items.Count; i++)
@@ -153,18 +158,44 @@ internal sealed class PlayerDeviceForm : Form
                     if (item != null && string.Equals(item.Id, _initialId, StringComparison.Ordinal))
                     {
                         selected = i;
+                        matched = true;
                         break;
                     }
                 }
             }
+
+            // deviceId 会随页面 origin/端口变化；旧 id 找不到时按保存的设备名匹配
+            var initialName = string.Equals(_initialName, "跟随系统默认", StringComparison.Ordinal)
+                ? ""
+                : _initialName;
+            if (!matched && !string.IsNullOrEmpty(initialName))
+            {
+                for (var i = 0; i < _list.Items.Count; i++)
+                {
+                    var item = _list.Items[i] as AudioOutputDevice;
+                    if (item == null || string.IsNullOrEmpty(item.Id)) continue;
+                    if (string.Equals(item.MatchName, initialName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(item.Name, initialName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selected = i;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+
+            _initialMissing = !matched && (!string.IsNullOrEmpty(_initialId) || !string.IsNullOrEmpty(initialName));
             if (_list.Items.Count > 0) _list.SelectedIndex = selected;
 
             _status.Text = devices.Count == 0
                 ? "没读到设备名：可点「刷新设备…」授权后再试；也可以先用「跟随系统默认」。"
-                : "共 " + devices.Count + " 个输出设备；选虚拟声卡可只让直播听到。";
+                : _initialMissing
+                    ? "原来选的设备没找到（可能被拔掉/改名）；选一个新设备，或确认改用系统默认。"
+                    : "共 " + devices.Count + " 个输出设备；选虚拟声卡可只让直播听到。";
         }
         catch (Exception ex)
         {
+            failed = true;
             if (!IsDisposed) _status.Text = "扫描失败：" + ex.Message;
             Logger.Write("player device dialog: " + ex.Message);
         }
@@ -173,7 +204,8 @@ internal sealed class PlayerDeviceForm : Form
             if (!IsDisposed)
             {
                 _refresh.Enabled = true;
-                _ok.Enabled = true;
+                // 扫描失败时列表只有默认项，不能让确定静默清掉原设备
+                _ok.Enabled = !failed;
             }
         }
     }
@@ -184,6 +216,14 @@ internal sealed class PlayerDeviceForm : Form
 
         var item = _list.SelectedItem as AudioOutputDevice;
         if (item == null) return;
+
+        if (_initialMissing && string.IsNullOrEmpty(item.Id))
+        {
+            var answer = MessageBox.Show(this,
+                "原来选的播放设备没找到（可能被拔掉/改名）。\r\n要改为「跟随系统默认」吗？",
+                "点歌播放设备", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (answer != DialogResult.Yes) return;
+        }
 
         SelectedId = item.Id ?? "";
         SelectedName = string.IsNullOrEmpty(item.MatchName) ? (item.Name ?? "") : item.MatchName;

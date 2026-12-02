@@ -108,11 +108,14 @@ internal sealed class WebView2Player : IDisposable
 
     private bool _sinkWarned;
     private string _lastSinkError = "";
+    private bool _suppressSinkFailed;
     private PlayerPageServer _pageServer;
     private string _playerOrigin = "";
+    private volatile bool _disposed;
 
     public async Task EnsureReadyAsync()
     {
+        if (_disposed) throw new ObjectDisposedException(nameof(WebView2Player));
         if (_ready) return;
 
         // 同时来两次播放请求时共用同一个初始化任务，避免重复创建窗口
@@ -164,7 +167,15 @@ internal sealed class WebView2Player : IDisposable
             // 设备枚举（navigator.mediaDevices）只在安全上下文可用。
             // 用 127.0.0.1 的本地 HTTP 页：localhost 属于安全上下文，同时不会像 https 页面
             // 那样把网易云等 http:// 音频当混合内容拦截。
+            if (_disposed) throw new ObjectDisposedException(nameof(WebView2Player));
+
             _pageServer = new PlayerPageServer(Html);
+            if (_disposed)
+            {
+                _pageServer.Dispose();
+                _pageServer = null;
+                throw new ObjectDisposedException(nameof(WebView2Player));
+            }
             _playerOrigin = _pageServer.Origin;
 
             var navigated = new TaskCompletionSource<bool>();
@@ -188,7 +199,9 @@ internal sealed class WebView2Player : IDisposable
         {
             Logger.Write("webview2 init: " + ex.Message);
 
-            // 初始化失败要把已创建的隐藏窗口/控件清掉，否则每次重试都会多一个
+            // 初始化失败要把已创建的隐藏窗口/控件/本地服务清掉，否则每次重试都会多一个
+            try { _pageServer?.Dispose(); } catch { }
+            _pageServer = null;
             try { _web?.Dispose(); } catch { }
             try { if (_host != null) { _host.Close(); _host.Dispose(); } } catch { }
             _web = null;
@@ -398,35 +411,59 @@ internal sealed class WebView2Player : IDisposable
         return result;
     }
 
-    public async Task<bool> SetOutputDeviceAsync(string deviceId, string deviceName = null)
+    public async Task<bool> SetOutputDeviceAsync(string deviceId, string deviceName = null, bool notifyFailure = true)
     {
         OutputDeviceId = deviceId ?? "";
         if (deviceName != null) OutputDeviceName = deviceName;
         if (string.IsNullOrEmpty(OutputDeviceId)) OutputDeviceName = "";
         _sinkWarned = false;
-        return await ApplySinkAsync();
+
+        var previous = _suppressSinkFailed;
+        _suppressSinkFailed = !notifyFailure;
+        try
+        {
+            return await ApplySinkAsync();
+        }
+        finally
+        {
+            _suppressSinkFailed = previous;
+        }
     }
 
     private async Task<bool> ApplySinkAsync()
     {
-        if (!_ready || string.IsNullOrEmpty(OutputDeviceId)) return true;
+        if (!_ready) return true;
+
+        // 空 id = 跟随系统默认；也要显式 setSink('default')，否则会停在上一台虚拟声卡上
+        if (string.IsNullOrEmpty(OutputDeviceId))
+        {
+            await TryApplySinkAsync("");
+            return true;
+        }
 
         var ok = await TryApplySinkAsync(OutputDeviceId);
 
         // 重启/端口变化后 Chromium 的 deviceId 可能变了：按保存的设备名重新匹配一次
         if (!ok && !string.IsNullOrEmpty(OutputDeviceName))
         {
-            var resolved = await ResolveDeviceIdByNameAsync();
-            if (!string.IsNullOrEmpty(resolved))
+            try
             {
-                OutputDeviceId = resolved;
-                ok = await TryApplySinkAsync(resolved);
+                var resolved = await ResolveDeviceIdByNameAsync();
+                if (!string.IsNullOrEmpty(resolved))
+                {
+                    OutputDeviceId = resolved;
+                    ok = await TryApplySinkAsync(resolved);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("player sink resolve: " + ex.Message);
             }
         }
 
         if (!ok)
         {
-            if (!_sinkWarned)
+            if (!_suppressSinkFailed && !_sinkWarned)
             {
                 _sinkWarned = true;
                 var message = string.IsNullOrEmpty(_lastSinkError) ? OutputDeviceName : _lastSinkError;
@@ -623,6 +660,7 @@ internal sealed class WebView2Player : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _ready = false;
         try { _poll?.Stop(); _poll?.Dispose(); } catch { }
         try { _pageServer?.Dispose(); } catch { }

@@ -342,7 +342,7 @@ internal static class DanmakuProtocol
 
         var priceColor = data["background_price_color"] != null ? (data["background_price_color"].AsString ?? "") : "";
         var backgroundColor = data["background_color"] != null ? (data["background_color"].AsString ?? "") : "";
-        if (!priceColor.StartsWith("#", StringComparison.Ordinal)) priceColor = backgroundColor;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(priceColor, "^#[0-9a-fA-F]{6}$")) priceColor = backgroundColor;
 
         var result = new DanmakuSuperChat
         {
@@ -984,6 +984,7 @@ internal sealed class DanmakuClient : IDisposable
 
         ShortId = roomInput;
         LiveStatus = -1;
+        _quickCloses = 0;
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         var generation = ++_generation;

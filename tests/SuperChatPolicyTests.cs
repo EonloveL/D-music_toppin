@@ -18,10 +18,27 @@ namespace MusicToppin.Tests
                           request != null && request.Query == "起风了" && pin, "SC 置顶");
             TestRun.Check(SuperChatPolicy.TryParseRequest("置顶！点歌 起风了", "老板", 42, out request, out pin) &&
                           request != null && request.Query == "起风了" && pin, "置顶在前 + 标点");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("【置顶】点歌 起风了", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && pin, "方括号置顶");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("（置顶）点歌 起风了", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && pin, "全角括号置顶");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("(置顶) 点歌 起风了", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && pin, "半角括号置顶");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 置顶 起风了", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && pin, "置顶在点歌和歌名之间");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 (置顶) 起风了", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && pin, "点歌后括号置顶");
             TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 起风了，置顶。谢谢主播", "老板", 42, out request, out pin) &&
                           request != null && request.Query == "起风了" && pin, "置顶在后 + 尾部客套话");
             TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 起风了（置顶）", "老板", 42, out request, out pin) &&
                           request != null && request.Query == "起风了" && pin, "括号置顶");
+
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 起风了。", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && !pin, "非置顶尾部标点");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 起风了 谢谢主播", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "起风了" && !pin, "非置顶尾部客套话");
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 谢谢你的爱", "老板", 42, out request, out pin) &&
+                          request != null && request.Query == "谢谢你的爱" && !pin, "不误删《谢谢你的爱》");
 
             TestRun.Check(!SuperChatPolicy.TryParseRequest("qq 起风了", "老板", 42, out request, out pin), "SC 不允许裸平台前缀");
             TestRun.Check(!SuperChatPolicy.TryParseRequest("谢谢主播", "老板", 42, out request, out pin), "普通 SC 不点歌");

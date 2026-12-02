@@ -70,7 +70,7 @@ namespace MusicToppin.Tests
 
             var many = new List<SongRequest>();
             for (var i = 0; i < 25; i++) many.Add(new SongRequest { Raw = "点歌 " + i, Source = SongSource.Netease, Query = "歌" + i, Requester = "人" + i });
-            TestRun.Check(QueuePersistence.Decode(QueuePersistence.Encode(many, savedAt)).Requests.Count == 20, "队列：超过 20 首截断");
+            TestRun.Check(QueuePersistence.Decode(QueuePersistence.Encode(many, savedAt)).Requests.Count == 23, "队列：超过 23 首截断（含付费溢出）");
 
             var current = new SongRequest { Raw = "点歌 qq", Source = SongSource.QQ, Query = "0039MnYb0qxYhV", IsId = true, Requester = "观众E" };
             var withCurrent = QueuePersistence.Decode(QueuePersistence.Encode(requests, savedAt, current, 42.5));

@@ -19,25 +19,21 @@ internal static class SuperChatPolicy
         if (string.IsNullOrWhiteSpace(text)) return false;
 
         var value = text.Replace("\r", " ").Replace("\n", " ").Trim();
-        var dian = value.IndexOf("点歌", StringComparison.Ordinal);
-        if (dian < 0) dian = value.IndexOf("點歌", StringComparison.Ordinal);
-
-        var pinIndex = value.IndexOf("置顶", StringComparison.Ordinal);
-        if (pinIndex < 0) pinIndex = value.IndexOf("置頂", StringComparison.Ordinal);
-        pin = pinIndex >= 0;
+        pin = value.Contains("置顶") || value.Contains("置頂");
 
         if (pin)
         {
-            // 「置顶」在点歌后面时通常表示“到这儿结束”，丢掉后面的谢谢/标点；
-            // 在前面时当作前缀去掉。
-            value = dian >= 0 && pinIndex > dian
-                ? value.Substring(0, pinIndex)
-                : value.Substring(pinIndex + 2);
-
-            value = Regex.Replace(value, @"[（(【\[]\s*[）)】\]]", " ");
-            value = Regex.Replace(value, @"\s+", " ");
-            value = value.Trim(' ', '：', ':', '，', ',', '。', '.', '！', '!', '？', '?', '～', '~', '、', '（', '(', '【', '[');
+            // 连同包夹的括号一起移除，兼容「【置顶】点歌 …」「点歌 (置顶) …」「点歌 置顶 …」
+            value = Regex.Replace(value, @"[（(【\[]?\s*置[顶頂]\s*[）)】\]]?", " ");
         }
+
+        value = Regex.Replace(value, @"\s+", " ");
+        value = value.Trim(' ', '：', ':', '，', ',', '。', '.', '！', '!', '？', '?', '～', '~', '、', '（', '(', '【', '[', '）', ')', '】', ']');
+
+        // 尾部常见客套话：只在有分隔符时去掉，避免误伤《谢谢你的爱》这类歌名
+        value = Regex.Replace(value,
+            @"[\s，,。.！!？?～~、]+(?:谢谢|感谢|多谢)(?:[\s，,。.！!？?～~、]*(?:主播|老板|大家|各位|支持))?[\s，,。.！!？?～~、！!]*$",
+            "", RegexOptions.None).Trim();
 
         // 付费留言不能像普通弹幕那样用裸「qq 歌名」/裸 BV 触发，必须明确写「点歌」
         if (!value.StartsWith("点歌", StringComparison.Ordinal) &&

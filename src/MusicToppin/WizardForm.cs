@@ -855,7 +855,7 @@ internal sealed class WizardForm : Form
         AddRich(box, "八、曲源登录与低占用", _h1, Ink);
         AddRich(box, "· 网易云优先「从官方客户端同步登录」：本机读取客户端会话，不上传；也可以应用内扫码。", _body, BodyInk);
         AddRich(box, "· QQ 音乐应用内扫码登录后取流更完整；「播放器检查」能看到已安装 / 运行中 / 登录状态。", _body, BodyInk);
-        AddRich(box, "· 纯显示模式不加载 WebView2，内存约 25–33 MB；点歌播放时才加载，约 +160 MB。", _body, BodyInk);
+        AddRich(box, "· 纯显示模式不加载 WebView2，内存约 25–33 MB；点歌播放时才加载，约 +160 MB（打开「点歌播放设备」会短暂加载）。", _body, BodyInk);
         AddRich(box, "· 更新：启动后自动检查，也可以托盘「检查更新…」；下载后校验 SHA256，校验不过会丢弃。", _body, BodyInk);
         ResetScroll(box);
     }

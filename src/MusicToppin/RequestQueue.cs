@@ -334,15 +334,15 @@ internal sealed class RequestQueue
         RaiseChanged();
     }
 
-    /// <summary>顶歌：把某一首挪到最前面。pinned 用于付费留言置顶的 📌 标记。</summary>
-    public bool Promote(string id, bool pinned = false)
+    /// <summary>顶歌：把某一首挪到最前面。pinned 只在本调用显式传入时修改 📌 标记。</summary>
+    public bool Promote(string id, bool? pinned = null)
     {
         for (var i = 0; i < _items.Count; i++)
         {
             if (!string.Equals(_items[i].Id, id, StringComparison.OrdinalIgnoreCase)) continue;
 
             var item = _items[i];
-            item.Pinned = pinned;
+            if (pinned.HasValue) item.Pinned = pinned.Value;
             if (i > 0)
             {
                 _items.RemoveAt(i);

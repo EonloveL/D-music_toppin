@@ -68,7 +68,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 10;
+    public const int PageVersion = 11;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -1071,19 +1071,21 @@ internal sealed class OverlayServer : IDisposable
     .sc-price{font-size:12.5px;padding:1px 7px;}
     .sc-text{font-size:13.5px;}
     .sc-song{font-size:10.5px;}
+    /* 小源里卡片 + 歌词 + SC 抢同一块地方：SC 显示时先让歌词避让 */
+    body.has-sc #lyricsGlobal{opacity:0;}
   }
-  /* 440×240 黑胶源几乎没有空白：SC 压成单行贴底，黑胶卡缩小一点让出空间 */
+  /* 440×240 黑胶源几乎没有空白：SC 压成单行贴底，黑胶卡缩小让出空间 */
   @media (max-height:260px){
-    .sc-banner{width:90vw;min-width:0;max-width:96vw;padding:4px 8px 5px;border-radius:8px;}
-    .sc-banner.sc-pos-bottom{bottom:2px;}
-    .sc-head{font-size:10px;gap:5px;}
-    .sc-price{font-size:11px;padding:0 5px;}
-    .sc-user{font-size:10.5px;max-width:120px;}
-    .sc-kind{font-size:9px;}
-    .sc-text{font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .sc-banner{width:94vw;min-width:0;max-width:96vw;padding:2px 8px 3px;border-radius:8px;}
+    .sc-banner.sc-pos-bottom{bottom:0;}
+    .sc-head{font-size:9.5px;gap:4px;line-height:1.2;}
+    .sc-price{font-size:10px;padding:0 4px;}
+    .sc-user{font-size:10px;max-width:140px;}
+    .sc-kind{font-size:8.5px;}
+    .sc-text{font-size:11.5px;margin-top:1px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     .sc-song{display:none;}
-    .sc-bar{margin-top:3px;height:2px;}
-    body.has-sc #vinyl .vcard{transform:scale(.86);transition:transform .2s ease;}
+    .sc-bar{margin-top:2px;height:2px;}
+    body.has-sc #vinyl .vcard{transform:scale(.84);transition:transform .2s ease;}
   }
 
   /* 全局歌词浮层（样式 0/2/4 用；样式 3 仍用 ow-right 内歌词） */
@@ -1198,6 +1200,23 @@ internal sealed class OverlayServer : IDisposable
   </div>
 </div>
 <script>
+// 从旧版页面升级时，旧页面的 reload 会丢掉原 query；这里从 referrer 补回 ow/align/pet/sc 等参数
+(function(){
+  try{
+    if(location.search.indexOf('pv=')>=0 && document.referrer){
+      var ref=new URL(document.referrer);
+      if(ref && ref.search){
+        var q=new URLSearchParams(location.search), changed=false;
+        var keys=['ow','align','pet','sc','preview','debug'];
+        for(var i=0;i<keys.length;i++){
+          var k=keys[i];
+          if(!q.has(k) && ref.searchParams.has(k)){ q.set(k, ref.searchParams.get(k)); changed=true; }
+        }
+        if(changed){ location.replace(location.pathname+'?'+q.toString()); return; }
+      }
+    }
+  }catch(e){}
+})();
 (function(){
   var wrap=document.getElementById('wrap');
   var ow=document.getElementById('ow');
@@ -1213,14 +1232,12 @@ internal sealed class OverlayServer : IDisposable
   var scBanner=document.getElementById('scBanner');
   var scLastId=0;
 
-  // SC 放哪：默认避开当前卡片；OW 放顶部，点歌列表在底部时也放顶部；?sc=top|bottom 可强制
+  // SC 放哪：OW 卡片在下方，SC 放顶部；其他样式卡片在上方，SC 放底部。?sc=top|bottom 可强制。
   function scPlacement(st){
     var pos='';
     try { pos = new URLSearchParams(location.search).get('sc') || ''; } catch(e) {}
     if(pos==='top' || pos==='bottom') return pos;
-    if(st && st.style===3) return 'top';
-    if(st && st.queueListEnabled && st.queueListCorner && String(st.queueListCorner).charAt(0)==='b') return 'top';
-    return 'bottom';
+    return st && st.style===3 ? 'top' : 'bottom';
   }
 
   // 付费留言：按 start/until 时间窗显示，重叠时后出现的优先；进度条每拍更新
@@ -1495,7 +1512,7 @@ internal sealed class OverlayServer : IDisposable
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 10){
+      if(st.pageVersion !== 11){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -1506,7 +1523,7 @@ internal sealed class OverlayServer : IDisposable
         }
         return;
       }
-      if(mtPv !== '10'){ try { sessionStorage.setItem('mt_pv','10'); } catch(e) {} }
+      if(mtPv !== '11'){ try { sessionStorage.setItem('mt_pv','11'); } catch(e) {} }
     }
     updateSuperChat(st);
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
@@ -1665,7 +1682,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=10' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=11' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

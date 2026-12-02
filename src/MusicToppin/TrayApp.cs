@@ -2628,7 +2628,8 @@ internal sealed class TrayApp : ApplicationContext
             player.OutputDeviceName = _settings.PlayerOutputDeviceName;
             var applied = await player.SetOutputDeviceAsync(
                 _settings.PlayerOutputDevice,
-                string.IsNullOrEmpty(_settings.PlayerOutputDevice) ? "" : _settings.PlayerOutputDeviceName);
+                string.IsNullOrEmpty(_settings.PlayerOutputDevice) ? "" : _settings.PlayerOutputDeviceName,
+                notifyFailure: false);
             if (!applied)
             {
                 // 音频实际已经回退到系统默认：同步设置，避免误以为已经隔离
@@ -2661,8 +2662,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>设备对话框临时创建的播放器：没在播歌就释放，避免纯显示模式常驻 100+ MB。</summary>
     private void DisposeIdlePlayer(bool created, WebView2Player player)
     {
-        if (!created || player == null || player.Current != null ||
-            _playingFromQueue || _playingDefaultPlaylist) return;
+        if (!created || player == null || HasOwnPlayback) return;
 
         try { player.Dispose(); } catch { }
         if (ReferenceEquals(_player, player)) _player = null;
@@ -2681,6 +2681,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 _player.OutputDeviceId = "";
                 _player.OutputDeviceName = "";
+                _ = _player.SetOutputDeviceAsync("");
             }
             if (_itemPlayerDevice != null) _itemPlayerDevice.Text = "点歌播放设备：" + PlayerDeviceLabel();
             Logger.Write("player sink fallback: " + error);
@@ -3323,14 +3324,21 @@ internal sealed class TrayApp : ApplicationContext
         _superChats.RemoveAll(x => x == null || x.UntilMs < now - 120000);
         _superChats.Add(item);
 
-        // 超出上限时优先淘汰最早结束的（短时长 SC），别把 2000 元的长 SC 挤掉
+        // 超出上限时优先淘汰最早结束的短 SC，且绝不淘汰刚收到的这一条
         while (_superChats.Count > 12)
         {
-            var soonest = 0;
-            for (var i = 1; i < _superChats.Count; i++)
+            var soonest = -1;
+            var best = long.MaxValue;
+            for (var i = 0; i < _superChats.Count; i++)
             {
-                if (_superChats[i].UntilMs < _superChats[soonest].UntilMs) soonest = i;
+                if (ReferenceEquals(_superChats[i], item)) continue;
+                if (_superChats[i].UntilMs < best)
+                {
+                    best = _superChats[i].UntilMs;
+                    soonest = i;
+                }
             }
+            if (soonest < 0) break;
             _superChats.RemoveAt(soonest);
         }
 
@@ -3980,20 +3988,24 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>入队后只搜元信息，更新列表并用「歌名 - 歌手（平台）」弹成功提示，不回显原始弹幕。</summary>
     private async Task ResolveQueueDisplayAsync(QueueItem item)
     {
-        if (item == null || item.Resolved) return;
-        try
+        if (item == null) return;
+
+        if (!item.Resolved)
         {
-            var preview = await Task.Run(() => SongResolvers.Preview(item.Request));
-            if (preview != null && !string.IsNullOrWhiteSpace(preview.Title))
+            try
             {
-                item.Title = preview.Title;
-                item.Artist = preview.Artist;
-                item.SourceLabel = preview.SourceLabel;
+                var preview = await Task.Run(() => SongResolvers.Preview(item.Request));
+                if (preview != null && !string.IsNullOrWhiteSpace(preview.Title))
+                {
+                    item.Title = preview.Title;
+                    item.Artist = preview.Artist;
+                    item.SourceLabel = preview.SourceLabel;
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            Logger.Write("queue preview: " + ex.Message);
+            catch (Exception ex)
+            {
+                Logger.Write("queue preview: " + ex.Message);
+            }
         }
 
         _ui.Post(_ =>
