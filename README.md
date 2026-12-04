@@ -282,7 +282,7 @@ Uninstall.exe /S                                      静默卸载
 发布方只需要挂一个静态 JSON：
 
 ```json
-{ "version": "1.11.0", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
+{ "version": "1.11.1", "url": "https://…/MusicToppin-Setup.exe", "sha256": "…", "notes": "更新说明" }
 ```
 
 - 也直接支持 GitHub Releases API（自动读 `tag_name` + `browser_download_url` + `body`）
@@ -452,7 +452,7 @@ Uninstall.exe /S                              静默卸载
 - 播放器窗口标题格式被改过（foobar2000 自定义 title format）时可能解析错，可在 `WindowPlayers.cs` 按进程调整
 - 独占全屏游戏会盖住任何置顶窗口 → 用无边框窗口化
 - 弹幕点歌目前支持 **网易云**（关键词 / `id:`）、**QQ 音乐**（`qq` 前缀）、**B 站 BV**；Apple Music 还没接
-- 网易云 / QQ 音乐的**版权曲需要登录**：网易云可自动同步官方客户端登录；QQ 音乐要在「曲源（登录）」里扫码
+- 网易云 / QQ 音乐的**版权曲需要登录**：网易云可自动同步官方客户端登录；QQ 音乐客户端已登录时会自动导入客户端会话（uin + 取流 key），失败再在「曲源（登录）」扫码
 - 网易云在两种身份下能放的歌不同：游客只有免费曲，会员曲靠登录后的账号权限；拿不到直链会提示并跳过，不会卡住
 - 弹幕压缩 **zlib / brotli 都支持**；优先 `getDanmuInfo`（wbi + 2245），失败回退旧 `getConf`
 - 弹幕默认走游客身份，只能拿到 uid / 昵称；部分房间要求登录，登录后可拿到完整弹幕。房间号必须是**开播中或有人说话**的直播间（冷场房间连上也收不到弹幕）

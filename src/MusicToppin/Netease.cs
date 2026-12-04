@@ -31,8 +31,21 @@ internal static class Netease
         }
     }
 
+    private static volatile int _loginValid; // 0 = 未校验/网络失败，1 = 有效，2 = 已失效
+
     /// <summary>最近一次账号校验结果：null = 未校验/网络失败，true = 有效，false = 已失效/游客。</summary>
-    public static bool? LoginValid;
+    public static bool? LoginValid
+    {
+        get
+        {
+            var value = _loginValid;
+            return value == 0 ? (bool?)null : value == 1;
+        }
+        set
+        {
+            _loginValid = !value.HasValue ? 0 : (value.Value ? 1 : 2);
+        }
+    }
 
     public static bool IsLoggedIn
     {
@@ -56,12 +69,6 @@ internal static class Netease
     {
         var extra = string.IsNullOrWhiteSpace(cookie) ? Cookie : cookie;
         return string.IsNullOrWhiteSpace(extra) ? GuestCookie : GuestCookie + "; " + extra;
-    }
-
-    /// <summary>用当前 cookie 查账号，返回昵称；未登录/失效返回 null。</summary>
-    public static string CheckAccount()
-    {
-        return CheckAccount(null);
     }
 
     internal sealed class AccountProbe
@@ -153,7 +160,7 @@ internal static class Netease
         if (id <= 0) return null;
 
         var info = PlayerUrlInfo(id);
-        if (info != null && info.Trial)
+        if (info != null && info.Trial && !string.IsNullOrEmpty(info.Url))
         {
             // 未登录/VIP 限制时接口会返回试听地址，完整歌播不了；不要把 30 秒试听当成功
             Logger.Write("netease: preview/trial for " + id + ", skip");

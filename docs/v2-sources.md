@@ -8,7 +8,7 @@
 | 平台 | 搜索 | 取流 | 登录方式 | 说明 |
 |---|---|---|---|---|
 | **网易云** | `/api/search/get/web`（匿名可用） | `/api/song/enhance/player/url?br=320000` → `/song/media/outer/url` 兜底 | ① **自动读官方客户端已登录会话**（推荐，零操作）② 应用内扫码/手机号 ③ 手动 cookie | 游客能放免费曲；会员曲取决于账号 |
-| **QQ 音乐** | `c.y.qq.com/soso/fcgi-bin/client_search_cp`（匿名可用） | `u.y.qq.com/cgi-bin/musicu.fcg` → `vkey.GetVkeyServer` | 应用内扫码（QQ/微信）；匿名时部分免费歌也能拿到 purl | 未登录时大部分歌 `code=1000` + 空 purl |
+| **QQ 音乐** | `c.y.qq.com/soso/fcgi-bin/client_search_cp`（匿名可用） | `u.y.qq.com/cgi-bin/musicu.fcg` → `vkey.GetVkeyServer` | 应用内扫码（QQ/微信），或自动导入客户端登录态（uin + `qm_keyst`） | 未登录时大部分歌 `code=1000` + 空 purl |
 | **B 站** | BV 号直接解析（无需搜索） | `view` → `playurl?fnval=16`（DASH） | 不需要登录 | 视频点播，WebView2 播音频 |
 
 ### 网易云「官方客户端同步登录」是怎么做的
@@ -33,7 +33,7 @@ MUSIC_U / __csrf / NMTID  → 直接当请求 cookie
 | 平台 | 检测方式 | 说明 |
 |---|---|---|
 | 网易云 | 客户端 CEF cookie 解密（`winsqlite3` + DPAPI + AES-GCM） | 能直接拿到会话，还能顺便用来播放 |
-| QQ 音乐 | 内嵌 chromium：`QQMusicCache\WebkitCache\*\Cookies` 里的 `pt2gguin`（`o<QQ号>`） | 也认 `uin` / `qm_keyst`；`ComData\qmcomdata.ini` 的 `[SectQMAPI] uin` 实测登录后仍为 0，只作辅助 |
+| QQ 音乐 | 内嵌 chromium：`QQMusicCache\WebkitCache\*\Cookies` / 旧版 `WebkitCache\*\Cookies` 里的 `pt2gguin`（`o<QQ号>`） | 也认 `uin` / `qm_keyst`；兼容 `value` 与 `encrypted_value`（v10/v11，DPAPI+AES-GCM）；`ComData\qmcomdata.ini` 的 `[SectQMAPI] uin` 实测登录后仍为 0，只作辅助 |
 | ~~酷狗~~ | 按需求先移除 | — |
 
 对话框还会显示「已安装 / 运行中」，没开的客户端可以直接点「启动」。

@@ -156,6 +156,8 @@ internal sealed class AppSettings
     public string QQMusicCookie = "";
     public string QQMusicUin = "";
     public string QQMusicNick = "";
+    /// <summary>用户主动退出/停用 QQ 客户端会话后，不再自动导入。</summary>
+    public bool QQMusicClientDisabled;
 
     /// <summary>是否开启浏览器源叠加层（给 OBS 用，桌面浮窗可以隐藏）。</summary>
     public bool Overlay;
@@ -267,6 +269,7 @@ internal sealed class AppSettings
                 s.QQMusicCookie = Secrets.Unprotect(ReadString(key, "QQMusicCookie", ""));
                 s.QQMusicUin = ReadString(key, "QQMusicUin", "");
                 s.QQMusicNick = ReadString(key, "QQMusicNick", "");
+                s.QQMusicClientDisabled = ReadInt(key, "QQMusicClientDisabled", 0) == 1;
                 s.Overlay = ReadInt(key, "Overlay", 0) == 1;
                 s.CaptureOffscreen = ReadInt(key, "CaptureOffscreen", 0) == 1;
                 s.CaptureOccluded = ReadInt(key, "CaptureOccluded", 0) == 1;
@@ -433,6 +436,7 @@ internal sealed class AppSettings
                 try { key.SetValue("QQMusicCookie", Secrets.Protect(QQMusicCookie ?? ""), RegistryValueKind.String); } catch { }
                 try { key.SetValue("QQMusicUin", QQMusicUin ?? "", RegistryValueKind.String); } catch { }
                 try { key.SetValue("QQMusicNick", QQMusicNick ?? "", RegistryValueKind.String); } catch { }
+                WriteInt(key, "QQMusicClientDisabled", QQMusicClientDisabled ? 1 : 0);
                 WriteInt(key, "Overlay", Overlay ? 1 : 0);
                 WriteInt(key, "CaptureOffscreen", CaptureOffscreen ? 1 : 0);
                 WriteInt(key, "CaptureOccluded", CaptureOccluded ? 1 : 0);

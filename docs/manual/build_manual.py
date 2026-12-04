@@ -4,7 +4,7 @@ import os
 
 VERSION = "1.11.1"
 DATE_DISPLAY = "2026 年 12 月"
-DATE_ISO = "2026-12-02"
+DATE_ISO = "2026-12-04"
 from docx import Document
 from docx.shared import Cm, Pt, RGBColor, Emu
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK

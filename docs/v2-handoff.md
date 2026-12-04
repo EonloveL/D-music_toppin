@@ -15,7 +15,7 @@
 | 最新提交 | 见 `git log -1` |
 | 构建 | `powershell -ExecutionPolicy Bypass -File .\build.ps1`（**不需要 .NET SDK**，首次自动下载工具链到 `.cache\nuget`） |
 | 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（357 项，退出码 0 = 全过） |
-| 产物 | `build\MusicToppin-Setup.exe`（约 1573 KB）、`build\app\`（主程序约 676 KB） |
+| 产物 | `build\MusicToppin-Setup.exe`（约 1576 KB）、`build\app\`（主程序约 684 KB） |
 | 运行 | 装好后从托盘启动；调试直接跑 `build\app\MusicToppin.exe` |
 
 **重要**：项目是 `.NET Framework 4.8` + 直接调 Roslyn `csc`（**不是** `dotnet build`，仓库里的 `MusicToppin.csproj` 是历史遗留，不要用它构建）。
@@ -208,9 +208,9 @@ NowPlaying.NextTitle / NextArtist / QueueCount
 16. **`winsqlite3.dll` 只有 Win10/11 自带**；没有就回退「应用内登录」。客户端锁着 Cookies 文件，
     必须先复制到 `%TEMP%` 再读。
 17. **QQ 音乐「搜索成功 ≠ 能播」**：匿名时 vkey 返回 `req_0.code=1000` + 空 `purl`，不要只看搜索有结果。
-18. **读客户端 cookie 是敏感操作**：只在本机做、只用于网易云官方请求；README/文档里写明，不要外传或落盘到别处。
+18. **读客户端 cookie 是敏感操作**：只在本机做、只用于网易云 / QQ 官方请求；README/文档里写明，不要外传或落盘到别处。
 19. **QQ 音乐的登录态不在 `qmcomdata.ini` 里**：`[SectQMAPI] uin` 实测登录后仍是 0（它是 QMAPI 插件的字段）。
-    真正的账号在 `QQMusicCache\WebkitCache\*\Cookies`（SQLite）的 `pt2gguin=o<QQ号>`；文件被 qmbrowser 锁着，
+    真正的账号在 `QQMusicCache\WebkitCache\*\Cookies` 或旧版 `WebkitCache\*\Cookies`（SQLite）的 `pt2gguin=o<QQ号>`；`qm_keyst` 可能在 `value` 或 `encrypted_value`（v10/v11，复用网易云那套 DPAPI+AES-GCM）。文件被 qmbrowser 锁着，
     要复制到 temp 再用 winsqlite3 读。
 20. **酷狗已按需求移除**；如果以后再加，登录标记在 `HKCU\Software\KuGoo3`（`LastLoginUserID`/`UserID`）或 `kugou.ini`。
 

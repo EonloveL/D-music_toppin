@@ -404,7 +404,7 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         // 只登录 QQ 客户端时，延迟异步读一次客户端 cookie，避免拖慢托盘启动
-        if (QQMusic.ClientLoggedIn &&
+        if (!_settings.QQMusicClientDisabled && QQMusic.ClientLoggedIn &&
             (string.IsNullOrWhiteSpace(QQMusic.Cookie) || string.IsNullOrWhiteSpace(QQMusic.Uin)))
         {
             var qqTimer = new System.Windows.Forms.Timer { Interval = 1600 };
@@ -2959,6 +2959,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.QQMusicCookie = form.CookieHeader;
             _settings.QQMusicUin = uin;
             _settings.QQMusicNick = "";
+            _settings.QQMusicClientDisabled = false;
             _settings.Save();
 
             QQMusic.Cookie = _settings.QQMusicCookie;
@@ -2985,6 +2986,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.QQMusicCookie = session.Cookie;
             _settings.QQMusicUin = session.Uin;
             _settings.QQMusicNick = "";
+            _settings.QQMusicClientDisabled = false;
             _settings.Save();
 
             QQMusic.Cookie = session.Cookie;
@@ -3005,6 +3007,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings.QQMusicCookie = "";
         _settings.QQMusicUin = "";
         _settings.QQMusicNick = "";
+        _settings.QQMusicClientDisabled = true;
         _settings.Save();
 
         QQMusic.Cookie = "";
@@ -3103,7 +3106,9 @@ internal sealed class TrayApp : ApplicationContext
         if (_qqStatus != null)
         {
             _qqStatus.Text = !QQMusic.IsLoggedIn
-                ? ("QQ 音乐：未登录（只能搜索）" + (QQMusic.ClientLoggedIn ? " · 客户端已登录但未取到取流 key" : ""))
+                ? ("QQ 音乐：未登录（只能搜索）" + (QQMusic.ClientLoggedIn
+                    ? (_settings.QQMusicClientDisabled ? " · 客户端会话已停用" : " · 客户端已登录但未取到取流 key")
+                    : ""))
                 : (string.IsNullOrWhiteSpace(_settings.QQMusicCookie)
                     ? "QQ 音乐：已登录（客户端会话）"
                     : "QQ 音乐：已登录" + (string.IsNullOrWhiteSpace(_settings.QQMusicUin) ? "" : "（uin " + _settings.QQMusicUin + "）"));
