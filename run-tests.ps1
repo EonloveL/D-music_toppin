@@ -23,6 +23,7 @@ $sources = @(
     'QueuePersistence.cs',
     'VoteSkipTracker.cs',
     'Json.cs',
+    'Sqlite.cs',
     'ResolvedSong.cs',
     'Danmaku.cs',
     'SuperChatPolicy.cs',

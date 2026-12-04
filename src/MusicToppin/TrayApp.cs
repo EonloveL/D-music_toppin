@@ -67,6 +67,20 @@ internal sealed class TrayApp : ApplicationContext
         QQMusic.Cookie = _settings.QQMusicCookie ?? "";
         QQMusic.Uin = _settings.QQMusicUin ?? "";
         QQMusic.ClientLoggedIn = SourceCheck.IsQQMusicClientLoggedIn();
+
+        // 只登录了 QQ 音乐客户端时，把客户端 cookie 读到内存里，让点歌能真正走 QQ
+        if (QQMusic.ClientLoggedIn &&
+            (string.IsNullOrWhiteSpace(QQMusic.Cookie) || string.IsNullOrWhiteSpace(QQMusic.Uin)))
+        {
+            var qqSession = SourceCheck.ImportQQMusicClientSession();
+            if (qqSession != null && qqSession.HasKey &&
+                !string.IsNullOrWhiteSpace(qqSession.Uin) && !string.IsNullOrWhiteSpace(qqSession.Cookie))
+            {
+                QQMusic.Cookie = qqSession.Cookie;
+                QQMusic.Uin = qqSession.Uin;
+                Logger.Write("qq: imported client session");
+            }
+        }
         WindowPlayers.MediaKeysEnabled = !_settings.DisableMediaKeys;
         _noBiliLogin = Environment.GetCommandLineArgs().Any(a => a.Equals("--no-bili-login", StringComparison.OrdinalIgnoreCase));
         BilibiliLive.WsNoCookie = Environment.GetCommandLineArgs().Any(a => a.Equals("--ws-no-cookie", StringComparison.OrdinalIgnoreCase));
@@ -2852,12 +2866,17 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        var nickname = await Task.Run(() => Netease.CheckAccount()).ConfigureAwait(false);
+        var cookie = Netease.Cookie;
+        var probe = await Task.Run(() => Netease.ProbeAccount(cookie)).ConfigureAwait(false);
+        var nickname = probe != null ? probe.Nickname : null;
         Logger.Write("netease account: " + (string.IsNullOrEmpty(nickname) ? "not logged in" : nickname));
 
         _ui.Post(_ =>
         {
             if (string.IsNullOrWhiteSpace(_settings.NeteaseCookie)) return;
+            // 校验期间换了 cookie：旧结果不要覆盖新登录态
+            if (!string.Equals(cookie, Netease.Cookie, StringComparison.Ordinal)) return;
+            if (probe != null && probe.Valid.HasValue) Netease.LoginValid = probe.Valid;
 
             if (string.IsNullOrEmpty(nickname))
             {
@@ -3529,9 +3548,11 @@ internal sealed class TrayApp : ApplicationContext
             return "QQ 音乐没在应用内登录（客户端登录不导出取流 key），去「曲源（登录）→ QQ 音乐：登录」扫码一次";
         }
 
-        if (request.Source == SongSource.Netease && string.IsNullOrWhiteSpace(Netease.Cookie))
+        if (request.Source == SongSource.Netease && !Netease.IsUsable)
         {
-            return "网易云是游客身份，这首没有免费版权";
+            return Netease.IsLoggedIn
+                ? "网易云登录已失效，这首不是免费试听；请重新登录网易云或登录 QQ 音乐"
+                : "网易云是游客身份，这首没有免费版权";
         }
 
         return "没版权 / 需要登录 / 取不到直链";

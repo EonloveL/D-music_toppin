@@ -57,7 +57,7 @@ internal static class SongResolvers
         }
 
         var order = request.Source == SongSource.Auto
-            ? AutoOrder(Netease.IsLoggedIn, QQMusic.Available)
+            ? AutoOrder(Netease.IsUsable, QQMusic.Available)
             : new List<SongSource> { request.Source };
 
         foreach (var source in order)
@@ -113,7 +113,7 @@ internal static class SongResolvers
 
     private static ResolvedSong ResolveAuto(SongRequest request)
     {
-        var order = AutoOrder(Netease.IsLoggedIn, QQMusic.Available);
+        var order = AutoOrder(Netease.IsUsable, QQMusic.Available);
 
         foreach (var source in order)
         {

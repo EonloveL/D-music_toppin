@@ -42,12 +42,37 @@ namespace MusicToppin.Tests
                 "\"type\":\"mp3\",\"size\":13037236}],\"code\":200}";
             TestRun.Check(Netease.ParsePlayerUrl(urlJson) == "http://m801.music.126.net/a.mp3", "取流：320k url");
 
+            var trialJson =
+                "{\"data\":[{\"id\":1330348068,\"url\":\"http://m801.music.126.net/trial.mp3\",\"br\":320000,\"code\":200," +
+                "\"freeTrialInfo\":{\"start\":0,\"end\":30}}],\"code\":200}";
+            TestRun.Check(Netease.ParsePlayerUrl(trialJson) == null, "取流：试听不当作完整歌曲");
+            var trialInfo = Netease.ParsePlayUrlInfo(trialJson);
+            TestRun.Check(trialInfo != null && trialInfo.Trial && trialInfo.Url.Length > 0, "取流：试听标记");
+
             var vipJson =
                 "{\"data\":[{\"id\":185809,\"url\":null,\"br\":0,\"code\":404,\"size\":0}],\"code\":200}";
             TestRun.Check(Netease.ParsePlayerUrl(vipJson) == null, "取流：无版权 code=404 → null");
 
             TestRun.Check(Netease.ParsePlayerUrl("{\"data\":[]}") == null, "取流：空 data");
             TestRun.Check(Netease.ParsePlayerUrl(null) == null, "取流：null");
+
+            var oldCookie = Netease.Cookie;
+            var oldValid = Netease.LoginValid;
+            try
+            {
+                Netease.Cookie = "MUSIC_U=test";
+                Netease.LoginValid = false;
+                TestRun.Check(!Netease.IsUsable, "路由：cookie 已失效不参与自动优先");
+                Netease.LoginValid = true;
+                TestRun.Check(Netease.IsUsable, "路由：cookie 有效可参与自动优先");
+                Netease.Cookie = "";
+                TestRun.Check(!Netease.IsUsable, "路由：无 cookie 不可用");
+            }
+            finally
+            {
+                Netease.Cookie = oldCookie;
+                Netease.LoginValid = oldValid;
+            }
 
             var playlistJson =
                 "{\"playlist\":{\"name\":\"默认歌单\",\"tracks\":[" +

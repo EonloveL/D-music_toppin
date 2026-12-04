@@ -138,10 +138,35 @@ internal static class SourceCheck
     /// 有 pt2gguin（值形如 o123456）或 uin / qm_keyst 就算登录。</summary>
     private static string FindQQMusicAccountFromCookies(string dataDir)
     {
+        var session = ReadQQMusicClientSession(dataDir);
+        if (session == null) return "";
+        if (!string.IsNullOrEmpty(session.Uin)) return session.Uin;
+        return session.HasKey ? "-" : "";
+    }
+
+    /// <summary>从 QQ 音乐客户端 cookie 库导入登录态（应用内未登录时自动使用）。</summary>
+    public static QQMusicClientSession ImportQQMusicClientSession()
+    {
+        try
+        {
+            var dataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Tencent", "QQMusic");
+            return ReadQQMusicClientSession(dataDir);
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("sourcecheck qq import: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static QQMusicClientSession ReadQQMusicClientSession(string dataDir)
+    {
         try
         {
             var cacheRoot = Path.Combine(dataDir, "QQMusicCache", "WebkitCache");
-            if (!Directory.Exists(cacheRoot)) return "";
+            if (!Directory.Exists(cacheRoot)) return null;
 
             foreach (var profile in Directory.GetDirectories(cacheRoot))
             {
@@ -162,34 +187,21 @@ internal static class SourceCheck
                     try { File.Delete(temp); } catch { }
                 }
 
-                var uin = "";
-                var hasKey = false;
-
-                foreach (var row in rows)
+                var session = QQMusic.BuildClientSession(rows);
+                if (session != null && (session.HasKey || !string.IsNullOrEmpty(session.Uin)))
                 {
-                    if (row.Text.Length < 2) continue;
-                    var name = row.Text[0] ?? "";
-                    var value = row.Text[1] ?? "";
-                    if (value.Length == 0) continue;
-
-                    if (name == "pt2gguin" || name == "uin" || name == "p_uin")
-                    {
-                        var normalized = QQMusic.NormalizeUin(value);
-                        if (normalized.Length > 0 && normalized != "0") uin = normalized;
-                    }
-                    else if (name == "qm_keyst" || name == "qqmusic_key") hasKey = true;
+                    return session;
                 }
-
-                if (uin.Length > 0) return uin;
-                if (hasKey) return "-";
             }
         }
         catch (Exception ex)
         {
             Logger.Write("sourcecheck qq cookies: " + ex.Message);
         }
-        return "";
+        return null;
     }
+
+
 
     /// <summary>QQ 音乐按 QQ 号建用户目录：UserData\&lt;QQ号&gt;\…，有就是登录过。</summary>
     private static string FindQQMusicAccount(string dataDir)

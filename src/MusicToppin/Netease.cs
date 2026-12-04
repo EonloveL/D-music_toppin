@@ -19,11 +19,30 @@ internal static class Netease
     private const string GuestCookie = "os=pc; appver=8.9.70";
 
     /// <summary>登录后的 cookie（空 = 游客，只能放免费曲）。</summary>
-    public static string Cookie = "";
+    private static string _cookie = "";
+
+    public static string Cookie
+    {
+        get { return _cookie; }
+        set
+        {
+            _cookie = value ?? "";
+            LoginValid = null;
+        }
+    }
+
+    /// <summary>最近一次账号校验结果：null = 未校验/网络失败，true = 有效，false = 已失效/游客。</summary>
+    public static bool? LoginValid;
 
     public static bool IsLoggedIn
     {
-        get { return !string.IsNullOrWhiteSpace(Cookie); }
+        get { return !string.IsNullOrWhiteSpace(_cookie); }
+    }
+
+    /// <summary>自动路由用：有 cookie 且没有明确失效才认为可用。</summary>
+    public static bool IsUsable
+    {
+        get { return IsLoggedIn && LoginValid != false; }
     }
 
     private const int MaxCandidates = 3;
@@ -45,16 +64,35 @@ internal static class Netease
         return CheckAccount(null);
     }
 
-    /// <summary>用指定 cookie 查账号（播放器检查会用另一份会话试探，不污染全局状态）。</summary>
-    public static string CheckAccount(string cookie)
+    internal sealed class AccountProbe
+    {
+        public bool? Valid;
+        public string Nickname = "";
+    }
+
+    /// <summary>用指定 cookie 查账号；同时区分「确定未登录」和「网络失败」。</summary>
+    internal static AccountProbe ProbeAccount(string cookie)
     {
         var json = Get("https://music.163.com/api/nuser/account/get", cookie);
         if (json == null) return null;
 
         var root = SafeParse(json);
-        var profile = root != null ? root["profile"] : null;
-        var nickname = profile != null && profile["nickname"] != null ? profile["nickname"].AsString : null;
-        return string.IsNullOrWhiteSpace(nickname) ? null : nickname;
+        if (root == null) return null;
+
+        var profile = root["profile"];
+        var nickname = profile != null && profile["nickname"] != null ? (profile["nickname"].AsString ?? "") : "";
+        bool? valid = !string.IsNullOrWhiteSpace(nickname)
+            ? true
+            : (root["code"] != null && root["code"].AsInt == 200 ? (bool?)false : null);
+
+        return new AccountProbe { Valid = valid, Nickname = nickname };
+    }
+
+    /// <summary>用指定 cookie 查账号（播放器检查会用另一份会话试探，不污染全局状态）。</summary>
+    public static string CheckAccount(string cookie)
+    {
+        var probe = ProbeAccount(cookie);
+        return probe != null && !string.IsNullOrWhiteSpace(probe.Nickname) ? probe.Nickname : null;
     }
 
     /// <summary>搜索/详情里的一条候选。</summary>
@@ -111,7 +149,15 @@ internal static class Netease
     {
         if (id <= 0) return null;
 
-        var url = PlayerUrl(id);
+        var info = PlayerUrlInfo(id);
+        if (info != null && info.Trial)
+        {
+            // 未登录/VIP 限制时接口会返回试听地址，完整歌播不了；不要把 30 秒试听当成功
+            Logger.Write("netease: preview/trial for " + id + ", skip");
+            return null;
+        }
+
+        var url = info != null ? info.Url : null;
         if (string.IsNullOrEmpty(url)) url = OuterUrl(id);
         if (string.IsNullOrEmpty(url)) return null;
 
@@ -215,11 +261,17 @@ internal static class Netease
         return ParseDetail(json);
     }
 
-    /// <summary>320k 直链；无版权时返回 null（code=404 / url 为空）。</summary>
-    private static string PlayerUrl(long id)
+    internal sealed class PlayUrlInfo
+    {
+        public string Url = "";
+        public bool Trial;
+    }
+
+    /// <summary>320k 直链；无版权时返回 null（code=404 / url 为空），试听单独标记。</summary>
+    private static PlayUrlInfo PlayerUrlInfo(long id)
     {
         var json = Get("https://music.163.com/api/song/enhance/player/url?ids=%5B" + id + "%5D&br=320000");
-        return ParsePlayerUrl(json);
+        return ParsePlayUrlInfo(json);
     }
 
     /// <summary>128k 兜底：跟随 302，只有落到 music.126.net 且是 audio/* 才算成功。</summary>
@@ -288,7 +340,7 @@ internal static class Netease
         return FromSong(songs[0]);
     }
 
-    public static string ParsePlayerUrl(string json)
+    internal static PlayUrlInfo ParsePlayUrlInfo(string json)
     {
         var root = SafeParse(json);
         if (root == null) return null;
@@ -300,8 +352,19 @@ internal static class Netease
         if (first == null) return null;
 
         var code = first["code"] != null ? first["code"].AsInt : 0;
-        var url = first["url"] != null ? first["url"].AsString : null;
-        return code == 200 && !string.IsNullOrEmpty(url) ? url : null;
+        var url = first["url"] != null ? (first["url"].AsString ?? "") : "";
+        var trial = first["freeTrialInfo"] != null && !first["freeTrialInfo"].IsNull;
+        return new PlayUrlInfo
+        {
+            Url = code == 200 && !string.IsNullOrEmpty(url) ? url : "",
+            Trial = trial
+        };
+    }
+
+    public static string ParsePlayerUrl(string json)
+    {
+        var info = ParsePlayUrlInfo(json);
+        return info != null && !info.Trial && !string.IsNullOrEmpty(info.Url) ? info.Url : null;
     }
 
     private static Candidate FromSong(JsonValue song)

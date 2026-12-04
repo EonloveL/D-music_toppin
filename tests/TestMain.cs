@@ -13,6 +13,7 @@ namespace MusicToppin.Tests
             NeteaseTests.Run();
             QQMusicTests.Run();
             ResolverTests.Run();
+            SourceCheckTests.Run();
             IniFileTests.Run();
             LyricsTests.Run();
             OverlayTests.Run();

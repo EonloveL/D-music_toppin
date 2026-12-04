@@ -2,6 +2,13 @@
 
 namespace MusicToppin;
 
+internal sealed class QQMusicClientSession
+{
+    public string Uin = "";
+    public string Cookie = "";
+    public bool HasKey;
+}
+
 /// <summary>
 /// QQ 音乐取流。2026-11 实测：
 ///   搜索：c.y.qq.com/soso/fcgi-bin/client_search_cp（匿名可用）
@@ -327,6 +334,68 @@ internal static class QQMusic
 
         if (string.IsNullOrEmpty(baseUrl)) baseUrl = "https://ws.stream.qqmusic.qq.com/";
         return baseUrl + purl;
+    }
+
+    /// <summary>从客户端 cookie 行里提取 uin / key / 播放要用的 cookie（纯函数，便于离线测试）。</summary>
+    internal static QQMusicClientSession BuildClientSession(IEnumerable<SqliteRow> rows)
+    {
+        if (rows == null) return null;
+
+        var uin = "";
+        var hasKey = false;
+        var pairs = new List<string>();
+
+        foreach (var row in rows)
+        {
+            if (row == null || row.Text == null || row.Text.Length < 2) continue;
+            var name = row.Text[0] ?? "";
+            var value = row.Text[1] ?? "";
+            if (name.Length == 0 || value.Length == 0) continue;
+
+            if (name == "pt2gguin" || name == "uin" || name == "p_uin")
+            {
+                var normalized = NormalizeUin(value);
+                if (normalized.Length > 0 && normalized != "0") uin = normalized;
+            }
+            else if (name == "qm_keyst" || name == "qqmusic_key" || name == "qqmusic_key_2")
+            {
+                hasKey = true;
+            }
+
+            if (IsClientCookieForPlayback(name)) pairs.Add(name + "=" + value);
+        }
+
+        return new QQMusicClientSession
+        {
+            Uin = uin,
+            HasKey = hasKey,
+            Cookie = string.Join("; ", pairs)
+        };
+    }
+
+    private static bool IsClientCookieForPlayback(string name)
+    {
+        switch (name)
+        {
+            case "uin":
+            case "p_uin":
+            case "pt2gguin":
+            case "qm_keyst":
+            case "qqmusic_key":
+            case "qqmusic_key_2":
+            case "psrf_musickey_createtime":
+            case "psrf_access_token_expiresAt":
+            case "psrf_qqopenid":
+            case "psrf_qqunionid":
+            case "psrf_qqrefresh_token":
+            case "psrf_qqaccess_token":
+            case "skey":
+            case "p_skey":
+            case "euin":
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>从 QQ 登录 cookie 里拿 uin（cookie 里常写成 o0123456789）。</summary>
