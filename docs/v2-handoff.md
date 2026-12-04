@@ -15,7 +15,7 @@
 | 最新提交 | 见 `git log -1` |
 | 构建 | `powershell -ExecutionPolicy Bypass -File .\build.ps1`（**不需要 .NET SDK**，首次自动下载工具链到 `.cache\nuget`） |
 | 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（364 项，退出码 0 = 全过） |
-| 产物 | `build\MusicToppin-Setup.exe`（约 1578 KB）、`build\app\`（主程序约 686 KB） |
+| 产物 | `build\MusicToppin-Setup.exe`（约 1578 KB）、`build\app\`（主程序约 688 KB） |
 | 运行 | 装好后从托盘启动；调试直接跑 `build\app\MusicToppin.exe` |
 
 **重要**：项目是 `.NET Framework 4.8` + 直接调 Roslyn `csc`（**不是** `dotnet build`，仓库里的 `MusicToppin.csproj` 是历史遗留，不要用它构建）。
@@ -116,7 +116,7 @@ QQ 音乐：点歌 qq 起风了
   `QQMusicCache\WebkitCache\*\Cookies` 里的 `pt2gguin`（值形如 `o1305835491`，也认 `uin` / `qm_keyst`），
   `ComData\qmcomdata.ini` 的 `[SectQMAPI] uin` 只作辅助（实测登录后它仍是 0，不能单靠它）；
   没开客户端可直接「启动」，状态可「再次检查」
-- **自动选平台**：`点歌 歌名` 只看「应用内可播」的登录态 —— 只登录一个就用它，都登录网易云优先、QQ 兜底；
+- **自动选平台**：`点歌 歌名` 只看真正可用的登录态（应用内登录，或 QQ 客户端 uin + 取流 key 导入成功）—— 只登录一个就用它，都登录网易云优先、QQ 兜底；
   `wy` / `qq` 前缀强制指定；`BV` 永远走 B 站（`SongResolvers.AutoOrder` 有单元测试）
 - **单队列播放**：同一时间只放一首（`_playingFromQueue` + 手动点播先 `StopOwnPlayback`）
 - 弹幕切歌/撤回权限：`SkipPolicy`（0 所有人、1 仅点歌人且房管可切全部、2 仅房管、3 关闭）/ `RemovePolicy`（0 所有人、1 仅本人且房管可撤全部（默认）、2 关闭），见 `DanmakuPermissions`，菜单在「弹幕点歌」下；
@@ -228,7 +228,7 @@ MusicToppin.exe --login-test=netease      打开网易云登录窗口（netease|
 ```
 
 - 日志：`%TEMP%\musictoppin.log`（`sources:`、`netease client:`、`netease account:`、`danmaku:`、`song request:`、`resolved:`、`queue play:`、`queue skip:`、`qq:`、`notify:`、`player failed:`、`overlay server started at` 是排错关键词）
-- 设置：`HKCU\Software\MusicToppin`（`Hotkey`、`UpdateUrl`、`LiveRoomId`、`LiveAutoConnect`、`LiveToast`、`NeteaseCookie`、`QQMusicCookie`、`QQMusicUin`、`Overlay`、`CaptureOffscreen`、`CaptureOccluded`、`DefaultPlaylistSource`、`NeteasePlaylistId`、`QQPlaylistId` 等）
+- 设置：`HKCU\Software\MusicToppin`（`Hotkey`、`UpdateUrl`、`LiveRoomId`、`LiveAutoConnect`、`LiveToast`、`NeteaseCookie`、`QQMusicCookie`、`QQMusicUin`、`QQMusicClientDisabled`、`Overlay`、`CaptureOffscreen`、`CaptureOccluded`、`DefaultPlaylistSource`、`NeteasePlaylistId`、`QQPlaylistId` 等）
 - 安装目录：默认 `%LocalAppData%\Programs\MusicToppin`，可自定义
 - 单元测试：`run-tests.ps1`（364 项，不必联网；已引用 `src\MusicToppin\lib` 下的 brotli 依赖）
 - 叠加层：托盘开启后日志里有 `overlay server started at http://127.0.0.1:<port>/`，浏览器可直接打开验证

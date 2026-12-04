@@ -156,7 +156,7 @@ internal static class NeteaseClient
         var key = DpapiUnprotect(wrapped, 5);
         if (key == null || key.Length != 32)
         {
-            Logger.Write("netease client: unexpected key length " + (key == null ? -1 : key.Length));
+            Logger.Write("chromium key: unexpected length " + (key == null ? -1 : key.Length));
             return null;
         }
         return key;

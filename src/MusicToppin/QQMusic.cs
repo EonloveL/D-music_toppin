@@ -416,7 +416,7 @@ internal static class QQMusic
     }
 
     /// <summary>严格判断 cookie 域：qq.com / .qq.com / *.qq.com，不能是 evilqq.com。</summary>
-    private static bool IsQqHost(string host)
+    internal static bool IsQqHost(string host)
     {
         host = host.Trim().TrimStart('.');
         return string.Equals(host, "qq.com", StringComparison.OrdinalIgnoreCase) ||

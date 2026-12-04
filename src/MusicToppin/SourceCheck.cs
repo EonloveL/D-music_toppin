@@ -152,7 +152,20 @@ internal static class SourceCheck
             var dataDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "Tencent", "QQMusic");
-            return ReadQQMusicClientSession(dataDir);
+            var session = ReadQQMusicClientSession(dataDir);
+            if (session == null)
+            {
+                Logger.Write("qq import: no client session (not installed/logged in or cache unreadable)");
+            }
+            else if (!session.HasKey)
+            {
+                Logger.Write("qq import: client uin found but no playable key");
+            }
+            else if (string.IsNullOrEmpty(session.Uin))
+            {
+                Logger.Write("qq import: client key found but no uin");
+            }
+            return session;
         }
         catch (Exception ex)
         {
@@ -186,7 +199,7 @@ internal static class SourceCheck
                     var cookiesPath = Path.Combine(profile, "Cookies");
                     if (!File.Exists(cookiesPath)) continue;
 
-                    var key = ReadChromiumKey(profile);
+                    var key = ReadChromiumKey(profile, dataDir);
                     var rows = ReadQQCookieRows(cookiesPath, key);
                     if (rows.Count == 0) continue;
 
@@ -215,7 +228,7 @@ internal static class SourceCheck
         return null;
     }
 
-    private static byte[] ReadChromiumKey(string profile)
+    private static byte[] ReadChromiumKey(string profile, string dataDir)
     {
         try
         {
@@ -225,7 +238,11 @@ internal static class SourceCheck
                 Path.Combine(profile, "Local State"),
                 Path.Combine(profile, "LocalPrefs.json"),
                 parent != null ? Path.Combine(parent.FullName, "Local State") : "",
-                parent != null ? Path.Combine(parent.FullName, "LocalPrefs.json") : ""
+                parent != null ? Path.Combine(parent.FullName, "LocalPrefs.json") : "",
+                Path.Combine(dataDir, "Local State"),
+                Path.Combine(dataDir, "LocalPrefs.json"),
+                Path.Combine(dataDir, "QQMusicCache", "Local State"),
+                Path.Combine(dataDir, "QQMusicCache", "LocalPrefs.json")
             };
 
             foreach (var path in candidates)
@@ -306,6 +323,11 @@ internal static class SourceCheck
 
         var name = row.Text[0] ?? "";
         var value = row.Text.Length > 1 ? (row.Text[1] ?? "") : "";
+
+        // 先按域过滤再解密，避免把非 QQ 域的 cookie 也解进内存
+        var host = hasMeta && row.Text.Length > 3 ? (row.Text[3] ?? "") : "";
+        if (host.Length > 0 && !QQMusic.IsQqHost(host)) return null;
+
         if (string.IsNullOrEmpty(value) && row.Blob != null && row.Blob.Length > 0 && key != null)
         {
             value = NeteaseClient.AesGcmDecrypt(key, row.Blob);
@@ -318,7 +340,7 @@ internal static class SourceCheck
             {
                 name,
                 value,
-                hasMeta && row.Text.Length > 3 ? (row.Text[3] ?? "") : "",
+                host,
                 hasMeta && row.Text.Length > 4 ? (row.Text[4] ?? "") : ""
             }
         };
