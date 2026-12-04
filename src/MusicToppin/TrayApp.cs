@@ -16,6 +16,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NowPlayingService? _service;
     private readonly System.Windows.Forms.Timer _idleTimer;
     private readonly System.Windows.Forms.Timer _relockTimer;
+    private System.Windows.Forms.Timer _qqRefreshTimer;
 
     private readonly System.Windows.Forms.Timer? _demoTimer;
     private readonly bool _demo;
@@ -443,6 +444,7 @@ internal sealed class TrayApp : ApplicationContext
                     QQMusic.ClientPlayable = true;
                     Logger.Write("qq: imported client session");
                     RefreshSourceStatus();
+                    StartQQClientRefresh();
                 }, null);
             };
             qqTimer.Start();
@@ -2982,6 +2984,65 @@ internal sealed class TrayApp : ApplicationContext
             QQMusic.ClientPlayable = false;
             RefreshSourceStatus();
         }
+    }
+
+    /// <summary>客户端会话可能中途过期或被客户端换号；只在使用客户端会话时定期后台重读。</summary>
+    private void StartQQClientRefresh()
+    {
+        if (_settings.QQMusicClientDisabled || _qqRefreshTimer != null) return;
+
+        var timer = new System.Windows.Forms.Timer { Interval = 600000 };
+        _qqRefreshTimer = timer;
+        var busy = false;
+        timer.Tick += async (_, _) =>
+        {
+            if (busy) return;
+            if (_settings.QQMusicClientDisabled ||
+                !string.IsNullOrWhiteSpace(_settings.QQMusicCookie))
+            {
+                return;
+            }
+
+            busy = true;
+            try
+            {
+                var session = await Task.Run(() => SourceCheck.ImportQQMusicClientSession());
+                if (session == null || !session.HasKey ||
+                    string.IsNullOrWhiteSpace(session.Uin) || string.IsNullOrWhiteSpace(session.Cookie))
+                {
+                    return;
+                }
+
+                _ui.Post(_ =>
+                {
+                    if (_settings.QQMusicClientDisabled ||
+                        !string.IsNullOrWhiteSpace(_settings.QQMusicCookie))
+                    {
+                        return;
+                    }
+
+                    var changed = QQMusic.Uin != session.Uin || QQMusic.Cookie != session.Cookie;
+                    QQMusic.Cookie = session.Cookie;
+                    QQMusic.Uin = session.Uin;
+                    QQMusic.ClientLoggedIn = true;
+                    QQMusic.ClientPlayable = true;
+                    if (changed)
+                    {
+                        Logger.Write("qq: refreshed client session");
+                        RefreshSourceStatus();
+                    }
+                }, null);
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("qq refresh: " + ex.Message);
+            }
+            finally
+            {
+                busy = false;
+            }
+        };
+        timer.Start();
     }
 
     private async void SyncQQMusicFromClient()

@@ -295,8 +295,6 @@ internal static class SourceCheck
         return result;
     }
 
-
-
     /// <summary>
     /// 把一条 cookie 行映射成 {name, value, host, expires}。
     /// 五列查询顺序是 name, value, encrypted_value, host_key, expires_utc；
