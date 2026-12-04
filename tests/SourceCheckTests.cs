@@ -30,8 +30,72 @@ namespace MusicToppin.Tests
             });
             TestRun.Check(noKey != null && noKey.Uin == "123456" && !noKey.HasKey, "QQ 客户端：只有 uin 不算可播放");
 
+            var wx = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "wxuin", "o777888", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "WXKEY", ".qq.com", "0" } }
+            });
+            TestRun.Check(wx != null && wx.Uin == "777888" && wx.HasKey, "QQ 客户端：微信登录 wxuin");
+
+            var crossHost = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "uin", "111111", ".example.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "BAD", ".example.com", "0" } },
+                new SqliteRow { Text = new[] { "uin", "222222", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "GOOD", ".qq.com", "0" } }
+            });
+            TestRun.Check(crossHost != null && crossHost.Uin == "222222" &&
+                          crossHost.Cookie.Contains("qm_keyst=GOOD") && !crossHost.Cookie.Contains("BAD"),
+                          "QQ 客户端：过滤非 QQ 域");
+
+            var expired = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "uin", "333333", ".qq.com", "1" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "OLD", ".qq.com", "1" } }
+            }, nowUnixSeconds: 1700000000);
+            TestRun.Check(expired != null && expired.Uin == "" && !expired.HasKey, "QQ 客户端：过期 cookie 丢弃");
+
+            var preferred = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "uin", "111111", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "p_uin", "o222222", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "KEY", ".qq.com", "0" } }
+            }, preferredUin: "222222");
+            TestRun.Check(preferred != null && preferred.Uin == "222222", "QQ 客户端：优先当前账号");
+
+            var sensitive = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "uin", "444444", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "KEY", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "psrf_qqrefresh_token", "SECRET", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "skey", "SECRET2", ".qq.com", "0" } }
+            });
+            TestRun.Check(sensitive != null && !sensitive.Cookie.Contains("SECRET"), "QQ 客户端：不带 refresh/skey");
+
             var empty = QQMusic.BuildClientSession(new List<SqliteRow>());
             TestRun.Check(empty != null && empty.Uin == "" && !empty.HasKey && empty.Cookie == "", "QQ 客户端：空 cookie 库");
+
+            var oldCookie = QQMusic.Cookie;
+            var oldUin = QQMusic.Uin;
+            var oldClient = QQMusic.ClientLoggedIn;
+            var oldPlayable = QQMusic.ClientPlayable;
+            try
+            {
+                QQMusic.Cookie = "";
+                QQMusic.Uin = "";
+                QQMusic.ClientLoggedIn = true;
+                QQMusic.ClientPlayable = false;
+                TestRun.Check(!QQMusic.Available, "路由：客户端已登录但没有取流 key 不优先");
+                QQMusic.ClientPlayable = true;
+                TestRun.Check(QQMusic.Available, "路由：客户端会话导入成功才优先");
+            }
+            finally
+            {
+                QQMusic.Cookie = oldCookie;
+                QQMusic.Uin = oldUin;
+                QQMusic.ClientLoggedIn = oldClient;
+                QQMusic.ClientPlayable = oldPlayable;
+            }
         }
     }
 }

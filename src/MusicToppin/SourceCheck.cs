@@ -165,40 +165,137 @@ internal static class SourceCheck
     {
         try
         {
-            var cacheRoot = Path.Combine(dataDir, "QQMusicCache", "WebkitCache");
-            if (!Directory.Exists(cacheRoot)) return null;
+            var preferredUin = IniFile.Read(
+                Path.Combine(dataDir, "ComData", "qmcomdata.ini"), "SectQMAPI", "uin");
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            foreach (var profile in Directory.GetDirectories(cacheRoot))
+            // 新版/旧版 QQ 音乐的 CEF 目录布局都试一遍
+            var roots = new[]
             {
-                var cookiesPath = Path.Combine(profile, "Cookies");
-                if (!File.Exists(cookiesPath)) continue;
+                Path.Combine(dataDir, "QQMusicCache", "WebkitCache"),
+                Path.Combine(dataDir, "WebkitCache")
+            };
 
-                var temp = Path.Combine(Path.GetTempPath(), "musictoppin-qqmusic-cookies.db");
-                try { File.Copy(cookiesPath, temp, true); }
-                catch { continue; }
+            QQMusicClientSession best = null;
+            foreach (var cacheRoot in roots)
+            {
+                if (!Directory.Exists(cacheRoot)) continue;
 
-                List<SqliteRow> rows;
-                try
+                foreach (var profile in Directory.GetDirectories(cacheRoot))
                 {
-                    rows = Sqlite.Query(temp, "SELECT name, value FROM cookies");
-                }
-                finally
-                {
-                    try { File.Delete(temp); } catch { }
-                }
+                    var cookiesPath = Path.Combine(profile, "Cookies");
+                    if (!File.Exists(cookiesPath)) continue;
 
-                var session = QQMusic.BuildClientSession(rows);
-                if (session != null && (session.HasKey || !string.IsNullOrEmpty(session.Uin)))
-                {
-                    return session;
+                    var key = ReadChromiumKey(profile);
+                    var rows = ReadQQCookieRows(cookiesPath, key);
+                    if (rows.Count == 0) continue;
+
+                    var session = QQMusic.BuildClientSession(rows, now, preferredUin);
+                    if (session == null || (!session.HasKey && string.IsNullOrEmpty(session.Uin))) continue;
+
+                    if (session.HasKey && !string.IsNullOrEmpty(session.Uin) &&
+                        !string.IsNullOrEmpty(preferredUin) &&
+                        string.Equals(session.Uin, preferredUin, StringComparison.Ordinal))
+                    {
+                        return session;
+                    }
+
+                    if (best == null || (session.HasKey && !best.HasKey)) best = session;
                 }
             }
+
+            return best;
         }
         catch (Exception ex)
         {
             Logger.Write("sourcecheck qq cookies: " + ex.Message);
         }
         return null;
+    }
+
+    private static byte[] ReadChromiumKey(string profile)
+    {
+        try
+        {
+            var parent = Directory.GetParent(profile);
+            var candidates = new[]
+            {
+                Path.Combine(profile, "Local State"),
+                Path.Combine(profile, "LocalPrefs.json"),
+                parent != null ? Path.Combine(parent.FullName, "Local State") : "",
+                parent != null ? Path.Combine(parent.FullName, "LocalPrefs.json") : ""
+            };
+
+            foreach (var path in candidates)
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
+                var key = NeteaseClient.ReadAesKey(File.ReadAllText(path));
+                if (key != null) return key;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("sourcecheck qq key: " + ex.Message);
+        }
+        return null;
+    }
+
+    /// <summary>复制 cookie 库并读出 name/value/host/expires（encrypted_value 用同一套 Chromium 解密）。</summary>
+    private static List<SqliteRow> ReadQQCookieRows(string cookiesPath, byte[] key)
+    {
+        var result = new List<SqliteRow>();
+        var temp = Path.Combine(Path.GetTempPath(), "musictoppin-qqmusic-" + Guid.NewGuid().ToString("N") + ".db");
+
+        try
+        {
+            File.Copy(cookiesPath, temp, true);
+
+            var rows = Sqlite.Query(temp,
+                "SELECT name, value, encrypted_value, host_key, expires_utc FROM cookies", blobColumn: 2);
+            var hasMeta = rows.Count > 0;
+            if (rows.Count == 0)
+            {
+                // 老版本没有 host_key/expires_utc 列
+                rows = Sqlite.Query(temp, "SELECT name, value, encrypted_value FROM cookies", blobColumn: 2);
+            }
+            if (rows.Count == 0)
+            {
+                rows = Sqlite.Query(temp, "SELECT name, value FROM cookies");
+            }
+
+            foreach (var row in rows)
+            {
+                if (row == null || row.Text == null || row.Text.Length == 0) continue;
+                var name = row.Text[0] ?? "";
+                var value = row.Text.Length > 1 ? (row.Text[1] ?? "") : "";
+                if (string.IsNullOrEmpty(value) && row.Blob != null && row.Blob.Length > 0 && key != null)
+                {
+                    value = NeteaseClient.AesGcmDecrypt(key, row.Blob);
+                }
+                if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(value)) continue;
+
+                result.Add(new SqliteRow
+                {
+                    Text = new[]
+                    {
+                        name,
+                        value,
+                        hasMeta && row.Text.Length > 2 ? (row.Text[2] ?? "") : "",
+                        hasMeta && row.Text.Length > 3 ? (row.Text[3] ?? "") : ""
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("sourcecheck qq cookies: " + ex.Message);
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch { }
+        }
+
+        return result;
     }
 
 

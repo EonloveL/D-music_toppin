@@ -67,20 +67,7 @@ internal sealed class TrayApp : ApplicationContext
         QQMusic.Cookie = _settings.QQMusicCookie ?? "";
         QQMusic.Uin = _settings.QQMusicUin ?? "";
         QQMusic.ClientLoggedIn = SourceCheck.IsQQMusicClientLoggedIn();
-
-        // 只登录了 QQ 音乐客户端时，把客户端 cookie 读到内存里，让点歌能真正走 QQ
-        if (QQMusic.ClientLoggedIn &&
-            (string.IsNullOrWhiteSpace(QQMusic.Cookie) || string.IsNullOrWhiteSpace(QQMusic.Uin)))
-        {
-            var qqSession = SourceCheck.ImportQQMusicClientSession();
-            if (qqSession != null && qqSession.HasKey &&
-                !string.IsNullOrWhiteSpace(qqSession.Uin) && !string.IsNullOrWhiteSpace(qqSession.Cookie))
-            {
-                QQMusic.Cookie = qqSession.Cookie;
-                QQMusic.Uin = qqSession.Uin;
-                Logger.Write("qq: imported client session");
-            }
-        }
+        QQMusic.ClientPlayable = false;
         WindowPlayers.MediaKeysEnabled = !_settings.DisableMediaKeys;
         _noBiliLogin = Environment.GetCommandLineArgs().Any(a => a.Equals("--no-bili-login", StringComparison.OrdinalIgnoreCase));
         BilibiliLive.WsNoCookie = Environment.GetCommandLineArgs().Any(a => a.Equals("--ws-no-cookie", StringComparison.OrdinalIgnoreCase));
@@ -209,6 +196,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _itemNeteaseLogin = new ToolStripMenuItem("网易云：登录（扫码 / 手机号）…", null, (_, _) => LoginNetease());
         _itemNeteaseLogout = new ToolStripMenuItem("网易云：退出登录", null, (_, _) => LogoutNetease());
+        _itemQqSync = new ToolStripMenuItem("QQ 音乐：从官方客户端同步登录", null, (_, _) => SyncQQMusicFromClient());
         _itemQqLogin = new ToolStripMenuItem("QQ 音乐：登录（QQ / 微信扫码）…", null, (_, _) => LoginQQMusic());
         _itemQqLogout = new ToolStripMenuItem("QQ 音乐：退出登录", null, (_, _) => LogoutQQMusic());
         _neteaseStatus = new ToolStripMenuItem("网易云：未登录（游客曲库）") { Enabled = false };
@@ -225,6 +213,7 @@ internal sealed class TrayApp : ApplicationContext
             _neteaseStatus,
             _itemNeteaseLogout,
             new ToolStripSeparator(),
+            _itemQqSync,
             _itemQqLogin,
             _qqStatus,
             _itemQqLogout,
@@ -412,6 +401,36 @@ internal sealed class TrayApp : ApplicationContext
                 _ = ValidateNeteaseAsync();
             };
             sourceTimer.Start();
+        }
+
+        // 只登录 QQ 客户端时，延迟异步读一次客户端 cookie，避免拖慢托盘启动
+        if (QQMusic.ClientLoggedIn &&
+            (string.IsNullOrWhiteSpace(QQMusic.Cookie) || string.IsNullOrWhiteSpace(QQMusic.Uin)))
+        {
+            var qqTimer = new System.Windows.Forms.Timer { Interval = 1600 };
+            qqTimer.Tick += async (_, _) =>
+            {
+                qqTimer.Stop();
+                qqTimer.Dispose();
+
+                var qqSession = await Task.Run(() => SourceCheck.ImportQQMusicClientSession());
+                if (qqSession == null || !qqSession.HasKey ||
+                    string.IsNullOrWhiteSpace(qqSession.Uin) || string.IsNullOrWhiteSpace(qqSession.Cookie))
+                {
+                    Logger.Write("qq: client session not importable");
+                    return;
+                }
+
+                _ui.Post(_ =>
+                {
+                    QQMusic.Cookie = qqSession.Cookie;
+                    QQMusic.Uin = qqSession.Uin;
+                    QQMusic.ClientPlayable = true;
+                    Logger.Write("qq: imported client session");
+                    RefreshSourceStatus();
+                }, null);
+            };
+            qqTimer.Start();
         }
 
         var playBv = Environment.GetCommandLineArgs()
@@ -775,6 +794,7 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem _itemNeteaseLogout;
     private ToolStripMenuItem _itemNeteaseSync;
     private ToolStripMenuItem _itemPlayerCheck;
+    private ToolStripMenuItem _itemQqSync;
     private ToolStripMenuItem _itemQqLogin;
     private ToolStripMenuItem _itemQqLogout;
     private ToolStripMenuItem _neteaseStatus;
@@ -2869,21 +2889,35 @@ internal sealed class TrayApp : ApplicationContext
         var cookie = Netease.Cookie;
         var probe = await Task.Run(() => Netease.ProbeAccount(cookie)).ConfigureAwait(false);
         var nickname = probe != null ? probe.Nickname : null;
-        Logger.Write("netease account: " + (string.IsNullOrEmpty(nickname) ? "not logged in" : nickname));
+        Logger.Write("netease account: " + (probe == null
+            ? "network failed"
+            : (probe.Valid == false ? "not logged in" : (nickname ?? "unknown"))));
 
         _ui.Post(_ =>
         {
             if (string.IsNullOrWhiteSpace(_settings.NeteaseCookie)) return;
             // 校验期间换了 cookie：旧结果不要覆盖新登录态
             if (!string.Equals(cookie, Netease.Cookie, StringComparison.Ordinal)) return;
-            if (probe != null && probe.Valid.HasValue) Netease.LoginValid = probe.Valid;
 
-            if (string.IsNullOrEmpty(nickname))
+            if (probe == null || !probe.Valid.HasValue)
             {
+                _neteaseStatus.Text = "网易云：网络失败，稍后重试";
+                return;
+            }
+
+            if (probe.Valid == false)
+            {
+                Netease.LoginValid = false;
+                if (!string.IsNullOrEmpty(_settings.NeteaseNick))
+                {
+                    _settings.NeteaseNick = "";
+                    _settings.Save();
+                }
                 _neteaseStatus.Text = "网易云：登录已失效，请重新登录";
                 return;
             }
 
+            Netease.LoginValid = true;
             if (_settings.NeteaseNick != nickname)
             {
                 _settings.NeteaseNick = nickname;
@@ -2929,7 +2963,40 @@ internal sealed class TrayApp : ApplicationContext
 
             QQMusic.Cookie = _settings.QQMusicCookie;
             QQMusic.Uin = uin;
+            QQMusic.ClientPlayable = false;
             RefreshSourceStatus();
+        }
+    }
+
+    private async void SyncQQMusicFromClient()
+    {
+        try
+        {
+            var session = await Task.Run(() => SourceCheck.ImportQQMusicClientSession());
+            if (session == null || !session.HasKey ||
+                string.IsNullOrWhiteSpace(session.Uin) || string.IsNullOrWhiteSpace(session.Cookie))
+            {
+                _tray.ShowBalloonTip(3500, "Music Toppin",
+                    "没读到 QQ 音乐客户端的可播放会话（可能未登录、key 已过期或版本不支持）。\n" +
+                    "可以改用「QQ 音乐：登录」扫码一次。", ToolTipIcon.Warning);
+                return;
+            }
+
+            _settings.QQMusicCookie = session.Cookie;
+            _settings.QQMusicUin = session.Uin;
+            _settings.QQMusicNick = "";
+            _settings.Save();
+
+            QQMusic.Cookie = session.Cookie;
+            QQMusic.Uin = session.Uin;
+            QQMusic.ClientPlayable = true;
+            Logger.Write("qq: synced client session");
+            RefreshSourceStatus();
+            _tray.ShowBalloonTip(3000, "Music Toppin", "已从 QQ 音乐客户端同步登录", ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("qq sync: " + ex.Message);
         }
     }
 
@@ -2942,6 +3009,7 @@ internal sealed class TrayApp : ApplicationContext
 
         QQMusic.Cookie = "";
         QQMusic.Uin = "";
+        QQMusic.ClientPlayable = false;
         RefreshSourceStatus();
     }
 
@@ -3027,14 +3095,18 @@ internal sealed class TrayApp : ApplicationContext
         if (_neteaseStatus != null)        {
             _neteaseStatus.Text = string.IsNullOrWhiteSpace(_settings.NeteaseCookie)
                 ? "网易云：未登录（游客曲库）"
-                : "网易云：已登录" + (string.IsNullOrWhiteSpace(_settings.NeteaseNick) ? "" : " " + _settings.NeteaseNick);
+                : (Netease.LoginValid == false
+                    ? "网易云：登录已失效，请重新登录"
+                    : "网易云：已登录" + (string.IsNullOrWhiteSpace(_settings.NeteaseNick) ? "" : " " + _settings.NeteaseNick));
         }
 
         if (_qqStatus != null)
         {
-            _qqStatus.Text = string.IsNullOrWhiteSpace(_settings.QQMusicCookie)
-                ? "QQ 音乐：未登录（只能搜索）"
-                : "QQ 音乐：已登录" + (string.IsNullOrWhiteSpace(_settings.QQMusicUin) ? "" : "（uin " + _settings.QQMusicUin + "）");
+            _qqStatus.Text = !QQMusic.IsLoggedIn
+                ? ("QQ 音乐：未登录（只能搜索）" + (QQMusic.ClientLoggedIn ? " · 客户端已登录但未取到取流 key" : ""))
+                : (string.IsNullOrWhiteSpace(_settings.QQMusicCookie)
+                    ? "QQ 音乐：已登录（客户端会话）"
+                    : "QQ 音乐：已登录" + (string.IsNullOrWhiteSpace(_settings.QQMusicUin) ? "" : "（uin " + _settings.QQMusicUin + "）"));
         }
 
         if (_itemNeteaseLogout != null) _itemNeteaseLogout.Enabled = !string.IsNullOrWhiteSpace(_settings.NeteaseCookie);
@@ -3543,9 +3615,18 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (request == null) return "没有点歌请求";
 
+        if (request.Source == SongSource.Auto && Netease.LoginValid == false)
+        {
+            return QQMusic.IsLoggedIn
+                ? "网易云登录已失效，QQ 音乐也没取到这首（可能没版权）"
+                : "网易云登录已失效，QQ 音乐未登录；请重新登录任一平台";
+        }
+
         if (request.Source == SongSource.QQ && !QQMusic.IsLoggedIn)
         {
-            return "QQ 音乐没在应用内登录（客户端登录不导出取流 key），去「曲源（登录）→ QQ 音乐：登录」扫码一次";
+            return QQMusic.ClientLoggedIn
+                ? "QQ 客户端会话读取失败或已过期，去「曲源（登录）→ QQ 音乐：登录」扫码一次"
+                : "QQ 音乐没在应用内登录，去「曲源（登录）→ QQ 音乐：登录」扫码一次";
         }
 
         if (request.Source == SongSource.Netease && !Netease.IsUsable)

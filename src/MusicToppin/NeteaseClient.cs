@@ -144,7 +144,7 @@ internal static class NeteaseClient
         return null;
     }
 
-    private static byte[] ReadAesKey(string prefsJson)
+    internal static byte[] ReadAesKey(string prefsJson)
     {
         var match = Regex.Match(prefsJson, "\"encrypted_key\"\\s*:\\s*\"([^\"]+)\"");
         if (!match.Success) return null;
@@ -267,9 +267,11 @@ internal static class NeteaseClient
     [DllImport("bcrypt.dll", CharSet = CharSet.Unicode)]
     private static extern int BCryptCloseAlgorithmProvider(IntPtr algorithm, int flags);
 
-    private static string AesGcmDecrypt(byte[] key, byte[] blob)
+    internal static string AesGcmDecrypt(byte[] key, byte[] blob)
     {
-        if (blob.Length < 31 || blob[0] != (byte)'v' || blob[1] != (byte)'1' || blob[2] != (byte)'0') return null;
+        // Chromium v10/v11 都是 AES-256-GCM；v20 (App-Bound) 不在这里处理
+        if (blob.Length < 31 || blob[0] != (byte)'v' || blob[1] != (byte)'1' ||
+            (blob[2] != (byte)'0' && blob[2] != (byte)'1')) return null;
 
         var nonce = new byte[12];
         Buffer.BlockCopy(blob, 3, nonce, 0, 12);

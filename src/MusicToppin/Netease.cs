@@ -74,8 +74,11 @@ internal static class Netease
     internal static AccountProbe ProbeAccount(string cookie)
     {
         var json = Get("https://music.163.com/api/nuser/account/get", cookie);
-        if (json == null) return null;
+        return json == null ? null : ParseAccount(json);
+    }
 
+    internal static AccountProbe ParseAccount(string json)
+    {
         var root = SafeParse(json);
         if (root == null) return null;
 
@@ -145,7 +148,7 @@ internal static class Netease
 
     // ---- 取流 ----
 
-    public static ResolvedSong ResolveById(long id, string title, string artist, TimeSpan duration)
+    public static ResolvedSong ResolveById(long id, string title, string artist, TimeSpan duration, int fee = -1)
     {
         if (id <= 0) return null;
 
@@ -158,7 +161,12 @@ internal static class Netease
         }
 
         var url = info != null ? info.Url : null;
-        if (string.IsNullOrEmpty(url)) url = OuterUrl(id);
+        if (string.IsNullOrEmpty(url))
+        {
+            // fee=1/4 且当前登录不可用时，outer 端点通常给的就是试听；直接跳过，别等响 45 秒
+            var previewLikely = (fee == 1 || fee == 4) && !IsUsable;
+            if (!previewLikely) url = OuterUrl(id, duration);
+        }
         if (string.IsNullOrEmpty(url)) return null;
 
         return new ResolvedSong
@@ -231,7 +239,7 @@ internal static class Netease
 
     private static ResolvedSong TryResolve(Candidate candidate)
     {
-        return ResolveById(candidate.Id, candidate.Name, candidate.Artist, candidate.Duration);
+        return ResolveById(candidate.Id, candidate.Name, candidate.Artist, candidate.Duration, candidate.Fee);
     }
 
     /// <summary>公开搜索（外部播放器歌词匹配用）。失败返回空列表。</summary>
@@ -275,7 +283,14 @@ internal static class Netease
     }
 
     /// <summary>128k 兜底：跟随 302，只有落到 music.126.net 且是 audio/* 才算成功。</summary>
-    private static string OuterUrl(long id)
+    /// <summary>用 Content-Length 粗判试听：低于 64kbps 对应的最小体积就不可能是完整歌曲。</summary>
+    internal static bool LooksLikePreview(long contentLength, TimeSpan duration)
+    {
+        if (contentLength <= 0 || duration <= TimeSpan.Zero) return false;
+        return contentLength < (long)(duration.TotalSeconds * 8000);
+    }
+
+    private static string OuterUrl(long id, TimeSpan duration)
     {
         try
         {
@@ -295,6 +310,11 @@ internal static class Netease
                 if (type.StartsWith("audio", StringComparison.OrdinalIgnoreCase) &&
                     final.IndexOf("music.126.net", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    if (LooksLikePreview(response.ContentLength, duration))
+                    {
+                        Logger.Write("netease outer: looks like preview (" + response.ContentLength + "B), skip");
+                        return null;
+                    }
                     return final;
                 }
 
@@ -353,7 +373,14 @@ internal static class Netease
 
         var code = first["code"] != null ? first["code"].AsInt : 0;
         var url = first["url"] != null ? (first["url"].AsString ?? "") : "";
-        var trial = first["freeTrialInfo"] != null && !first["freeTrialInfo"].IsNull;
+        var trialNode = first["freeTrialInfo"];
+        var trial = trialNode != null && !trialNode.IsNull;
+        if (trial && trialNode.Kind == JsonKind.Object &&
+            trialNode["end"] != null && trialNode["end"].AsInt <= 0)
+        {
+            // 空对象或 end=0 不是有效试听段
+            trial = false;
+        }
         return new PlayUrlInfo
         {
             Url = code == 200 && !string.IsNullOrEmpty(url) ? url : "",

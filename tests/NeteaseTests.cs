@@ -42,6 +42,16 @@ namespace MusicToppin.Tests
                 "\"type\":\"mp3\",\"size\":13037236}],\"code\":200}";
             TestRun.Check(Netease.ParsePlayerUrl(urlJson) == "http://m801.music.126.net/a.mp3", "取流：320k url");
 
+            var normalTrialNull =
+                "{\"data\":[{\"id\":1330348068,\"url\":\"http://m801.music.126.net/a.mp3\",\"br\":320000,\"code\":200," +
+                "\"freeTrialInfo\":null}],\"code\":200}";
+            TestRun.Check(Netease.ParsePlayerUrl(normalTrialNull) == "http://m801.music.126.net/a.mp3",
+                "取流：显式 freeTrialInfo=null 不是试听");
+
+            TestRun.Check(Netease.LooksLikePreview(720000, TimeSpan.FromMinutes(3)), "试听：3 分钟歌只有 720KB 判试听");
+            TestRun.Check(!Netease.LooksLikePreview(5200000, TimeSpan.FromMinutes(3)), "试听：完整 3 分钟歌不误判");
+            TestRun.Check(!Netease.LooksLikePreview(0, TimeSpan.FromMinutes(3)), "试听：没有 Content-Length 不误判");
+
             var trialJson =
                 "{\"data\":[{\"id\":1330348068,\"url\":\"http://m801.music.126.net/trial.mp3\",\"br\":320000,\"code\":200," +
                 "\"freeTrialInfo\":{\"start\":0,\"end\":30}}],\"code\":200}";
@@ -55,6 +65,14 @@ namespace MusicToppin.Tests
 
             TestRun.Check(Netease.ParsePlayerUrl("{\"data\":[]}") == null, "取流：空 data");
             TestRun.Check(Netease.ParsePlayerUrl(null) == null, "取流：null");
+
+            var okAccount = Netease.ParseAccount("{\"code\":200,\"profile\":{\"nickname\":\"观众A\"}}");
+            TestRun.Check(okAccount != null && okAccount.Valid == true && okAccount.Nickname == "观众A", "账号：有效");
+            var guestAccount = Netease.ParseAccount("{\"code\":200,\"profile\":null}");
+            TestRun.Check(guestAccount != null && guestAccount.Valid == false, "账号：确定未登录");
+            var unknownAccount = Netease.ParseAccount("{\"code\":-101}");
+            TestRun.Check(unknownAccount != null && unknownAccount.Valid == null, "账号：未知/风控不误判");
+            TestRun.Check(Netease.ParseAccount("not json") == null, "账号：坏 JSON");
 
             var oldCookie = Netease.Cookie;
             var oldValid = Netease.LoginValid;

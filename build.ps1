@@ -147,6 +147,25 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($appOut, $payload, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 Write-Host ("   payload.zip = " + [math]::Round((Get-Item $payload).Length / 1KB, 1) + " KB")
 
+# 防止偶发的“只打进 Uninstall.exe”产出坏安装包
+$zip = [System.IO.Compression.ZipFile]::OpenRead($payload)
+try
+{
+    $names = @($zip.Entries | ForEach-Object { $_.FullName })
+    foreach ($required in @('MusicToppin.exe', 'Microsoft.Web.WebView2.Core.dll',
+                            'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'))
+    {
+        if ($names -notcontains $required)
+        {
+            throw "payload.zip 缺少 $required，构建产物不完整"
+        }
+    }
+}
+finally
+{
+    $zip.Dispose()
+}
+
 Write-Host "== [5/5] 编译安装器" -ForegroundColor Cyan
 if (Test-Path $setup) { Remove-Item $setup -Force -ErrorAction SilentlyContinue }
 $setupArgs = @(

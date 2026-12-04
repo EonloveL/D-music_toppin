@@ -343,8 +343,8 @@ Uninstall.exe /S                                      静默卸载
 
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
-| 安装包 | **约 1573 KB** |
-| 主程序 | **约 676 KB**（.NET Framework 4.8，系统自带运行时） |
+| 安装包 | **约 1576 KB** |
+| 主程序 | **约 684 KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB；打开设备选择时会短暂加载，取消后释放） |
 | 内存（含共享） | 56 MB |
 | CPU | 空闲 **≈0 %**（500ms 轮询 + 2 秒缓存；点歌播放时由 WebView2 占用；守望先锋模式仅在开启击杀互动/音乐律动时运行 220ms 截屏 / 60ms 音频峰值采样） |
@@ -417,7 +417,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（342 项：解析/队列/协议/JSON/曲源/权限/付费留言/路由）
+tests/                  单元测试（357 项：解析/队列/协议/JSON/曲源/权限/付费留言/路由）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -479,13 +479,13 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.4 默认歌单**：托盘「默认歌单」导入网易云或 QQ 音乐歌单（二选一）；默认歌单持续播放，新点歌排在当前曲目之后，点歌队列空了自动继续
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **342 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单、权限、付费留言和自动路由；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **357 项单元测试**覆盖解析、队列、弹幕协议、JSON、曲源、歌单、权限、付费留言和自动路由；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 
 > 弹幕「连上了但收不到」的完整复盘与排查方法：[docs/postmortem-danmaku.md](docs/postmortem-danmaku.md)
 
-播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 676 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
+播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 684 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
 - S3 剩余：Apple Music（只有试听）；酷狗/酷我按需求先不做，见 [docs/v2-sources.md](docs/v2-sources.md)

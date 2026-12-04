@@ -44,13 +44,16 @@ internal static class QQMusic
         get { return !string.IsNullOrWhiteSpace(Cookie) && !string.IsNullOrWhiteSpace(Uin) && Uin != "0"; }
     }
 
-    /// <summary>只登录了 QQ 音乐客户端（取流 key 不在应用内，但路由可以优先走 QQ）。</summary>
+    /// <summary>只登录了 QQ 音乐客户端（用于状态提示）。</summary>
     public static bool ClientLoggedIn;
 
-    /// <summary>自动路由认为「QQ 可用」：应用内登录或客户端已登录。</summary>
+    /// <summary>客户端 cookie 已成功导入（uin + 取流 key 齐全，真的能取流）。</summary>
+    public static bool ClientPlayable;
+
+    /// <summary>自动路由认为「QQ 可用」：应用内登录，或客户端会话已成功导入。</summary>
     public static bool Available
     {
-        get { return IsLoggedIn || ClientLoggedIn; }
+        get { return IsLoggedIn || ClientPlayable; }
     }
 
     public static ResolvedSong Resolve(SongRequest request)
@@ -337,14 +340,11 @@ internal static class QQMusic
     }
 
     /// <summary>从客户端 cookie 行里提取 uin / key / 播放要用的 cookie（纯函数，便于离线测试）。</summary>
-    internal static QQMusicClientSession BuildClientSession(IEnumerable<SqliteRow> rows)
+    internal static QQMusicClientSession BuildClientSession(IEnumerable<SqliteRow> rows, long nowUnixSeconds = 0, string preferredUin = "")
     {
         if (rows == null) return null;
 
-        var uin = "";
-        var hasKey = false;
-        var pairs = new List<string>();
-
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in rows)
         {
             if (row == null || row.Text == null || row.Text.Length < 2) continue;
@@ -352,17 +352,59 @@ internal static class QQMusic
             var value = row.Text[1] ?? "";
             if (name.Length == 0 || value.Length == 0) continue;
 
-            if (name == "pt2gguin" || name == "uin" || name == "p_uin")
+            var host = row.Text.Length > 2 ? (row.Text[2] ?? "") : "";
+            if (host.Length > 0 && host.IndexOf("qq.com", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+            var expires = row.Text.Length > 3 ? (row.Text[3] ?? "") : "";
+            if (!string.IsNullOrEmpty(expires) && long.TryParse(expires, out var expireRaw) && expireRaw > 0)
             {
-                var normalized = NormalizeUin(value);
-                if (normalized.Length > 0 && normalized != "0") uin = normalized;
-            }
-            else if (name == "qm_keyst" || name == "qqmusic_key" || name == "qqmusic_key_2")
-            {
-                hasKey = true;
+                // Chromium 存的是 1601 起的微秒；老格式可能是 Unix 秒
+                var expireUnix = expireRaw > 100000000000L
+                    ? expireRaw / 1000000 - 11644473600L
+                    : expireRaw;
+                if (nowUnixSeconds > 0 && expireUnix > 0 && expireUnix < nowUnixSeconds) continue;
             }
 
-            if (IsClientCookieForPlayback(name)) pairs.Add(name + "=" + value);
+            values[name] = value;
+        }
+
+        var uin = "";
+        foreach (var name in new[] { "uin", "p_uin", "pt2gguin", "wxuin", "luin" })
+        {
+            string raw;
+            if (!values.TryGetValue(name, out raw)) continue;
+            var normalized = NormalizeUin(raw);
+            if (normalized.Length == 0 || normalized == "0") continue;
+            if (uin.Length == 0) uin = normalized;
+            if (!string.IsNullOrEmpty(preferredUin) &&
+                string.Equals(normalized, preferredUin, StringComparison.Ordinal))
+            {
+                uin = normalized;
+                break;
+            }
+        }
+
+        var hasKey = values.ContainsKey("qm_keyst") ||
+                     values.ContainsKey("qqmusic_key") ||
+                     values.ContainsKey("qqmusic_key_2");
+
+        var pairs = new List<string>();
+        foreach (var name in new[]
+        {
+            "uin", "p_uin", "pt2gguin", "wxuin", "luin",
+            "qm_keyst", "qqmusic_key", "qqmusic_key_2", "psrf_musickey_createtime"
+        })
+        {
+            string value;
+            if (!values.TryGetValue(name, out value)) continue;
+
+            // 多账号 cookie 库可能同时有 A/B 的 uin：只带选中账号的那一条
+            if (IsUinCookie(name) && uin.Length > 0 &&
+                !string.Equals(NormalizeUin(value), uin, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            pairs.Add(name + "=" + value);
         }
 
         return new QQMusicClientSession
@@ -373,29 +415,10 @@ internal static class QQMusic
         };
     }
 
-    private static bool IsClientCookieForPlayback(string name)
+    private static bool IsUinCookie(string name)
     {
-        switch (name)
-        {
-            case "uin":
-            case "p_uin":
-            case "pt2gguin":
-            case "qm_keyst":
-            case "qqmusic_key":
-            case "qqmusic_key_2":
-            case "psrf_musickey_createtime":
-            case "psrf_access_token_expiresAt":
-            case "psrf_qqopenid":
-            case "psrf_qqunionid":
-            case "psrf_qqrefresh_token":
-            case "psrf_qqaccess_token":
-            case "skey":
-            case "p_skey":
-            case "euin":
-                return true;
-            default:
-                return false;
-        }
+        return name == "uin" || name == "p_uin" || name == "pt2gguin" ||
+               name == "wxuin" || name == "luin";
     }
 
     /// <summary>从 QQ 登录 cookie 里拿 uin（cookie 里常写成 o0123456789）。</summary>
