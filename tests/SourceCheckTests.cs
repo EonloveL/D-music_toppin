@@ -17,6 +17,35 @@ namespace MusicToppin.Tests
                 new SqliteRow { Text = new[] { "unrelated", "x" } }
             };
 
+            var key = System.Convert.FromBase64String(
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+            TestRun.Check(NeteaseClient.AesGcmDecrypt(key, System.Convert.FromBase64String(
+                "djEwAAECAwQFBgcICQoLBE2ZUIyg703MDcLOKWcPru88XKsF+WT25/l/iA==")) == "COOKIE-VALUE",
+                "Chromium cookie：v10 AES-GCM 解密");
+            TestRun.Check(NeteaseClient.AesGcmDecrypt(key, System.Convert.FromBase64String(
+                "djExAAECAwQFBgcICQoLBE2ZUIyg703MDcLOKWcPru88XKsF+WT25/l/iA==")) == "COOKIE-VALUE",
+                "Chromium cookie：v11 AES-GCM 解密");
+
+            var mapped = SourceCheck.MapQQCookieRow(new SqliteRow
+            {
+                Text = new[] { "qm_keyst", "", "binary-placeholder", ".qq.com", "0" },
+                Blob = System.Convert.FromBase64String(
+                    "djEwAAECAwQFBgcICQoLBE2ZUIyg703MDcLOKWcPru88XKsF+WT25/l/iA==")
+            }, true, key);
+            TestRun.Check(mapped != null && mapped.Text[0] == "qm_keyst" &&
+                          mapped.Text[1] == "COOKIE-VALUE" &&
+                          mapped.Text[2] == ".qq.com" && mapped.Text[3] == "0",
+                          "Chromium cookie：五列映射 + v10 解密");
+
+            var oldSchema = SourceCheck.MapQQCookieRow(new SqliteRow
+            {
+                Text = new[] { "uin", "o123456" }
+            }, false, null);
+            TestRun.Check(oldSchema != null && oldSchema.Text[0] == "uin" &&
+                          oldSchema.Text[1] == "o123456" &&
+                          oldSchema.Text[2] == "" && oldSchema.Text[3] == "",
+                          "Chromium cookie：旧库无 host/expires 列");
+
             var session = QQMusic.BuildClientSession(rows);
             TestRun.Check(session != null && session.Uin == "123456", "QQ 客户端：uin 去 o 前缀");
             TestRun.Check(session != null && session.HasKey, "QQ 客户端：识别 qm_keyst");
@@ -47,6 +76,14 @@ namespace MusicToppin.Tests
             TestRun.Check(crossHost != null && crossHost.Uin == "222222" &&
                           crossHost.Cookie.Contains("qm_keyst=GOOD") && !crossHost.Cookie.Contains("BAD"),
                           "QQ 客户端：过滤非 QQ 域");
+
+            var spoofed = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "uin", "555555", "evilqq.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "SPOOF", "qq.com.evil.com", "0" } }
+            });
+            TestRun.Check(spoofed != null && spoofed.Uin == "" && !spoofed.HasKey,
+                          "QQ 客户端：拒绝伪装域名");
 
             var expired = QQMusic.BuildClientSession(new List<SqliteRow>
             {

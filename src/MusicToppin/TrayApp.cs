@@ -66,7 +66,7 @@ internal sealed class TrayApp : ApplicationContext
         Netease.Cookie = _settings.NeteaseCookie ?? "";
         QQMusic.Cookie = _settings.QQMusicCookie ?? "";
         QQMusic.Uin = _settings.QQMusicUin ?? "";
-        QQMusic.ClientLoggedIn = SourceCheck.IsQQMusicClientLoggedIn();
+        QQMusic.ClientLoggedIn = false; // 延迟到后台检测，避免启动时同步读 cookie 库
         QQMusic.ClientPlayable = false;
         WindowPlayers.MediaKeysEnabled = !_settings.DisableMediaKeys;
         _noBiliLogin = Environment.GetCommandLineArgs().Any(a => a.Equals("--no-bili-login", StringComparison.OrdinalIgnoreCase));
@@ -403,9 +403,8 @@ internal sealed class TrayApp : ApplicationContext
             sourceTimer.Start();
         }
 
-        // 只登录 QQ 客户端时，延迟异步读一次客户端 cookie，避免拖慢托盘启动
-        if (!_settings.QQMusicClientDisabled && QQMusic.ClientLoggedIn &&
-            (string.IsNullOrWhiteSpace(QQMusic.Cookie) || string.IsNullOrWhiteSpace(QQMusic.Uin)))
+        // 应用内没登录 QQ 时，延迟到后台检测并导入一次客户端会话，避免启动卡顿
+        if (!_settings.QQMusicClientDisabled && !QQMusic.IsLoggedIn)
         {
             var qqTimer = new System.Windows.Forms.Timer { Interval = 1600 };
             qqTimer.Tick += async (_, _) =>
@@ -413,16 +412,32 @@ internal sealed class TrayApp : ApplicationContext
                 qqTimer.Stop();
                 qqTimer.Dispose();
 
-                var qqSession = await Task.Run(() => SourceCheck.ImportQQMusicClientSession());
-                if (qqSession == null || !qqSession.HasKey ||
-                    string.IsNullOrWhiteSpace(qqSession.Uin) || string.IsNullOrWhiteSpace(qqSession.Cookie))
+                var probe = await Task.Run(() =>
                 {
-                    Logger.Write("qq: client session not importable");
-                    return;
-                }
+                    var session = SourceCheck.ImportQQMusicClientSession();
+                    var loggedIn = session != null &&
+                        (session.HasKey || !string.IsNullOrEmpty(session.Uin));
+                    // 只读到 uin、没读到 key 时也提示“客户端已登录”，方便定位
+                    if (!loggedIn && SourceCheck.IsQQMusicClientLoggedIn()) loggedIn = true;
+                    return new { Session = session, LoggedIn = loggedIn };
+                });
 
                 _ui.Post(_ =>
                 {
+                    // 用户在延迟窗口里刚完成应用内登录时，以用户登录为准
+                    if (QQMusic.IsLoggedIn) return;
+
+                    QQMusic.ClientLoggedIn = probe.LoggedIn;
+
+                    var qqSession = probe.Session;
+                    if (qqSession == null || !qqSession.HasKey ||
+                        string.IsNullOrWhiteSpace(qqSession.Uin) || string.IsNullOrWhiteSpace(qqSession.Cookie))
+                    {
+                        Logger.Write("qq: client session not importable");
+                        RefreshSourceStatus();
+                        return;
+                    }
+
                     QQMusic.Cookie = qqSession.Cookie;
                     QQMusic.Uin = qqSession.Uin;
                     QQMusic.ClientPlayable = true;
@@ -3115,7 +3130,7 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         if (_itemNeteaseLogout != null) _itemNeteaseLogout.Enabled = !string.IsNullOrWhiteSpace(_settings.NeteaseCookie);
-        if (_itemQqLogout != null) _itemQqLogout.Enabled = !string.IsNullOrWhiteSpace(_settings.QQMusicCookie);
+        if (_itemQqLogout != null) _itemQqLogout.Enabled = QQMusic.IsLoggedIn || QQMusic.ClientPlayable;
     }
 
     private void SyncNeteaseFromClient()
@@ -4878,8 +4893,10 @@ internal sealed class TrayApp : ApplicationContext
             ? (string.IsNullOrWhiteSpace(_settings.NeteaseNick) ? "已登录" : "已登录 " + _settings.NeteaseNick)
             : "游客"));
         parts.Add("QQ 音乐：" + (QQMusic.IsLoggedIn
-            ? "已登录"
-            : (QQMusic.ClientLoggedIn ? "客户端已登录（应用内未登录）" : "未登录")));
+            ? (string.IsNullOrWhiteSpace(_settings.QQMusicCookie) ? "已登录（客户端会话）" : "已登录")
+            : (QQMusic.ClientLoggedIn
+                ? (_settings.QQMusicClientDisabled ? "客户端会话已停用" : "客户端已登录（未取到 key）")
+                : "未登录")));
         return string.Join("　·　", parts);
     }
 

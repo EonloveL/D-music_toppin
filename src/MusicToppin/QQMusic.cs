@@ -353,7 +353,7 @@ internal static class QQMusic
             if (name.Length == 0 || value.Length == 0) continue;
 
             var host = row.Text.Length > 2 ? (row.Text[2] ?? "") : "";
-            if (host.Length > 0 && host.IndexOf("qq.com", StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (host.Length > 0 && !IsQqHost(host)) continue;
 
             var expires = row.Text.Length > 3 ? (row.Text[3] ?? "") : "";
             if (!string.IsNullOrEmpty(expires) && long.TryParse(expires, out var expireRaw) && expireRaw > 0)
@@ -413,6 +413,14 @@ internal static class QQMusic
             HasKey = hasKey,
             Cookie = string.Join("; ", pairs)
         };
+    }
+
+    /// <summary>严格判断 cookie 域：qq.com / .qq.com / *.qq.com，不能是 evilqq.com。</summary>
+    private static bool IsQqHost(string host)
+    {
+        host = host.Trim().TrimStart('.');
+        return string.Equals(host, "qq.com", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".qq.com", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsUinCookie(string name)

@@ -28,6 +28,8 @@ $sources = @(
     'Danmaku.cs',
     'SuperChatPolicy.cs',
     'Netease.cs',
+    'NeteaseClient.cs',
+    'SourceCheck.cs',
     'IniFile.cs',
     'QQMusic.cs',
     'Bilibili.cs',

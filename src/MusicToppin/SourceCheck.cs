@@ -231,8 +231,17 @@ internal static class SourceCheck
             foreach (var path in candidates)
             {
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
-                var key = NeteaseClient.ReadAesKey(File.ReadAllText(path));
-                if (key != null) return key;
+
+                // 单个候选文件损坏时只跳过它，继续试后面的 LocalPrefs/父目录
+                try
+                {
+                    var key = NeteaseClient.ReadAesKey(File.ReadAllText(path));
+                    if (key != null) return key;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Write("sourcecheck qq key candidate: " + ex.Message);
+                }
             }
         }
         catch (Exception ex)
@@ -255,37 +264,23 @@ internal static class SourceCheck
             var rows = Sqlite.Query(temp,
                 "SELECT name, value, encrypted_value, host_key, expires_utc FROM cookies", blobColumn: 2);
             var hasMeta = rows.Count > 0;
+
             if (rows.Count == 0)
             {
                 // 老版本没有 host_key/expires_utc 列
                 rows = Sqlite.Query(temp, "SELECT name, value, encrypted_value FROM cookies", blobColumn: 2);
+                hasMeta = false;
             }
             if (rows.Count == 0)
             {
                 rows = Sqlite.Query(temp, "SELECT name, value FROM cookies");
+                hasMeta = false;
             }
 
             foreach (var row in rows)
             {
-                if (row == null || row.Text == null || row.Text.Length == 0) continue;
-                var name = row.Text[0] ?? "";
-                var value = row.Text.Length > 1 ? (row.Text[1] ?? "") : "";
-                if (string.IsNullOrEmpty(value) && row.Blob != null && row.Blob.Length > 0 && key != null)
-                {
-                    value = NeteaseClient.AesGcmDecrypt(key, row.Blob);
-                }
-                if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(value)) continue;
-
-                result.Add(new SqliteRow
-                {
-                    Text = new[]
-                    {
-                        name,
-                        value,
-                        hasMeta && row.Text.Length > 2 ? (row.Text[2] ?? "") : "",
-                        hasMeta && row.Text.Length > 3 ? (row.Text[3] ?? "") : ""
-                    }
-                });
+                var mapped = MapQQCookieRow(row, hasMeta, key);
+                if (mapped != null) result.Add(mapped);
             }
         }
         catch (Exception ex)
@@ -301,6 +296,35 @@ internal static class SourceCheck
     }
 
 
+
+    /// <summary>
+    /// 把一条 cookie 行映射成 {name, value, host, expires}。
+    /// 五列查询顺序是 name, value, encrypted_value, host_key, expires_utc；
+    /// encrypted_value 同时在 Text[2] 和 Blob 里，但只能用 Blob 解密。
+    /// </summary>
+    internal static SqliteRow MapQQCookieRow(SqliteRow row, bool hasMeta, byte[] key)
+    {
+        if (row == null || row.Text == null || row.Text.Length == 0) return null;
+
+        var name = row.Text[0] ?? "";
+        var value = row.Text.Length > 1 ? (row.Text[1] ?? "") : "";
+        if (string.IsNullOrEmpty(value) && row.Blob != null && row.Blob.Length > 0 && key != null)
+        {
+            value = NeteaseClient.AesGcmDecrypt(key, row.Blob);
+        }
+        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(value)) return null;
+
+        return new SqliteRow
+        {
+            Text = new[]
+            {
+                name,
+                value,
+                hasMeta && row.Text.Length > 3 ? (row.Text[3] ?? "") : "",
+                hasMeta && row.Text.Length > 4 ? (row.Text[4] ?? "") : ""
+            }
+        };
+    }
 
     /// <summary>QQ 音乐按 QQ 号建用户目录：UserData\&lt;QQ号&gt;\…，有就是登录过。</summary>
     private static string FindQQMusicAccount(string dataDir)
