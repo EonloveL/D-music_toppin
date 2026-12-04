@@ -165,8 +165,8 @@ internal static class SourceCheck
     {
         try
         {
-            var preferredUin = IniFile.Read(
-                Path.Combine(dataDir, "ComData", "qmcomdata.ini"), "SectQMAPI", "uin");
+            var preferredUin = QQMusic.NormalizeUin(IniFile.Read(
+                Path.Combine(dataDir, "ComData", "qmcomdata.ini"), "SectQMAPI", "uin"));
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
             // 新版/旧版 QQ 音乐的 CEF 目录布局都试一遍
@@ -200,7 +200,9 @@ internal static class SourceCheck
                         return session;
                     }
 
-                    if (best == null || (session.HasKey && !best.HasKey)) best = session;
+                    var playable = session.HasKey && !string.IsNullOrEmpty(session.Uin);
+                    var bestPlayable = best != null && best.HasKey && !string.IsNullOrEmpty(best.Uin);
+                    if (best == null || (playable && !bestPlayable)) best = session;
                 }
             }
 
