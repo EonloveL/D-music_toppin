@@ -59,6 +59,19 @@ namespace MusicToppin.Tests
             var trialInfo = Netease.ParsePlayUrlInfo(trialJson);
             TestRun.Check(trialInfo != null && trialInfo.Trial && trialInfo.Url.Length > 0, "取流：试听标记");
 
+            var emptyTrialJson =
+                "{\"data\":[{\"id\":1330348068,\"url\":\"http://m801.music.126.net/a.mp3\",\"br\":320000,\"code\":200," +
+                "\"freeTrialInfo\":{}}],\"code\":200}";
+            var emptyTrial = Netease.ParsePlayUrlInfo(emptyTrialJson);
+            TestRun.Check(emptyTrial != null && !emptyTrial.Trial, "取流：空 freeTrialInfo 对象不算试听");
+
+            var zeroTrialJson =
+                "{\"data\":[{\"id\":1330348068,\"url\":\"http://m801.music.126.net/a.mp3\",\"br\":320000,\"code\":200," +
+                "\"freeTrialInfo\":{\"start\":0,\"end\":0}}],\"code\":200}";
+            var zeroTrial = Netease.ParsePlayUrlInfo(zeroTrialJson);
+            TestRun.Check(zeroTrial != null && !zeroTrial.Trial, "取流：end=0 不算试听");
+
+
             var vipJson =
                 "{\"data\":[{\"id\":185809,\"url\":null,\"br\":0,\"code\":404,\"size\":0}],\"code\":200}";
             TestRun.Check(Netease.ParsePlayerUrl(vipJson) == null, "取流：无版权 code=404 → null");

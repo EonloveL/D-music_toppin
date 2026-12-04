@@ -172,7 +172,10 @@ internal static class Netease
         {
             // fee=1/4 且当前登录不可用时，outer 端点通常给的就是试听；直接跳过，别等响 45 秒
             var previewLikely = (fee == 1 || fee == 4) && !IsUsable;
-            if (!previewLikely) url = OuterUrl(id, duration);
+
+            // 接口已标试听但没给 url（如默认歌单不知道 fee），时长又未知时无法用体积判断，宁可跳过
+            var trialUnknownLength = info != null && info.Trial && duration <= TimeSpan.Zero;
+            if (!previewLikely && !trialUnknownLength) url = OuterUrl(id, duration);
         }
         if (string.IsNullOrEmpty(url)) return null;
 
@@ -382,11 +385,11 @@ internal static class Netease
         var url = first["url"] != null ? (first["url"].AsString ?? "") : "";
         var trialNode = first["freeTrialInfo"];
         var trial = trialNode != null && !trialNode.IsNull;
-        if (trial && trialNode.Kind == JsonKind.Object &&
-            trialNode["end"] != null && trialNode["end"].AsInt <= 0)
+        if (trial && trialNode.Kind == JsonKind.Object)
         {
-            // 空对象或 end=0 不是有效试听段
-            trial = false;
+            // 空对象（没有 end）或 end<=0 不是有效试听段
+            var end = trialNode["end"];
+            if (end == null || end.AsInt <= 0) trial = false;
         }
         return new PlayUrlInfo
         {
