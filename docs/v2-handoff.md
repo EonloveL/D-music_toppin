@@ -15,7 +15,7 @@
 | 最新提交 | 见 `git log -1` |
 | 构建 | `powershell -ExecutionPolicy Bypass -File .\build.ps1`（**不需要 .NET SDK**，首次自动下载工具链到 `.cache\nuget`） |
 | 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（364 项，退出码 0 = 全过） |
-| 产物 | `build\MusicToppin-Setup.exe`（约 1578 KB）、`build\app\`（主程序约 688 KB） |
+| 产物 | `build\MusicToppin-Setup.exe`（约 1578 KB）、`build\app\`（主程序约 689 KB） |
 | 运行 | 装好后从托盘启动；调试直接跑 `build\app\MusicToppin.exe` |
 
 **重要**：项目是 `.NET Framework 4.8` + 直接调 Roslyn `csc`（**不是** `dotnet build`，仓库里的 `MusicToppin.csproj` 是历史遗留，不要用它构建）。
