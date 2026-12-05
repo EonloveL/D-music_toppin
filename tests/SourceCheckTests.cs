@@ -113,6 +113,16 @@ namespace MusicToppin.Tests
                           allIncluded.Cookie.Contains("pgv_pvid=TRACK"),
                           "QQ 客户端：QQ 域 cookie 全带上（ptcz/RK 也算可播放 token）");
 
+            var noRefresh = QQMusic.BuildClientSession(new List<SqliteRow>
+            {
+                new SqliteRow { Text = new[] { "uin", "444444", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "qm_keyst", "KEY", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "psrf_qqrefresh_token", "SECRET", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "psrf_qqaccess_token", "SECRET2", ".qq.com", "0" } }
+            });
+            TestRun.Check(noRefresh != null && !noRefresh.Cookie.Contains("SECRET"),
+                          "QQ 客户端：不带 refresh/access token");
+
             var empty = QQMusic.BuildClientSession(new List<SqliteRow>());
             TestRun.Check(empty != null && empty.Uin == "" && !empty.HasKey && empty.Cookie == "", "QQ 客户端：空 cookie 库");
 

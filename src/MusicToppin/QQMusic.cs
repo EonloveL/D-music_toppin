@@ -385,8 +385,14 @@ internal static class QQMusic
         }
 
         // QQ 登录态有很多种 cookie（pt2gguin、ptcz、RK、p_skey、qm_keyst 等），
-        // 不同版本/登录方式放的 key 不一样；只要域是 QQ 且没过期就全带上，
-        // 让 vkey 接口自己决定用哪个 ticket。
+        // 不同版本/登录方式放的 key 不一样；只要域是 QQ 且没过期就带上，
+        // 让 vkey 接口自己决定用哪个 ticket。刷新/访问令牌不带，避免扩大泄露面。
+        var denyList = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "psrf_qqrefresh_token",
+            "psrf_qqaccess_token"
+        };
+
         var hasKey = values.ContainsKey("qm_keyst") ||
                      values.ContainsKey("qqmusic_key") ||
                      values.ContainsKey("qqmusic_key_2") ||
@@ -400,6 +406,7 @@ internal static class QQMusic
         {
             var name = kv.Key;
             var value = kv.Value;
+            if (denyList.Contains(name)) continue;
 
             // 多账号 cookie 库可能同时有 A/B 的 uin：只带选中账号的那一条
             if (IsUinCookie(name) && uin.Length > 0 &&
