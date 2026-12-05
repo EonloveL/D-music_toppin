@@ -14,7 +14,7 @@ namespace MusicToppin.Tests
                 new SqliteRow { Text = new[] { "pt2gguin", "o123456" } },
                 new SqliteRow { Text = new[] { "qm_keyst", "KEY" } },
                 new SqliteRow { Text = new[] { "psrf_musickey_createtime", "1700000000" } },
-                new SqliteRow { Text = new[] { "unrelated", "x" } }
+                new SqliteRow { Text = new[] { "unrelated", "x", ".example.com", "0" } }
             };
 
             var key = System.Convert.FromBase64String(
@@ -51,7 +51,7 @@ namespace MusicToppin.Tests
             TestRun.Check(session != null && session.HasKey, "QQ 客户端：识别 qm_keyst");
             TestRun.Check(session != null && session.Cookie.Contains("qm_keyst=KEY") &&
                           session.Cookie.Contains("pt2gguin=o123456") &&
-                          !session.Cookie.Contains("unrelated"), "QQ 客户端：只带播放需要的 cookie");
+                          !session.Cookie.Contains("unrelated"), "QQ 客户端：非 QQ 域 cookie 不带");
 
             var noKey = QQMusic.BuildClientSession(new List<SqliteRow>
             {
@@ -100,14 +100,18 @@ namespace MusicToppin.Tests
             }, preferredUin: "222222");
             TestRun.Check(preferred != null && preferred.Uin == "222222", "QQ 客户端：优先当前账号");
 
-            var sensitive = QQMusic.BuildClientSession(new List<SqliteRow>
+            var allIncluded = QQMusic.BuildClientSession(new List<SqliteRow>
             {
                 new SqliteRow { Text = new[] { "uin", "444444", ".qq.com", "0" } },
-                new SqliteRow { Text = new[] { "qm_keyst", "KEY", ".qq.com", "0" } },
-                new SqliteRow { Text = new[] { "psrf_qqrefresh_token", "SECRET", ".qq.com", "0" } },
-                new SqliteRow { Text = new[] { "skey", "SECRET2", ".qq.com", "0" } }
+                new SqliteRow { Text = new[] { "ptcz", "TICKET", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "RK", "RKVAL", ".qq.com", "0" } },
+                new SqliteRow { Text = new[] { "pgv_pvid", "TRACK", ".qq.com", "0" } }
             });
-            TestRun.Check(sensitive != null && !sensitive.Cookie.Contains("SECRET"), "QQ 客户端：不带 refresh/skey");
+            TestRun.Check(allIncluded != null && allIncluded.HasKey &&
+                          allIncluded.Cookie.Contains("ptcz=TICKET") &&
+                          allIncluded.Cookie.Contains("RK=RKVAL") &&
+                          allIncluded.Cookie.Contains("pgv_pvid=TRACK"),
+                          "QQ 客户端：QQ 域 cookie 全带上（ptcz/RK 也算可播放 token）");
 
             var empty = QQMusic.BuildClientSession(new List<SqliteRow>());
             TestRun.Check(empty != null && empty.Uin == "" && !empty.HasKey && empty.Cookie == "", "QQ 客户端：空 cookie 库");

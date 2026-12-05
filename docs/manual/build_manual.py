@@ -2,9 +2,9 @@
 """Build the user-facing Music Toppin manual."""
 import os
 
-VERSION = "1.11.1"
+VERSION = "1.11.2"
 DATE_DISPLAY = "2026 年 12 月"
-DATE_ISO = "2026-12-04"
+DATE_ISO = "2026-12-06"
 from docx import Document
 from docx.shared import Cm, Pt, RGBColor, Emu
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
@@ -833,7 +833,7 @@ faqs = [
         "OBS 添加音频输入采集，设备选 CABLE Output；本地扬声器不受影响。",
     ]),
     ("只登录 QQ 音乐，为什么点歌走了网易云/只播一小段？", [
-        "v1.11.1 起自动路由会优先使用真正可用的登录平台；网易云登录失效时不会再抢占优先。",
+        "v1.11.2 起自动路由会优先使用真正可用的登录平台；网易云登录失效时不会再抢占优先。",
         "QQ 音乐客户端已登录时会自动读取客户端会话；如果仍失败，请在应用内「曲源 → QQ 音乐：登录」扫码一次。",
         "网易云返回试听片段时现在会直接跳过并尝试下一个平台，不会再播一小段就切。",
     ]),

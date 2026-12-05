@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## v1.11.2（2026-12-06）
+
+### 修复
+
+- **QQ 音乐客户端登录态真正导入可用**：读取 `WebkitCachePath.ini` 中的可配置缓存路径；不再只认 `qm_keyst`/`qqmusic_key`，而是把 `.qq.com` / `.ptlogin2.qq.com` 域下的登录 cookie（`pt2gguin`、`ptcz`、`RK` 等）全部用于 vkey 取流，解决部分 QQ 音乐版本“显示登录但取不到流”的问题。
+
 ## v1.11.1（2026-12-04）
 
 ### 修复

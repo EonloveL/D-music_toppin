@@ -182,12 +182,26 @@ internal static class SourceCheck
                 Path.Combine(dataDir, "ComData", "qmcomdata.ini"), "SectQMAPI", "uin"));
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            // 新版/旧版 QQ 音乐的 CEF 目录布局都试一遍
-            var roots = new[]
+            // 新版 QQ 音乐会把缓存路径写在 WebkitCachePath.ini 里（可配置到其它盘）
+            var roots = new List<string>();
+            var cachePathIni = Path.Combine(dataDir, "WebkitCachePath.ini");
+            if (File.Exists(cachePathIni))
             {
-                Path.Combine(dataDir, "QQMusicCache", "WebkitCache"),
-                Path.Combine(dataDir, "WebkitCache")
-            };
+                try
+                {
+                    var configured = IniFile.Read(cachePathIni, "WebkitCache", "Path");
+                    if (!string.IsNullOrWhiteSpace(configured))
+                    {
+                        if (!Path.IsPathRooted(configured)) configured = Path.Combine(dataDir, configured);
+                        if (Directory.Exists(configured)) roots.Add(configured);
+                    }
+                }
+                catch { }
+            }
+
+            // 默认布局兜底
+            roots.Add(Path.Combine(dataDir, "QQMusicCache", "WebkitCache"));
+            roots.Add(Path.Combine(dataDir, "WebkitCache"));
 
             QQMusicClientSession best = null;
             foreach (var cacheRoot in roots)
@@ -197,6 +211,8 @@ internal static class SourceCheck
                 foreach (var profile in Directory.GetDirectories(cacheRoot))
                 {
                     var cookiesPath = Path.Combine(profile, "Cookies");
+                    var networkCookiesPath = Path.Combine(profile, "Network", "Cookies");
+                    if (!File.Exists(cookiesPath)) cookiesPath = networkCookiesPath;
                     if (!File.Exists(cookiesPath)) continue;
 
                     var key = ReadChromiumKey(profile, dataDir);
