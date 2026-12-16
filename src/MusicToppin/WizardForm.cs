@@ -809,9 +809,9 @@ internal sealed class WizardForm : Form
         AddRich(box, "", _body, BodyInk);
 
         AddRich(box, "二、两条读取通道", _h1, Ink);
-        AddRich(box, "① SMTC（Windows「正在播放」）：Edge / Chrome 网页音乐、B 站视频、Spotify、Apple Music、Windows 媒体播放器。能拿到歌名、歌手、进度和播放状态。", _body, BodyInk);
-        AddRich(box, "② 窗口标题 + 按进程音频会话：网易云、QQ 音乐、酷狗、酷我、咪咕、PotPlayer、foobar2000、AIMP、MusicBee 等。能拿到歌名/歌手，没有进度；用该进程是否在出声判断播放/暂停。", _body, BodyInk);
-        AddRich(box, "选源带滞回：当前源还在就保持，换源要连续两拍确认，避免暂停的浏览器和正在放歌的网易云来回跳。", _body, SubInk);
+        AddRich(box, "① SMTC（Windows「正在播放」）：Edge / Chrome 网页音乐、B 站视频、Spotify、Apple Music、新版网易云音乐、Windows 媒体播放器。能拿到歌名、歌手、进度和播放状态。", _body, BodyInk);
+        AddRich(box, "② 窗口标题 + 按进程音频会话：旧版网易云、QQ 音乐、酷狗、酷我、咪咕、PotPlayer、foobar2000、AIMP、MusicBee 等。能拿到歌名/歌手，没有进度；用该进程是否在出声判断播放/暂停。", _body, BodyInk);
+        AddRich(box, "选源带滞回：当前源还在就保持，换源要连续两拍确认；SMTC 正在出声时优先用 SMTC，SMTC 取不到信息再自动降级到窗口标题通道。", _body, SubInk);
         AddRich(box, "", _body, BodyInk);
 
         AddRich(box, "三、卡片显示", _h1, Ink);
@@ -883,7 +883,7 @@ internal sealed class WizardForm : Form
         AddRich(box, "", _body, BodyInk);
 
         AddRich(box, "为什么没有进度条？", _h2, Ink);
-        AddRich(box, "窗口标题通道拿不到时长；Apple Music 的 SMTC 也会把时长报成 0。卡片会自动隐藏进度条，这是系统限制，不是故障。", _body, BodyInk);
+        AddRich(box, "窗口标题通道拿不到时长；Apple Music 的 SMTC 也会把时长报成 0。新版网易云音乐等支持 SMTC 的播放器会优先走 SMTC 拿到进度；卡片拿不到时长时会自动隐藏进度条，这是系统限制，不是故障。", _body, BodyInk);
         AddRich(box, "", _body, BodyInk);
 
         AddRich(box, "歌停了卡片还不消失？", _h2, Ink);

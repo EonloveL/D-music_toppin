@@ -2,11 +2,11 @@ namespace MusicToppin;
 
 /// <summary>
 /// 双通道「正在播放」采集：
-///   ① SMTC —— 浏览器 / Spotify / Apple Music / 部分播放器，有进度、有播放状态
-///   ② 窗口标题 + 按进程音频会话 —— 网易云、QQ音乐等不注册 SMTC 的桌面播放器
+///   ① SMTC —— 浏览器 / Spotify / Apple Music / 新版网易云音乐等支持 SMTC 的播放器
+///   ② 窗口标题 + 按进程音频会话 —— 旧版网易云、QQ音乐等不注册 SMTC（或 SMTC 取不到元数据）时的兜底
 ///
 /// 选源带滞回：已激活的源只要还在就保持，避免在「暂停的 SMTC」和「在放歌的窗口播放器」
-/// 之间来回跳，把历史记录和「已播 N 首」写脏。
+/// 之间来回跳，把历史记录和「已播 N 首」写脏；SMTC 正在出声时优先切到 SMTC。
 /// </summary>
 internal sealed class NowPlayingService : IDisposable
 {
@@ -99,8 +99,10 @@ internal sealed class NowPlayingService : IDisposable
             var smtc = await _smtc.ReadAsync();
             if (_disposed || generation != _pollGeneration) return;
 
-            // SMTC 正在放歌时就不必每拍都去枚举窗口 + 音频会话（那是这条通道最贵的部分）
-            var needWindow = smtc == null || !smtc.Value.Playing || _activeKind == SourceKind.Window;
+            // SMTC 正在放歌且有元数据时就不必每拍都去枚举窗口 + 音频会话（那是这条通道最贵的部分）；
+            // 如果 SMTC 没标题（还没加载/取不到），仍要读窗口通道以便自动降级。
+            var smtcHasTitle = smtc != null && smtc.Value.Title.Length > 0;
+            var needWindow = !smtcHasTitle || !smtc.Value.Playing || _activeKind == SourceKind.Window;
             var window = needWindow ? ReadFromWindow() : null;
             var value = Pick(smtc, window);
 
@@ -144,7 +146,9 @@ internal sealed class NowPlayingService : IDisposable
             LastChannel = "SMTC";
             return smtc;
         }
-        if (_activeKind == SourceKind.Window && windowAlive && (windowPlaying || !smtcPlaying))
+        // SMTC 正在出声时优先用 SMTC（有进度/时长；新版网易云也已支持），
+        // 只有 SMTC 暂停/没有元数据时才保留窗口标题通道。
+        if (_activeKind == SourceKind.Window && windowAlive && !smtcPlaying)
         {
             LastChannel = "窗口:" + _activePidLabel;
             return window;

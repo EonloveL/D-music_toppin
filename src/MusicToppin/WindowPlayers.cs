@@ -4,7 +4,8 @@ using System.Text;
 namespace MusicToppin;
 
 /// <summary>
-/// 窗口标题通道：网易云、QQ音乐等桌面播放器不注册 SMTC，但会把「歌名 - 歌手」写在窗口标题上。
+/// 窗口标题通道：旧版网易云、QQ音乐等不注册 SMTC（或 SMTC 取不到元数据）的桌面播放器，
+/// 会把「歌名 - 歌手」写在窗口标题上。
 /// 用 EnumWindows + 2 秒扫描缓存，避免每 500ms 枚举全系统进程（那会让 CPU 从 0.2% 涨到 1.5%）。
 /// </summary>
 internal static class WindowPlayers

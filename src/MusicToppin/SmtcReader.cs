@@ -4,7 +4,7 @@ namespace MusicToppin;
 
 /// <summary>
 /// 通道 1：Windows 系统级「正在播放」（SMTC）。
-/// 只覆盖实现了 SMTC 的应用：浏览器、Spotify、Apple Music、部分播放器。
+/// 覆盖实现了 SMTC 的应用：浏览器、Spotify、Apple Music、新版网易云音乐、部分播放器。
 /// </summary>
 internal sealed class SmtcReader : IDisposable
 {
