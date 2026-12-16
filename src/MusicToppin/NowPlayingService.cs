@@ -143,6 +143,8 @@ internal sealed class NowPlayingService : IDisposable
         // 1) 当前源还能用（还活着），优先保持
         if (_activeKind == SourceKind.Smtc && smtcAlive && (smtcPlaying || !windowPlaying))
         {
+            _candidateHits = 0;
+            _candidateKind = SourceKind.None;
             LastChannel = "SMTC";
             return smtc;
         }
@@ -150,6 +152,8 @@ internal sealed class NowPlayingService : IDisposable
         // 只有 SMTC 暂停/没有元数据时才保留窗口标题通道。
         if (_activeKind == SourceKind.Window && windowAlive && !smtcPlaying)
         {
+            _candidateHits = 0;
+            _candidateKind = SourceKind.None;
             LastChannel = "窗口:" + _activePidLabel;
             return window;
         }

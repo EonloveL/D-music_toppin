@@ -4649,6 +4649,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_settings.TaskbarLyricsEnabled)
         {
             EnsureTaskbarLyrics();
+            if (HasOwnPlayback && _activeSong != null) UpdateLyrics(_activeSong);
             RefreshOverlaySnapshot();
         }
         else
@@ -5261,7 +5262,8 @@ internal sealed class TrayApp : ApplicationContext
         }
         else
         {
-            LyricsService.Clear();
+            if (!LyricsWanted) LyricsService.Clear();
+            else if (HasOwnPlayback && _activeSong != null) UpdateLyrics(_activeSong);
             // 离开浏览器源样式后，若没显式开「直播叠加层」就停掉服务器，不白占端口
             if (!_settings.Overlay && _overlay != null) StopOverlay();
             if (_settings.Visible && !_hud.Visible)

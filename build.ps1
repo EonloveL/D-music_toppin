@@ -156,7 +156,7 @@ try
 {
     $names = @($zip.Entries | ForEach-Object { $_.FullName })
     foreach ($required in @('MusicToppin.exe', 'Uninstall.exe', 'BrotliSharpLib.dll',
-                            'Microsoft.Web.WebView2.Core.dll',
+                            'LICENSE', 'Microsoft.Web.WebView2.Core.dll',
                             'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'))
     {
         if ($names -notcontains $required)

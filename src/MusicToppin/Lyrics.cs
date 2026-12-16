@@ -127,7 +127,7 @@ internal static class LyricsService
                 return;
             }
 
-            if (key == _key && (_lines.Count > 0 || _failedKey == key || _loadingKey == key))
+            if (key == _key && (_lines.Count > 0 || _failedKey == key || _loadingKey == key || Cache.ContainsKey(key)))
             {
                 _title = title ?? "";
                 _artist = artist ?? "";

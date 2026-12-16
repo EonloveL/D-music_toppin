@@ -17,6 +17,8 @@ internal sealed class TaskbarLyricsForm : Form
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTTRANSPARENT = -1;
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -45,6 +47,9 @@ internal sealed class TaskbarLyricsForm : Form
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
 
     private TaskbarLyricsState _state = new TaskbarLyricsState();
     private string _stateKey = "";
@@ -83,6 +88,31 @@ internal sealed class TaskbarLyricsForm : Form
             cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
             return cp;
         }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        // WS_EX_TRANSPARENT 在顶层窗口上不足以保证点击穿透，显式把命中测试交给下层任务栏
+        if (m.Msg == WM_NCHITTEST)
+        {
+            m.Result = new IntPtr(HTTRANSPARENT);
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    private float GetScale(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd != IntPtr.Zero)
+            {
+                var dpi = GetDpiForWindow(hwnd);
+                if (dpi >= 96) return dpi / 96f;
+            }
+        }
+        catch { }
+        return Math.Max(1f, DeviceDpi / 96f);
     }
 
     /// <summary>由 TrayApp 每 500ms 推入一次（和 NowPlayingService 轮询同频）。</summary>
@@ -158,7 +188,7 @@ internal sealed class TaskbarLyricsForm : Form
         var fg = GetForegroundWindow();
         if (fg != IntPtr.Zero && fg != taskbar && IsFullscreenWindow(fg, screenBounds, taskbar)) return null;
 
-        var scale = Math.Max(1f, DeviceDpi / 96f);
+        var scale = GetScale(taskbar);
         var margin = (int)Math.Round(6 * scale);
         var taskbarMidY = taskbarRect.Top + (taskbarRect.Height - 2) / 2;
 
@@ -238,7 +268,7 @@ internal sealed class TaskbarLyricsForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-        var scale = Math.Max(1f, DeviceDpi / 96f);
+        var scale = GetScale(Handle);
         EnsureFonts(scale);
 
         var theme = HudRenderer.Theme ?? HudTheme.Default;
@@ -314,11 +344,17 @@ internal sealed class TaskbarLyricsForm : Form
         }
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e)
+    protected override void Dispose(bool disposing)
     {
-        _titleFont?.Dispose();
-        _artistFont?.Dispose();
-        _lyricFont?.Dispose();
-        base.OnFormClosed(e);
+        if (disposing)
+        {
+            _titleFont?.Dispose();
+            _artistFont?.Dispose();
+            _lyricFont?.Dispose();
+            _titleFont = null;
+            _artistFont = null;
+            _lyricFont = null;
+        }
+        base.Dispose(disposing);
     }
 }
