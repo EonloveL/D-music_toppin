@@ -25,6 +25,8 @@ $sources = @(
     'Json.cs',
     'Sqlite.cs',
     'ResolvedSong.cs',
+    'NowPlaying.cs',
+    'TaskbarLyricsModel.cs',
     'Danmaku.cs',
     'SuperChatPolicy.cs',
     'Netease.cs',

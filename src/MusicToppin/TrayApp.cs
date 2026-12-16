@@ -28,6 +28,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private NowPlaying _latest = NowPlaying.Empty;
     private DateTime _lastSessionUtc = DateTime.UtcNow;
+    private TaskbarLyricsForm _taskbarLyrics;
 
     private readonly ToolStripMenuItem _itemShow;
     private readonly ToolStripMenuItem _itemLock;
@@ -38,6 +39,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _itemOverwatch;
     private readonly ToolStripMenuItem _itemVinyl;
     private ToolStripMenuItem _itemSafeMedia;
+    private ToolStripMenuItem _itemTaskbarLyrics;
     private readonly ToolStripMenuItem _itemAutoStart;
 
     private static readonly (string Title, string Artist, int Seconds)[] DemoTracks =
@@ -299,6 +301,8 @@ internal sealed class TrayApp : ApplicationContext
         controlsMenu.DropDownItems.Add(_itemPlayerDevice);
         _itemVideoRequest = new ToolStripMenuItem("视频点播（BV 点歌）", null, (_, _) => ToggleVideoRequest()) { Checked = _settings.VideoRequestEnabled };
         controlsMenu.DropDownItems.Add(_itemVideoRequest);
+        _itemTaskbarLyrics = new ToolStripMenuItem("任务栏歌词（歌曲信息 / 歌词）", null, (_, _) => ToggleTaskbarLyrics()) { Checked = _settings.TaskbarLyricsEnabled };
+        controlsMenu.DropDownItems.Add(_itemTaskbarLyrics);
         _itemSafeMedia = new ToolStripMenuItem("反作弊保守模式（禁用媒体键切歌）", null, (_, _) => ToggleMediaKeys()) { Checked = _settings.DisableMediaKeys };
         controlsMenu.DropDownItems.Add(new ToolStripSeparator());
         controlsMenu.DropDownItems.Add(_itemSafeMedia);
@@ -378,6 +382,7 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         ApplyTheme();
+        if (_settings.TaskbarLyricsEnabled) EnsureTaskbarLyrics();
         RefreshSourceStatus();
 
         // 装了官方客户端就每次启动都同步一次（客户端换账号也能跟上）；没装才用已保存的 cookie
@@ -920,6 +925,7 @@ internal sealed class TrayApp : ApplicationContext
 
         HudRenderer.Theme = theme;
         _hud.Render();
+        if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) _taskbarLyrics.Invalidate();
     }
 
     private static Image Swatch(Color color)
@@ -1560,13 +1566,13 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         _service.SetOwnPlayback(np);
-        RefreshOverlaySnapshot();
         UpdateLyrics(song);
+        RefreshOverlaySnapshot();
     }
 
     private void UpdateLyrics(ResolvedSong song)
     {
-        if (_settings.Style != 3 || song == null)
+        if (!LyricsWanted || song == null)
         {
             LyricsService.Clear();
             return;
@@ -4306,6 +4312,8 @@ internal sealed class TrayApp : ApplicationContext
             Style = _settings.Style,
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
         };
+
+        RefreshTaskbarLyrics();
     }
 
     private static string ToHex(Color color)
@@ -4625,6 +4633,54 @@ internal sealed class TrayApp : ApplicationContext
         _tray.ShowBalloonTip(3000, "Music Toppin",
             _settings.LyricsEnabled ? "浏览器源歌词已开启：除极简样式外都会显示歌词。" : "浏览器源歌词已关闭。",
             ToolTipIcon.Info);
+    }
+
+    private bool LyricsWanted
+    {
+        get { return _settings.Style == 3 || _settings.TaskbarLyricsEnabled; }
+    }
+
+    private void ToggleTaskbarLyrics()
+    {
+        _settings.TaskbarLyricsEnabled = !_settings.TaskbarLyricsEnabled;
+        _settings.Save();
+        if (_itemTaskbarLyrics != null) _itemTaskbarLyrics.Checked = _settings.TaskbarLyricsEnabled;
+
+        if (_settings.TaskbarLyricsEnabled)
+        {
+            EnsureTaskbarLyrics();
+            RefreshOverlaySnapshot();
+        }
+        else
+        {
+            var bar = _taskbarLyrics;
+            _taskbarLyrics = null;
+            if (bar != null)
+            {
+                try { bar.Dispose(); } catch { }
+            }
+            if (_settings.Style != 3) LyricsService.Clear();
+            RefreshOverlaySnapshot();
+        }
+
+        _tray.ShowBalloonTip(2500, "Music Toppin",
+            _settings.TaskbarLyricsEnabled
+                ? "任务栏歌词已开启（会记住，下次启动继续显示）。"
+                : "任务栏歌词已关闭。",
+            ToolTipIcon.Info);
+    }
+
+    private void EnsureTaskbarLyrics()
+    {
+        if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) return;
+        _taskbarLyrics = new TaskbarLyricsForm();
+    }
+
+    private void RefreshTaskbarLyrics()
+    {
+        if (_taskbarLyrics == null || _taskbarLyrics.IsDisposed) return;
+        var state = TaskbarLyricsModel.Build(_latest, LyricsService.Snapshot(), _settings.TaskbarLyricsEnabled);
+        _taskbarLyrics.UpdateState(state);
     }
 
     private void ToggleQueueList()
@@ -5787,7 +5843,7 @@ internal sealed class TrayApp : ApplicationContext
             _hud.SetState(np, animate: false);
         }
 
-        if (_settings.Style == 3)
+        if (LyricsWanted)
         {
             if (!string.IsNullOrEmpty(_fakeExternalTitle))
                 LyricsService.SetExternalSong(_fakeExternalTitle, _fakeExternalArtist);
@@ -5910,6 +5966,8 @@ internal sealed class TrayApp : ApplicationContext
             ReleaseHotkeys();
             try { _danmaku?.Dispose(); } catch { }
             try { _player?.Dispose(); } catch { }
+            try { _taskbarLyrics?.Dispose(); } catch { }
+            _taskbarLyrics = null;
             _service?.Dispose();
             StopOverlay();
 

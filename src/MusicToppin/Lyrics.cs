@@ -74,6 +74,7 @@ internal sealed class LyricsSnapshot
     public string Title = "";
     public string Artist = "";
     public int Version;
+    public bool Loading;
     public List<LyricLine> Lines = new List<LyricLine>();
 }
 
@@ -181,6 +182,7 @@ internal static class LyricsService
                 Title = _title,
                 Artist = _artist,
                 Version = _version,
+                Loading = _loadingKey.Length > 0 && _loadingKey == _key,
                 Lines = new List<LyricLine>(_lines)
             };
         }

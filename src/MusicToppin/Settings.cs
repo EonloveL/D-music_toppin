@@ -77,6 +77,9 @@ internal sealed class AppSettings
     /// <summary>是否在浏览器源叠层显示歌词（Style 1 极简除外）。默认开启。</summary>
     public bool LyricsEnabled = true;
 
+    /// <summary>任务栏歌词条：默认关闭；用户开启后持久化，下次启动继续生效。</summary>
+    public bool TaskbarLyricsEnabled;
+
     /// <summary>守望先锋对位：圆环直径（1920×1080 画布像素），默认 104。</summary>
     public int OverlayRingSize = 104;
 
@@ -231,6 +234,7 @@ internal sealed class AppSettings
                 legacyLyrics = ReadInt(key, "LyricsOverlayEnabled", -1);
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
                 s.LyricsEnabled = ReadInt(key, "LyricsEnabled", 1) == 1;
+                s.TaskbarLyricsEnabled = ReadInt(key, "TaskbarLyricsEnabled", 0) == 1;
                 s.OverlayRingSize = Math.Max(80, Math.Min(140, ReadInt(key, "OverlayRingSize", 104)));
                 s.OverlayRingY = Math.Max(820, Math.Min(1020, ReadInt(key, "OverlayRingY", 925)));
                 s.OverlayPetOffset = Math.Max(-80, Math.Min(80, ReadInt(key, "OverlayPetOffset", PetOffsetDefault)));
@@ -402,6 +406,7 @@ internal sealed class AppSettings
                 WriteInt(key, "VideoRequestEnabled", VideoRequestEnabled ? 1 : 0);
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
                 WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);
+                WriteInt(key, "TaskbarLyricsEnabled", TaskbarLyricsEnabled ? 1 : 0);
                 WriteInt(key, "OverlayRingSize", OverlayRingSize);
                 WriteInt(key, "OverlayRingY", OverlayRingY);
         WriteInt(key, "OverlayPetOffset", OverlayPetOffset);
