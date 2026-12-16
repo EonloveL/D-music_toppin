@@ -495,3 +495,11 @@ Uninstall.exe /S                              静默卸载
 
 - S3 剩余：Apple Music（只有试听）；酷狗/酷我按需求先不做，见 [docs/v2-sources.md](docs/v2-sources.md)
 - 歌词样式细化（逐字 / 滚动效果）、样式编辑器（字号/宽度/圆角）
+
+## 许可证
+
+本项目自 2026-12-16 起采用 [Music Toppin Non-Resale License 1.0](LICENSE)：
+
+- 允许个人和商业使用（包括直播、内容创作）、修改和免费分发；
+- **禁止未经授权转售安装包**（`MusicToppin-Setup*.exe`）或收费提供下载、捆绑分发；
+- 此前以 MIT License 发布的版本仍按 MIT License 授权。

@@ -127,6 +127,9 @@ $themeOut = Join-Path $appOut 'assets\themes'
 New-Item -ItemType Directory -Force -Path $themeOut | Out-Null
 Copy-Item (Join-Path $root 'src\MusicToppin\Assets\themes\*.png') $themeOut -Force
 
+# 许可证随安装包一起分发
+Copy-Item (Join-Path $root 'LICENSE') $appOut -Force
+
 Write-Host ("   MusicToppin.exe = " + [math]::Round((Get-Item $appExe).Length / 1KB, 1) + " KB")
 
 Write-Host "== [3/5] 编译卸载器" -ForegroundColor Cyan
