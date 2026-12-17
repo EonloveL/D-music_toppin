@@ -52,6 +52,7 @@ internal sealed class OverlayState
     public List<OverlayQueueItem> QueueList = new List<OverlayQueueItem>();
     /// <summary>观众点歌板用的队列快照（不受 QueueListEnabled 影响）。</summary>
     public List<OverlayQueueItem> BoardQueue = new List<OverlayQueueItem>();
+    public int BoardQueueCount;
 
     /// <summary>付费留言（醒目留言 / SC）：在直播画面顶部按金额时长显示。</summary>
     public bool SuperChatEnabled = true;
@@ -121,6 +122,7 @@ internal sealed class OverlayState
         builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         QueueJson.AppendTo(builder, QueueList);
         QueueJson.AppendTo(builder, BoardQueue, "boardQueue");
+        builder.Append(",\"boardQueueCount\":").Append(BoardQueueCount);
         builder.Append(",\"scEnabled\":").Append(SuperChatEnabled ? "true" : "false");
         SuperChatJson.AppendTo(builder, SuperChats);
         builder.Append(',');
@@ -2032,11 +2034,11 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var nextRow=$('nextRow');
     if(st.nextTitle){ nextRow.style.display='block'; nextRow.textContent='下一首：'+st.nextTitle+(st.nextArtist?(' · '+st.nextArtist):''); }
     else { nextRow.style.display='none'; }
-    var total=Number(st.queueCount)||0;
+    var items=(st.boardQueue||[]).slice(0,max);
+    var total=Number(st.boardQueueCount); if(!isFinite(total) || total<items.length) total=items.length;
     $('count').textContent = has ? (fmt(st.position||0)+' / '+fmt(st.duration||0)) : '';
     $('qcount').textContent = total>0 ? ('（'+total+' 首）') : '';
     var list=$('list'); list.textContent='';
-    var items=(st.boardQueue||[]).slice(0,max);
     if(items.length===0){
       var empty=document.createElement('div'); empty.className='empty'; empty.textContent='队列还是空的'; list.appendChild(empty);
       return;

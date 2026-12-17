@@ -4318,6 +4318,7 @@ internal sealed class TrayApp : ApplicationContext
             QueueListScale = _settings.QueueListScale / 100.0,
             QueueList = _settings.QueueListEnabled ? BuildQueueListSnapshot(_queue) : new System.Collections.Generic.List<OverlayQueueItem>(),
             BoardQueue = BuildQueueListSnapshot(_queue),
+            BoardQueueCount = _queue.Count,
             SuperChatEnabled = _settings.SuperChatEnabled,
             SuperChats = new System.Collections.Generic.List<OverlaySuperChat>(_superChats),
             Toast = DateTime.UtcNow < _toastUntilUtc ? _toastText : "",
