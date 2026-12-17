@@ -164,20 +164,18 @@ internal static class LyricsService
     {
         lock (Sync)
         {
-            if (_key.Length == 0 && _lines.Count == 0 && _loading.Count == 0) return;
+            if (_key.Length == 0 && _lines.Count == 0 && _loading.Count == 0 &&
+                _failedKeys.Count == 0 && _title.Length == 0 && _artist.Length == 0) return;
 
             // 让已发出的旧请求全部失效，避免 Clear 后很快切回同一首歌时被旧请求误标失败
             _generation++;
             _loading.Clear();
             _failedKeys.Clear();
-            if (_key.Length > 0 || _lines.Count > 0)
-            {
-                _key = "";
-                _title = "";
-                _artist = "";
-                _lines = new List<LyricLine>();
-                _version++;
-            }
+            _key = "";
+            _title = "";
+            _artist = "";
+            _lines = new List<LyricLine>();
+            _version++;
         }
     }
 
