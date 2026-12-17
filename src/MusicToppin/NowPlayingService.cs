@@ -95,6 +95,7 @@ internal sealed class NowPlayingService : IDisposable
             var own = _own;
             if (own != null)
             {
+                ResetEstimatedClock();
                 // 先更新持久化历史，再直接发布自家快照：
                 // 自家快照已经带会话历史，避免切歌第一帧被旧历史覆盖
                 UpdateHistory(own.Value.Title, own.Value.Artist);
@@ -114,6 +115,7 @@ internal sealed class NowPlayingService : IDisposable
 
             if (value == null)
             {
+                ResetEstimatedClock();
                 if (generation == _pollGeneration) Publish(NowPlaying.Empty);
                 return;
             }
@@ -143,13 +145,19 @@ internal sealed class NowPlayingService : IDisposable
     /// 按「当前曲目 + 是否在播放」累计经过时间作为估算进度，供歌词跟随使用。
     /// 不把 HasTimeline 设为 true，避免 HUD 出现假的进度条。
     /// </summary>
+    private void ResetEstimatedClock()
+    {
+        _estKey = "";
+        _estAccumulated = TimeSpan.Zero;
+        _estLastUtc = DateTime.MinValue;
+        _estPlaying = false;
+    }
+
     private NowPlaying WithEstimatedPosition(NowPlaying np)
     {
         if (np.HasTimeline)
         {
-            _estKey = "";
-            _estAccumulated = TimeSpan.Zero;
-            _estPlaying = false;
+            ResetEstimatedClock();
             return np;
         }
         if (string.IsNullOrWhiteSpace(np.Title)) return np;
@@ -166,7 +174,10 @@ internal sealed class NowPlayingService : IDisposable
         }
         else
         {
-            if (_estPlaying && np.Playing && now > _estLastUtc) _estAccumulated += now - _estLastUtc;
+            // 长时间停顿（应用卡顿/切源）不把间隔一次性加进估算进度
+            var delta = now - _estLastUtc;
+            if (_estPlaying && np.Playing && delta > TimeSpan.Zero && delta < TimeSpan.FromSeconds(5))
+                _estAccumulated += delta;
             _estPlaying = np.Playing;
             _estLastUtc = now;
         }

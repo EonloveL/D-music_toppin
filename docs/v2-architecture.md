@@ -128,7 +128,7 @@ internal interface IPlaybackEngine : IDisposable
 | B站 playurl（含 Referer/cookie） | ✅ | 逻辑简单，难点在签名与风控 |
 | 播放层（Chromium `<audio>`） | ✅ 思路可移植 | 我们用 WebView2 达到同等效果 |
 | UI（Vue3 + Electron） | ❌ | 不搬；我们用 WinForms + GDI+ 已有 HUD |
-| OBS 浏览器源（HTTP+WS 叠加页） | ⚠️ 可选 | 若要做"点歌板"给观众看，需要新增一个 HTML overlay 页面 |
+| OBS 浏览器源（HTTP+WS 叠加页） | ✅ 已有 | 主叠加层已含点歌列表角标；独立 /board 观众点歌板实验已在 v1.11.4 移除（低冗余） |
 
 **结论：可行，且不需要重写 V1。** 工作量集中在"加密/签名/风控"这些协议细节，和参考项目踩过的坑一致。
 
@@ -142,7 +142,7 @@ internal interface IPlaybackEngine : IDisposable
 | **S2（已完成）** | B站弹幕接入：房间握手、心跳、`DANMU_MSG`、断线重连 | `Danmaku.cs`（客户端 + 协议）、`Json.cs`；托盘「弹幕点歌」连接/断开/队列；点歌自动播放 | ✅ |
 | **S3（网易云已完成）** | 曲源解析：网易云 ✅、B 站 playurl ✅、QQ、Apple Music | `Netease.cs` + `SongResolvers` 分派（`Auto`/`wy` → 网易云，`BV` → B 站）；QQ / Apple 待做 | 进行中 |
 | **S4（已完成）** | 播放引擎：WebView2 音频宿主 + 队列驱动 + 进度回传 | 点歌可以真正出声，HUD 显示自有状态与「下一首」 | ✅ |
-| S5 | 展示与调优：HUD 队列预览、点歌板叠加页、失败提示 | 完整 V2 | 1–2 天 |
+| S5 | 展示与调优：HUD 队列预览、点歌列表角标、失败提示 | 完整 V2 | 1–2 天 |
 
 每个阶段都可独立发布：S2 先做"能连上弹幕并在托盘打印点歌"，S3 先做单平台，S4 先做本机播放。
 

@@ -144,9 +144,4 @@ internal sealed class LyricStyleForm : Form
     {
         if (_preview != null) _preview(_font.Value, _width.Value, _radius.Value, _animation.SelectedIndex);
     }
-
-    public int FontScale { get { return _font.Value; } }
-    public int LyricWidth { get { return _width.Value; } }
-    public int Radius { get { return _radius.Value; } }
-    public int Animation { get { return Math.Max(0, _animation.SelectedIndex); } }
 }

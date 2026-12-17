@@ -401,9 +401,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```
-build\app\MusicToppin.exe        约 617 KB
+build\app\MusicToppin.exe        约 727 KB
 build\app\Uninstall.exe          约 16.5 KB
-build\MusicToppin-Setup.exe      约 1556 KB
+build\MusicToppin-Setup.exe      约 1592 KB
 ```
 
 构建链路：`toolchain.ps1` 定位 Roslyn `csc`（`Microsoft.Net.Compilers.Toolset`）、.NET Framework 4.8 引用程序集、WinRT 元数据（`Microsoft.Windows.SDK.Contracts`）→ 编译主程序（引用 `Windows.Media.winmd` 调 SMTC）→ 编译卸载器 → 打包 payload → 嵌入安装器。

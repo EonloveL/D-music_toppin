@@ -121,7 +121,8 @@ signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a build\M
    - 只登录 QQ 客户端：日志出现 `qq: imported client session`，点 QQ 歌能取到 vkey；微信登录/多账号也试一次。
    - 网易云未登录/失效时点 VIP 歌：不应播 30/45 秒试听，应跳过或走 QQ。
    - 网易云失效 + QQ 可用：`点歌 歌名` 优先走 QQ；断网启动不应提示「登录已失效」。
-   - 任务栏歌词：默认关闭；开启后贴靠主屏任务栏空白区；重启后仍开启；本应用不播放时用 SMTC 播放器显示歌名/歌词；全屏/无会话自动隐藏。
+   - 任务栏歌词：默认关闭；开启后贴靠主屏/副屏/竖排任务栏空白区；重启后仍开启；测试点击穿透/位置/宽度/透明度；本应用不播放时用 SMTC 播放器显示歌名/歌词（无时间轴播放器歌词按估算进度推进）；全屏/无会话自动隐藏。
+   - 歌词样式与队列：托盘「样式 → 歌词样式…」调字号/宽度/圆角/动画；托盘「弹幕点歌 → 点歌队列 → 管理队列…」拖动排序。
 5. 签名 `MusicToppin.exe`（重新打包）→ 签名 `MusicToppin-Setup.exe`
 6. `Get-FileHash build\MusicToppin-Setup.exe -Algorithm SHA256`
 7. 在版本提交上打 tag（`git tag -a v1.11.4 -m "Music Toppin v1.11.4"`），推送 `main` 和 tag

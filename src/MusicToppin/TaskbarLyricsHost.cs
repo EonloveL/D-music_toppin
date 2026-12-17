@@ -34,6 +34,8 @@ internal sealed class TaskbarLyricsHost : IDisposable
     }
 
     private readonly Dictionary<IntPtr, TaskbarLyricsForm> _forms = new Dictionary<IntPtr, TaskbarLyricsForm>();
+    private List<TaskbarInfo> _taskbars = new List<TaskbarInfo>();
+    private DateTime _taskbarsAtUtc = DateTime.MinValue;
     private bool _disposed;
 
     public bool IsDisposed { get { return _disposed; } }
@@ -59,7 +61,7 @@ internal sealed class TaskbarLyricsHost : IDisposable
             return;
         }
 
-        var taskbars = EnumerateTaskbars();
+        var taskbars = GetTaskbars();
         var selected = new List<TaskbarInfo>();
         if (monitorMode == 2)
         {
@@ -114,6 +116,15 @@ internal sealed class TaskbarLyricsHost : IDisposable
                 try { form.Dispose(); } catch { }
             }
         }
+    }
+
+    /// <summary>任务栏窗口列表缓存 2 秒，避免每次 500ms 刷新都枚举全系统窗口。</summary>
+    private List<TaskbarInfo> GetTaskbars()
+    {
+        if (DateTime.UtcNow - _taskbarsAtUtc < TimeSpan.FromSeconds(2)) return _taskbars;
+        _taskbars = EnumerateTaskbars();
+        _taskbarsAtUtc = DateTime.UtcNow;
+        return _taskbars;
     }
 
     private static List<TaskbarInfo> EnumerateTaskbars()

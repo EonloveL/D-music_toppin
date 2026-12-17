@@ -4688,6 +4688,13 @@ internal sealed class TrayApp : ApplicationContext
         RefreshOverlaySnapshot();
     }
 
+    private static readonly string[] TaskbarMonitorLabels = { "主屏", "鼠标所在屏", "所有屏幕" };
+    private static readonly string[] TaskbarAlignLabels = { "居中", "靠左", "靠右" };
+    private static readonly int[] TaskbarWidthValues = { 0, 360, 480, 600, 760 };
+    private static readonly string[] TaskbarWidthLabels = { "自动", "360", "480", "600", "760" };
+    private static readonly int[] TaskbarOpacityValues = { 100, 90, 80, 70, 50 };
+    private static readonly string[] TaskbarOpacityLabels = { "100%", "90%", "80%", "70%", "50%" };
+
     private void RebuildTaskbarLyricsMenu()
     {
         if (_taskbarLyricsMenu == null) return;
@@ -4703,40 +4710,32 @@ internal sealed class TrayApp : ApplicationContext
         AddTaskbarLyricCheck("点击穿透（不挡任务栏点击）", _settings.TaskbarLyricsClickThrough,
             () => _settings.TaskbarLyricsClickThrough = !_settings.TaskbarLyricsClickThrough);
 
-        AddTaskbarLyricChoice("显示器", new[] { "主屏", "鼠标所在屏", "所有屏幕" },
+        AddTaskbarLyricChoice("显示器", TaskbarMonitorLabels,
             _settings.TaskbarLyricsMonitor, value => _settings.TaskbarLyricsMonitor = value);
-        AddTaskbarLyricChoice("位置", new[] { "居中", "靠左", "靠右" },
+        AddTaskbarLyricChoice("位置", TaskbarAlignLabels,
             _settings.TaskbarLyricsAlign, value => _settings.TaskbarLyricsAlign = value);
-        AddTaskbarLyricChoice("宽度", new[] { "自动", "360", "480", "600", "760" },
+        AddTaskbarLyricChoice("宽度", TaskbarWidthLabels,
             WidthChoiceIndex(_settings.TaskbarLyricsWidth), value =>
-            {
-                var widths = new[] { 0, 360, 480, 600, 760 };
-                _settings.TaskbarLyricsWidth = widths[Math.Max(0, Math.Min(widths.Length - 1, value))];
-            });
-        AddTaskbarLyricChoice("透明度", new[] { "100%", "90%", "80%", "70%", "50%" },
+                _settings.TaskbarLyricsWidth = TaskbarWidthValues[Math.Max(0, Math.Min(TaskbarWidthValues.Length - 1, value))]);
+        AddTaskbarLyricChoice("透明度", TaskbarOpacityLabels,
             OpacityChoiceIndex(_settings.TaskbarLyricsOpacity), value =>
-            {
-                var opacities = new[] { 100, 90, 80, 70, 50 };
-                _settings.TaskbarLyricsOpacity = opacities[Math.Max(0, Math.Min(opacities.Length - 1, value))];
-            });
+                _settings.TaskbarLyricsOpacity = TaskbarOpacityValues[Math.Max(0, Math.Min(TaskbarOpacityValues.Length - 1, value))]);
     }
 
     private static int WidthChoiceIndex(int width)
     {
         if (width <= 0) return 0;
-        var widths = new[] { 0, 360, 480, 600, 760 };
         var best = 0;
-        for (var i = 1; i < widths.Length; i++)
-            if (Math.Abs(widths[i] - width) < Math.Abs(widths[best] - width)) best = i;
+        for (var i = 1; i < TaskbarWidthValues.Length; i++)
+            if (Math.Abs(TaskbarWidthValues[i] - width) < Math.Abs(TaskbarWidthValues[best] - width)) best = i;
         return best;
     }
 
     private static int OpacityChoiceIndex(int opacity)
     {
-        var opacities = new[] { 100, 90, 80, 70, 50 };
         var best = 0;
-        for (var i = 1; i < opacities.Length; i++)
-            if (Math.Abs(opacities[i] - opacity) < Math.Abs(opacities[best] - opacity)) best = i;
+        for (var i = 1; i < TaskbarOpacityValues.Length; i++)
+            if (Math.Abs(TaskbarOpacityValues[i] - opacity) < Math.Abs(TaskbarOpacityValues[best] - opacity)) best = i;
         return best;
     }
 
