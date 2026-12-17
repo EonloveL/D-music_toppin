@@ -50,9 +50,6 @@ internal sealed class OverlayState
     public string QueueListCorner = "tr";
     public double QueueListScale = 1.0;
     public List<OverlayQueueItem> QueueList = new List<OverlayQueueItem>();
-    /// <summary>观众点歌板用的队列快照（不受 QueueListEnabled 影响）。</summary>
-    public List<OverlayQueueItem> BoardQueue = new List<OverlayQueueItem>();
-    public int BoardQueueCount;
 
     /// <summary>付费留言（醒目留言 / SC）：在直播画面顶部按金额时长显示。</summary>
     public bool SuperChatEnabled = true;
@@ -121,8 +118,6 @@ internal sealed class OverlayState
         AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
         builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         QueueJson.AppendTo(builder, QueueList);
-        QueueJson.AppendTo(builder, BoardQueue, "boardQueue");
-        builder.Append(",\"boardQueueCount\":").Append(BoardQueueCount);
         builder.Append(",\"scEnabled\":").Append(SuperChatEnabled ? "true" : "false");
         SuperChatJson.AppendTo(builder, SuperChats);
         builder.Append(',');
@@ -250,9 +245,9 @@ internal static class SuperChatJson
 
 internal static class QueueJson
 {
-    internal static void AppendTo(StringBuilder builder, List<OverlayQueueItem> items, string propertyName = "queueList")
+    internal static void AppendTo(StringBuilder builder, List<OverlayQueueItem> items)
     {
-        builder.Append(",\"").Append(propertyName).Append("\":[");
+        builder.Append(",\"queueList\":[");
         if (items != null)
         {
             for (var i = 0; i < items.Count; i++)
@@ -404,11 +399,6 @@ internal sealed class OverlayServer : IDisposable
                 else if (path == "/video")
                 {
                     body = VideoPage;
-                    contentType = "text/html; charset=utf-8";
-                }
-                else if (path == "/board" || path == "/board/")
-                {
-                    body = BoardPage;
                     contentType = "text/html; charset=utf-8";
                 }
                 else if (path == "/lyrics/state")
@@ -1950,146 +1940,6 @@ var lastGlLyricKey='', lastOwLyricKey='';
     /// </summary>
     /// <summary>测试用：主叠加层页面模板。</summary>
     internal static string PageHtml { get { return Page; } }
-    internal static string BoardHtml { get { return BoardPage; } }
-
-    private const string BoardPage = """
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Music Toppin · 点歌板</title>
-<style>
-  html,body{margin:0;height:100%;background:transparent;font-family:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;color:#eaf2ff;}
-  body{display:flex;align-items:flex-start;justify-content:center;padding:16px;box-sizing:border-box;}
-  body.solid{background:radial-gradient(circle at 20% 0%,#1b2230,#090b10 72%);}
-  .board{width:430px;transform:scale(var(--board-scale,1));transform-origin:top center;box-sizing:border-box;padding:14px 16px 12px;
-    border-radius:18px;background:rgba(12,15,21,.86);border:1px solid rgba(255,255,255,.10);box-shadow:0 12px 36px rgba(0,0,0,.42);}
-  body.bg0 .board{background:transparent;border-color:transparent;box-shadow:none;text-shadow:0 2px 8px rgba(0,0,0,.65);}
-  body.bg0 .now,body.bg0 #nextRow,body.bg0 .row,body.bg0 .row.pinned{background:transparent;}
-  .head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
-  .tag{font-size:12px;letter-spacing:2px;color:#ffd166;font-weight:700;}
-  .count{margin-left:auto;font-size:11px;color:#8ea1b8;}
-  .now{position:relative;padding:11px 12px 10px;border-radius:14px;background:rgba(255,255,255,.055);}
-  .now-tag{font-size:11px;color:#a9bdd9;margin-bottom:3px;}
-  .title{font-size:20px;font-weight:700;line-height:1.3;overflow-wrap:anywhere;}
-  .artist{font-size:13px;color:#a9bcd3;margin-top:3px;overflow-wrap:anywhere;}
-  .req{font-size:11px;color:#8ea1b8;margin-top:4px;}
-  .req:empty,.artist:empty{display:none;}
-  .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:9px;}
-  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff5a4d,#ffd166);transition:width .35s linear;}
-  #nextRow{font-size:12px;color:#a9bdd9;background:rgba(255,255,255,.04);border-radius:10px;padding:7px 10px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .qhead{display:flex;align-items:center;font-size:11px;color:#8ea1b8;letter-spacing:1px;margin:12px 2px 6px;}
-  .list{display:flex;flex-direction:column;gap:4px;max-height:430px;overflow:hidden;}
-  .row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,.045);font-size:13px;line-height:1.35;}
-  .row.pinned{background:rgba(255,209,102,.10);}
-  .num{flex:none;width:18px;text-align:right;color:#8ea1b8;font-size:11px;}
-  .song{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eaf2ff;}
-  .row.pinned .song{color:#ffd166;font-weight:700;}
-  .who{flex:none;max-width:122px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8ea1b8;font-size:11px;}
-  .empty{padding:12px 4px;color:#8ea1b8;font-size:12px;text-align:center;}
-  .more{color:#8ea1b8;font-size:11px;text-align:center;padding:2px 0;}
-  .foot{margin-top:11px;padding-top:9px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:#8ea1b8;line-height:1.5;}
-</style>
-</head>
-<body>
-<div class="board">
-  <div class="head"><span class="tag">点歌板</span><span class="count" id="count"></span></div>
-  <div class="now">
-    <div class="now-tag" id="nowTag">暂无播放</div>
-    <div class="title" id="title">暂无播放</div>
-    <div class="artist" id="artist"></div>
-    <div class="req" id="req"></div>
-    <div class="bar"><i id="fill"></i></div>
-  </div>
-  <div id="nextRow" style="display:none"></div>
-  <div class="qhead">等待播放<span id="qcount"></span></div>
-  <div class="list" id="list"></div>
-  <div class="foot">发送「点歌 歌名」；付费留言可点歌，加「置顶」插到下一首</div>
-</div>
-<script>
-(function(){
-  var params=new URLSearchParams(location.search);
-  var max=Math.min(8,Math.max(1,parseInt(params.get('max')||'8',10)||8));
-  var scale=Math.min(2,Math.max(0.5,parseFloat(params.get('scale')||'1')||1));
-  var pvChecked=false;
-  function checkPv(st){
-    if(pvChecked || !st || !st.pageVersion) return false;
-    pvChecked=true;
-    if(st.pageVersion!==12){
-      var q=new URLSearchParams(location.search);
-      if(q.get('pv')!==String(st.pageVersion)){
-        q.set('pv',String(st.pageVersion));
-        q.set('t',String(Date.now()));
-        location.replace(location.pathname+'?'+q.toString());
-        return true;
-      }
-    }
-    return false;
-  }
-  document.documentElement.style.setProperty('--board-scale',String(scale));
-  if(params.get('bg')==='0'){ document.body.classList.add('bg0'); }
-  else { document.body.classList.add('solid'); }
-  function $(id){ return document.getElementById(id); }
-  function fmt(sec){
-    sec=Math.max(0,Number(sec)||0);
-    var m=Math.floor(sec/60), s=Math.floor(sec%60);
-    return m+':'+(s<10?'0':'')+s;
-  }
-  function render(st){
-    if(!st) return;
-    if(checkPv(st)) return;
-    var has=!!(st.title && String(st.title).trim());
-    $('nowTag').textContent = has ? (st.playing ? '正在播放' : '已暂停') : '暂无播放';
-    $('title').textContent = has ? st.title : '暂无播放';
-    $('artist').textContent = has ? (st.artist||'') : '';
-    $('req').textContent = has && st.requester ? ('点歌人：'+st.requester) : '';
-    var timeline=!!(st.hasTimeline && Number(st.duration)>0);
-    var p = timeline ? Math.min(1,Math.max(0,Number(st.position||0)/Number(st.duration))) : 0;
-    $('fill').style.width = (p*100).toFixed(1)+'%';
-    $('fill').parentElement.style.display = timeline ? 'block' : 'none';
-    var nextRow=$('nextRow');
-    if(st.nextTitle){ nextRow.style.display='block'; nextRow.textContent='下一首：'+st.nextTitle+(st.nextArtist?(' · '+st.nextArtist):''); }
-    else { nextRow.style.display='none'; }
-    var items=(st.boardQueue||[]).slice(0,max);
-    var total=Number(st.boardQueueCount); if(!isFinite(total) || total<items.length) total=items.length;
-    $('count').textContent = (has && timeline) ? (fmt(st.position||0)+' / '+fmt(st.duration||0)) : '';
-    $('qcount').textContent = total>0 ? ('（'+total+' 首）') : '';
-    var list=$('list'); list.textContent='';
-    if(items.length===0){
-      var empty=document.createElement('div'); empty.className='empty'; empty.textContent='队列还是空的'; list.appendChild(empty);
-      return;
-    }
-    items.forEach(function(it,idx){
-      var row=document.createElement('div'); row.className='row'+(it.pinned?' pinned':'');
-      var num=document.createElement('span'); num.className='num'; num.textContent=String(idx+1);
-      var song=document.createElement('span'); song.className='song'; song.textContent=(it.pinned?'📌 ':'')+(it.title||'');
-      var who=document.createElement('span'); who.className='who'; who.textContent=(it.requester||'')+(it.platform?(' · '+it.platform):'');
-      row.appendChild(num); row.appendChild(song); row.appendChild(who); list.appendChild(row);
-    });
-    if(total>items.length){
-      var more=document.createElement('div'); more.className='more'; more.textContent='… 还有 '+(total-items.length)+' 首'; list.appendChild(more);
-    }
-  }
-  async function poll(){
-    try {
-      var ctrl=typeof AbortController!=='undefined' ? new AbortController() : null;
-      var timer=ctrl ? setTimeout(function(){ try{ctrl.abort();}catch(e){} },2500) : null;
-      try {
-        var r=await fetch('/state',{cache:'no-store',signal:ctrl?ctrl.signal:undefined});
-        if(r.ok) render(await r.json());
-      } finally {
-        if(timer) clearTimeout(timer);
-      }
-    } catch(e){}
-    setTimeout(poll,400);
-  }
-  poll();
-})();
-</script>
-</body>
-</html>
-""";
 
     private const string CheckPage = @"<!DOCTYPE html>
 <html lang=""zh-CN"">

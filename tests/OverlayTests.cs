@@ -25,23 +25,15 @@ namespace MusicToppin.Tests
             TestRun.Check(page.Contains("sc-pos-top") && page.Contains("sc-pos-bottom"), "SC 支持顶部/底部两种布局");
             TestRun.Check(page.Contains("new URLSearchParams(location.search)") && page.Contains("query.set('pv'"), "页面升级保留 ow/align/pet 等查询参数");
             TestRun.Check(page.Contains("applyLyricVisual") && page.Contains("--lyric-scale") && page.Contains("karaoke"), "歌词逐字/滚动与样式变量");
-            TestRun.Check(OverlayServer.BoardHtml.Contains("点歌板") && OverlayServer.BoardHtml.Contains("boardQueue") &&
-                          OverlayServer.BoardHtml.Contains("/state"), "观众点歌板页面");
 
             var lyricStateJson = new OverlayState
             {
-                LyricFontScale = 120, LyricWidth = 640, LyricRadius = 20, LyricAnimation = 3,
-                BoardQueue = new System.Collections.Generic.List<OverlayQueueItem>
-                {
-                    new OverlayQueueItem { Title = "起风了", Requester = "老板", Platform = "网易云", Pinned = true }
-                }
+                LyricFontScale = 120, LyricWidth = 640, LyricRadius = 20, LyricAnimation = 3
             }.ToJson();
             TestRun.Check(lyricStateJson.Contains("\"lyricFontScale\":120") &&
                           lyricStateJson.Contains("\"lyricWidth\":640") &&
                           lyricStateJson.Contains("\"lyricRadius\":20") &&
-                          lyricStateJson.Contains("\"lyricAnimation\":3") &&
-                          lyricStateJson.Contains("\"boardQueue\":[") &&
-                          lyricStateJson.Contains("起风了"), "状态 JSON：歌词样式与点歌板队列");
+                          lyricStateJson.Contains("\"lyricAnimation\":3"), "状态 JSON：歌词样式字段");
 
             long start;
             long end;

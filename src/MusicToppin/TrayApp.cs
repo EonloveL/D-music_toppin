@@ -231,8 +231,7 @@ internal sealed class TrayApp : ApplicationContext
         _itemCopyOverlay = new ToolStripMenuItem("复制叠加层地址", null, (_, _) => CopyOverlayUrl("")) { Enabled = false };
         _itemCopyVideo = new ToolStripMenuItem("复制视频小窗地址", null, (_, _) => CopyOverlayUrl("video")) { Enabled = false };
         _itemCopyCompact = new ToolStripMenuItem("复制守望先锋紧凑源地址（?ow=compact）", null, (_, _) => CopyOverlayUrl("?ow=compact")) { Enabled = false };
-        _itemCopyBoard = new ToolStripMenuItem("复制观众点歌板地址（/board，实验）", null, (_, _) => CopyOverlayUrl("board"));
-        _itemOpenBoard = new ToolStripMenuItem("打开观众点歌板（实验）", null, (_, _) => OpenBoardPage());
+
 
         var styleMenu = new ToolStripMenuItem("样式");
         styleMenu.DropDownItems.Add(_itemKillfeed);
@@ -346,8 +345,6 @@ internal sealed class TrayApp : ApplicationContext
             _itemCopyOverlay,
             _itemCopyVideo,
             _itemCopyCompact,
-            _itemOpenBoard,
-            _itemCopyBoard,
             _itemOffscreen,
             _itemOccluded,
             _itemAutoStart,
@@ -786,8 +783,6 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem _itemCopyOverlay;
     private ToolStripMenuItem _itemCopyVideo;
     private ToolStripMenuItem _itemCopyCompact;
-    private ToolStripMenuItem _itemCopyBoard;
-    private ToolStripMenuItem _itemOpenBoard;
     private ToolStripMenuItem _itemKillEnable;
     private ToolStripMenuItem _itemKillRegion;
     private ToolStripMenuItem _itemKillTemplate;
@@ -909,7 +904,6 @@ internal sealed class TrayApp : ApplicationContext
     private WebView2Player _player;
     private bool _playerDeviceDialogOpen;
     private OverlayServer _overlay;
-    private bool _keepOverlayForBoard;
     private DateTime _lastLockToggleUtc = DateTime.MinValue;
     private string _anchor = "";
     private bool _reanchoring;
@@ -4318,8 +4312,6 @@ internal sealed class TrayApp : ApplicationContext
             QueueListCorner = _settings.QueueListCorner ?? "tr",
             QueueListScale = _settings.QueueListScale / 100.0,
             QueueList = _settings.QueueListEnabled ? BuildQueueListSnapshot(_queue) : new System.Collections.Generic.List<OverlayQueueItem>(),
-            BoardQueue = BuildQueueListSnapshot(_queue),
-            BoardQueueCount = _queue.Count,
             SuperChatEnabled = _settings.SuperChatEnabled,
             SuperChats = new System.Collections.Generic.List<OverlaySuperChat>(_superChats),
             Toast = DateTime.UtcNow < _toastUntilUtc ? _toastText : "",
@@ -4405,7 +4397,6 @@ internal sealed class TrayApp : ApplicationContext
         {
             try { _overlay.Dispose(); } catch { }
             _overlay = null;
-            _keepOverlayForBoard = false;
             _settings.Overlay = false;
             _itemOverlay.Checked = false;
             _settings.Save();
@@ -4451,7 +4442,6 @@ internal sealed class TrayApp : ApplicationContext
         if (_overlay == null) return;
         _overlay.Dispose();
         _overlay = null;
-        _keepOverlayForBoard = false;
         SyncInteractionTimers();
         _itemCopyOverlay.Enabled = false;
         _itemCopyVideo.Enabled = false;
@@ -4460,52 +4450,15 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Write("overlay server stopped");
     }
 
-    private string EnsureBoardUrl()
-    {
-        if (_overlay == null)
-        {
-            try { StartOverlay(notify: false); } catch (Exception ex) { Logger.Write("board overlay: " + ex.Message); }
-        }
-        if (_overlay == null || _overlay.Port <= 0) return null;
-        _keepOverlayForBoard = true;
-        return _overlay.Url + "board";
-    }
-
-    private void OpenBoardPage()
-    {
-        var url = EnsureBoardUrl();
-        if (string.IsNullOrEmpty(url))
-        {
-            _tray.ShowBalloonTip(3000, "Music Toppin", "叠加层服务启动失败，无法打开点歌板。", ToolTipIcon.Warning);
-            return;
-        }
-        try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
-        catch (Exception ex)
-        {
-            Logger.Write("open board: " + ex.Message);
-            _tray.ShowBalloonTip(3000, "Music Toppin", "打开浏览器失败，请手动复制地址：" + url, ToolTipIcon.Warning);
-        }
-    }
-
     private void CopyOverlayUrl(string suffix)
     {
-        string url;
-        if (suffix == "board")
-        {
-            url = EnsureBoardUrl();
-            if (string.IsNullOrEmpty(url)) return;
-        }
-        else
-        {
-            if (_overlay == null) return;
-            url = _overlay.Url + suffix;
-        }
+        if (_overlay == null) return;
+
+        var url = _overlay.Url + suffix;
         try { Clipboard.SetText(url); } catch { }
         var hint = suffix == "?ow=compact"
             ? "（浏览器源宽 900 高 320；调过圆环对位时用 900×390；与全屏源二选一，首次可加 &align=1 对位）"
-            : (suffix == "board"
-                ? "（观众点歌板：作为 OBS 浏览器源或副屏打开；可加 ?bg=0 透明、?max=8、?scale=1）"
-                : "");
+            : "";
         _tray.ShowBalloonTip(suffix == "?ow=compact" ? 5000 : 2500, "Music Toppin",
             "已复制：" + url + hint, ToolTipIcon.Info);
     }
@@ -5447,7 +5400,7 @@ internal sealed class TrayApp : ApplicationContext
             if (!LyricsWanted) LyricsService.Clear();
             else if (HasOwnPlayback && _activeSong != null) UpdateLyrics(_activeSong);
             // 离开浏览器源样式后，若没显式开「直播叠加层」就停掉服务器，不白占端口
-            if (!_settings.Overlay && !_keepOverlayForBoard && _overlay != null) StopOverlay();
+            if (!_settings.Overlay && _overlay != null) StopOverlay();
             if (_settings.Visible && !_hud.Visible)
             {
                 ShowHud();
