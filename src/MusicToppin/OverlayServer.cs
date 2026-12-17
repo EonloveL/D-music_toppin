@@ -17,7 +17,7 @@ internal sealed class OverlayState
     /// <summary>歌词字号缩放（百分比）、全局歌词宽度、圆角、动画模式。</summary>
     public int LyricFontScale = 100;
     public int LyricWidth = 480;
-    public int LyricRadius = 12;
+    public int LyricRadius = 18;
     public int LyricAnimation;
     /// <summary>歌词行（全局可用，不仅限于守望先锋模式）。</summary>
     public List<LyricLine> Lines = new List<LyricLine>();
@@ -1651,7 +1651,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function updateGlobalLyrics(st){
     if(!lyricsGlobal) return;
     var enabled = !!(st && st.lyricsEnabled && st.style !== 1 && st.style !== 3 && st.show && (st.lines||[]).length > 0);
-    if(!enabled){ lyricsGlobal.className='hidden'; return; }
+    if(!enabled){ lyricsGlobal.className='hidden'; lastGlLyricKey=''; return; }
     lyricsGlobal.className = st.style === 4 ? 'below-vinyl' : 'below-card';
     var lines=st.lines||[];
     var pos=Number(st.position)||0;
@@ -1966,6 +1966,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   .board{width:430px;transform:scale(var(--board-scale,1));transform-origin:top center;box-sizing:border-box;padding:14px 16px 12px;
     border-radius:18px;background:rgba(12,15,21,.86);border:1px solid rgba(255,255,255,.10);box-shadow:0 12px 36px rgba(0,0,0,.42);}
   body.bg0 .board{background:transparent;border-color:transparent;box-shadow:none;text-shadow:0 2px 8px rgba(0,0,0,.65);}
+  body.bg0 .now,body.bg0 #nextRow,body.bg0 .row,body.bg0 .row.pinned{background:transparent;}
   .head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
   .tag{font-size:12px;letter-spacing:2px;color:#ffd166;font-weight:700;}
   .count{margin-left:auto;font-size:11px;color:#8ea1b8;}
@@ -2009,8 +2010,23 @@ var lastGlLyricKey='', lastOwLyricKey='';
 <script>
 (function(){
   var params=new URLSearchParams(location.search);
-  var max=Math.min(12,Math.max(1,parseInt(params.get('max')||'8',10)||8));
+  var max=Math.min(8,Math.max(1,parseInt(params.get('max')||'8',10)||8));
   var scale=Math.min(2,Math.max(0.5,parseFloat(params.get('scale')||'1')||1));
+  var pvChecked=false;
+  function checkPv(st){
+    if(pvChecked || !st || !st.pageVersion) return false;
+    pvChecked=true;
+    if(st.pageVersion!==12){
+      var q=new URLSearchParams(location.search);
+      if(q.get('pv')!==String(st.pageVersion)){
+        q.set('pv',String(st.pageVersion));
+        q.set('t',String(Date.now()));
+        location.replace(location.pathname+'?'+q.toString());
+        return true;
+      }
+    }
+    return false;
+  }
   document.documentElement.style.setProperty('--board-scale',String(scale));
   if(params.get('bg')==='0'){ document.body.classList.add('bg0'); }
   else { document.body.classList.add('solid'); }
@@ -2022,6 +2038,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   }
   function render(st){
     if(!st) return;
+    if(checkPv(st)) return;
     var has=!!(st.title && String(st.title).trim());
     $('nowTag').textContent = has ? (st.playing ? '正在播放' : '已暂停') : '暂无播放';
     $('title').textContent = has ? st.title : '暂无播放';
@@ -2036,7 +2053,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     else { nextRow.style.display='none'; }
     var items=(st.boardQueue||[]).slice(0,max);
     var total=Number(st.boardQueueCount); if(!isFinite(total) || total<items.length) total=items.length;
-    $('count').textContent = has ? (fmt(st.position||0)+' / '+fmt(st.duration||0)) : '';
+    $('count').textContent = (has && timeline) ? (fmt(st.position||0)+' / '+fmt(st.duration||0)) : '';
     $('qcount').textContent = total>0 ? ('（'+total+' 首）') : '';
     var list=$('list'); list.textContent='';
     if(items.length===0){
@@ -2056,8 +2073,14 @@ var lastGlLyricKey='', lastOwLyricKey='';
   }
   async function poll(){
     try {
-      var r=await fetch('/state',{cache:'no-store'});
-      if(r.ok) render(await r.json());
+      var ctrl=typeof AbortController!=='undefined' ? new AbortController() : null;
+      var timer=ctrl ? setTimeout(function(){ try{ctrl.abort();}catch(e){} },2500) : null;
+      try {
+        var r=await fetch('/state',{cache:'no-store',signal:ctrl?ctrl.signal:undefined});
+        if(r.ok) render(await r.json());
+      } finally {
+        if(timer) clearTimeout(timer);
+      }
     } catch(e){}
     setTimeout(poll,400);
   }

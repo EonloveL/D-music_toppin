@@ -89,8 +89,9 @@ internal static class LyricsService
     private static string _artist = "";
     private static List<LyricLine> _lines = new List<LyricLine>();
     private static int _version;
-    private static readonly HashSet<string> _loadingKeys = new HashSet<string>(StringComparer.Ordinal);
-    private static string _failedKey = "";
+    private static readonly Dictionary<string, int> _loading = new Dictionary<string, int>(StringComparer.Ordinal);
+    private static readonly HashSet<string> _failedKeys = new HashSet<string>(StringComparer.Ordinal);
+    private static int _generation;
 
     public static void SetSong(string title, string artist, string sourceLabel, string pageUrl)
     {
@@ -107,8 +108,10 @@ internal static class LyricsService
 
     private static void SetSongKey(string key, string title, string artist)
     {
+        int generation;
         lock (Sync)
         {
+            generation = _generation;
             // 没有可解析的来源：保持空状态，不要每个播放 tick 都自增版本号
             if (key.Length == 0)
             {
@@ -127,7 +130,7 @@ internal static class LyricsService
                 return;
             }
 
-            if (key == _key && (_lines.Count > 0 || _failedKey == key || _loadingKeys.Contains(key) || Cache.ContainsKey(key)))
+            if (key == _key && (_lines.Count > 0 || _failedKeys.Contains(key) || _loading.ContainsKey(key) || Cache.ContainsKey(key)))
             {
                 _title = title ?? "";
                 _artist = artist ?? "";
@@ -144,29 +147,37 @@ internal static class LyricsService
             if (Cache.TryGetValue(key, out cached))
             {
                 _lines = cached;
-                _failedKey = "";
+                _failedKeys.Remove(key);
                 return;
             }
 
             // 这首歌已经失败过：不要再每秒重试
-            if (_failedKey == key) return;
-            if (!_loadingKeys.Add(key)) return;
+            if (_failedKeys.Contains(key)) return;
+            if (_loading.ContainsKey(key)) return;
+            _loading[key] = generation;
         }
 
-        ThreadPool.QueueUserWorkItem(_ => Load(key));
+        ThreadPool.QueueUserWorkItem(_ => Load(key, generation));
     }
 
     public static void Clear()
     {
         lock (Sync)
         {
-            if (_key.Length == 0 && _lines.Count == 0) return;
+            if (_key.Length == 0 && _lines.Count == 0 && _loading.Count == 0) return;
 
-            _key = "";
-            _title = "";
-            _artist = "";
-            _lines = new List<LyricLine>();
-            _version++;
+            // 让已发出的旧请求全部失效，避免 Clear 后很快切回同一首歌时被旧请求误标失败
+            _generation++;
+            _loading.Clear();
+            _failedKeys.Clear();
+            if (_key.Length > 0 || _lines.Count > 0)
+            {
+                _key = "";
+                _title = "";
+                _artist = "";
+                _lines = new List<LyricLine>();
+                _version++;
+            }
         }
     }
 
@@ -180,13 +191,13 @@ internal static class LyricsService
                 Title = _title,
                 Artist = _artist,
                 Version = _version,
-                Loading = _key.Length > 0 && _loadingKeys.Contains(_key),
+                Loading = _key.Length > 0 && _loading.ContainsKey(_key),
                 Lines = new List<LyricLine>(_lines)
             };
         }
     }
 
-    private static void Load(string key)
+    private static void Load(string key, int generation)
     {
         List<LyricLine> lines = null;
         try
@@ -205,10 +216,13 @@ internal static class LyricsService
 
         lock (Sync)
         {
+            // Clear 后旧请求的结果全部丢弃，不能写入当前 key 或失败表
+            if (generation != _generation) return;
+
             // 切歌导致旧请求被放弃：不要写成「无歌词」缓存，回到这首歌时还能重新请求
             if (lines == null && _key != key)
             {
-                _loadingKeys.Remove(key);
+                _loading.Remove(key);
                 return;
             }
 
@@ -217,12 +231,13 @@ internal static class LyricsService
                 // 成功但无歌词也缓存，避免无歌词歌曲每秒重试
                 if (Cache.Count >= 200) Cache.Clear();
                 Cache[key] = lines;
-                _failedKey = "";
+                _failedKeys.Remove(key);
             }
             else
             {
                 // 这次请求失败：记住它，不再反复打接口
-                _failedKey = key;
+                if (_failedKeys.Count >= 200) _failedKeys.Clear();
+                _failedKeys.Add(key);
             }
 
             if (_key == key)
@@ -231,7 +246,7 @@ internal static class LyricsService
                 _version++;
             }
 
-            _loadingKeys.Remove(key);
+            _loading.Remove(key);
         }
     }
 

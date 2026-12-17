@@ -7,6 +7,7 @@ internal sealed class QueueManagerForm : Form
     private readonly Action _onChanged;
     private readonly ListView _list;
     private readonly Label _hint;
+    private QueueItem _dragItem;
 
     public QueueManagerForm(RequestQueue queue, Action onChanged)
     {
@@ -52,36 +53,41 @@ internal sealed class QueueManagerForm : Form
 
         _list.ItemDrag += (_, e) =>
         {
-            if (e.Item != null) _list.DoDragDrop(e.Item, DragDropEffects.Move);
+            var dragged = e.Item as ListViewItem;
+            if (dragged == null) return;
+            _dragItem = dragged.Tag as QueueItem;
+            _list.DoDragDrop(dragged, DragDropEffects.Move);
         };
         _list.DragOver += (_, e) =>
         {
             e.Effect = DragDropEffects.Move;
-            var insertBefore = DropInsertIndex(e.Y);
-            if (insertBefore >= 0)
-            {
-                _list.InsertionMark.Index = insertBefore;
-                _list.InsertionMark.AppearsAfterItem = false;
-            }
-            else
-            {
-                _list.InsertionMark.Index = -1;
-            }
+            var insertBefore = DropInsertIndex(ClientY(e));
+            _list.InsertionMark.Index = insertBefore;
+            _list.InsertionMark.AppearsAfterItem = false;
         };
-        _list.DragLeave += (_, _) => { _list.InsertionMark.Index = -1; };
+        _list.DragLeave += (_, _) => { _list.InsertionMark.Index = -1; _dragItem = null; };
         _list.DragDrop += (_, e) =>
         {
             _list.InsertionMark.Index = -1;
             var dragged = e.Data.GetData(typeof(ListViewItem)) as ListViewItem;
-            if (dragged == null) return;
-            var from = dragged.Index;
-            var insertBefore = DropInsertIndex(e.Y);
+            var dragItem = _dragItem ?? (dragged != null ? dragged.Tag as QueueItem : null);
+            _dragItem = null;
+            if (dragItem == null) return;
+
+            var from = -1;
+            for (var i = 0; i < _queue.Items.Count; i++)
+            {
+                if (ReferenceEquals(_queue.Items[i], dragItem)) { from = i; break; }
+            }
+            if (from < 0) return;
+
+            var insertBefore = DropInsertIndex(ClientY(e));
             if (insertBefore < 0) insertBefore = _queue.Count;
             var to = insertBefore;
             if (to > from) to--;
             if (to < 0) to = 0;
             if (to >= _queue.Count) to = _queue.Count - 1;
-            if (from >= 0 && to >= 0 && from != to && _queue.Move(from, to))
+            if (to >= 0 && from != to && _queue.Move(from, to))
             {
                 Reload();
                 _onChanged?.Invoke();
@@ -127,6 +133,12 @@ internal sealed class QueueManagerForm : Form
         button.FlatAppearance.BorderColor = Color.FromArgb(205, 211, 222);
         button.Click += (_, _) => click();
         return button;
+    }
+
+    /// <summary>DragEventArgs 的坐标是屏幕坐标，比较 ListViewItem.Bounds（客户区）前必须转换。</summary>
+    private int ClientY(DragEventArgs e)
+    {
+        return _list.PointToClient(new Point(e.X, e.Y)).Y;
     }
 
     private int DropInsertIndex(int y)

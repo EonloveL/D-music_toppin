@@ -82,7 +82,7 @@ internal sealed class AppSettings
 
     /// <summary>任务栏歌词显示器：0=主屏，1=鼠标所在屏，2=所有屏幕。</summary>
     public int TaskbarLyricsMonitor;
-    /// <summary>任务栏歌词宽度：0=自动铺满空白区，否则像素宽度 200-900。</summary>
+    /// <summary>任务栏歌词宽度：0=自动铺满空白区，否则像素宽度 200-900（菜单预设 360/480/600/760）。</summary>
     public int TaskbarLyricsWidth;
     /// <summary>任务栏歌词在空白区内的对齐：0=居中，1=靠左，2=靠右。</summary>
     public int TaskbarLyricsAlign;

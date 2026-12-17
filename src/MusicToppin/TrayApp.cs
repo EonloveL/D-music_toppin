@@ -909,6 +909,7 @@ internal sealed class TrayApp : ApplicationContext
     private WebView2Player _player;
     private bool _playerDeviceDialogOpen;
     private OverlayServer _overlay;
+    private bool _keepOverlayForBoard;
     private DateTime _lastLockToggleUtc = DateTime.MinValue;
     private string _anchor = "";
     private bool _reanchoring;
@@ -4402,6 +4403,9 @@ internal sealed class TrayApp : ApplicationContext
 
         if (!_overlay.Start(_settings.OverlayPort))
         {
+            try { _overlay.Dispose(); } catch { }
+            _overlay = null;
+            _keepOverlayForBoard = false;
             _settings.Overlay = false;
             _itemOverlay.Checked = false;
             _settings.Save();
@@ -4447,6 +4451,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_overlay == null) return;
         _overlay.Dispose();
         _overlay = null;
+        _keepOverlayForBoard = false;
         SyncInteractionTimers();
         _itemCopyOverlay.Enabled = false;
         _itemCopyVideo.Enabled = false;
@@ -4461,7 +4466,9 @@ internal sealed class TrayApp : ApplicationContext
         {
             try { StartOverlay(notify: false); } catch (Exception ex) { Logger.Write("board overlay: " + ex.Message); }
         }
-        return _overlay != null ? _overlay.Url + "board" : null;
+        if (_overlay == null || _overlay.Port <= 0) return null;
+        _keepOverlayForBoard = true;
+        return _overlay.Url + "board";
     }
 
     private void OpenBoardPage()
@@ -4482,16 +4489,17 @@ internal sealed class TrayApp : ApplicationContext
 
     private void CopyOverlayUrl(string suffix)
     {
-        if (_overlay == null)
+        string url;
+        if (suffix == "board")
         {
-            if (suffix == "board")
-            {
-                try { StartOverlay(notify: false); } catch (Exception ex) { Logger.Write("board overlay: " + ex.Message); }
-            }
+            url = EnsureBoardUrl();
+            if (string.IsNullOrEmpty(url)) return;
         }
-        if (_overlay == null) return;
-
-        var url = _overlay.Url + suffix;
+        else
+        {
+            if (_overlay == null) return;
+            url = _overlay.Url + suffix;
+        }
         try { Clipboard.SetText(url); } catch { }
         var hint = suffix == "?ow=compact"
             ? "（浏览器源宽 900 高 320；调过圆环对位时用 900×390；与全屏源二选一，首次可加 &align=1 对位）"
@@ -4817,7 +4825,7 @@ internal sealed class TrayApp : ApplicationContext
             EnsureTaskbarLyrics();
             if (HasOwnPlayback && _activeSong != null)
                 UpdateLyrics(_activeSong);
-            else if (_latest.HasSession && !string.IsNullOrWhiteSpace(_latest.Title))
+            else if (!HasOwnPlayback && _latest.HasSession && !string.IsNullOrWhiteSpace(_latest.Title))
                 LyricsService.SetExternalSong(_latest.Title, _latest.Artist);
             RefreshOverlaySnapshot();
         }
@@ -5439,7 +5447,7 @@ internal sealed class TrayApp : ApplicationContext
             if (!LyricsWanted) LyricsService.Clear();
             else if (HasOwnPlayback && _activeSong != null) UpdateLyrics(_activeSong);
             // 离开浏览器源样式后，若没显式开「直播叠加层」就停掉服务器，不白占端口
-            if (!_settings.Overlay && _overlay != null) StopOverlay();
+            if (!_settings.Overlay && !_keepOverlayForBoard && _overlay != null) StopOverlay();
             if (_settings.Visible && !_hud.Visible)
             {
                 ShowHud();

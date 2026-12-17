@@ -98,7 +98,8 @@ internal sealed class TaskbarLyricsForm : Form
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+            // 点击穿透完全由 WM_NCHITTEST 控制，避免分层窗口（透明度<100%）时 WS_EX_TRANSPARENT 误拦截
+            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             return cp;
         }
     }
