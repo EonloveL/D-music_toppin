@@ -1888,10 +1888,21 @@ var lastGlLyricKey='', lastOwLyricKey='';
         }
       }
 
-      var p = st.duration > 0 ? Math.min(1, (st.position||0)/st.duration) : 0;
-      owFill.style.width = (p*100).toFixed(1) + '%';
-      owPos.textContent = fmt(st.position||0);
-      owDur.textContent = fmt(st.duration||0);
+      var hasTl=!!st.hasTimeline && Number(st.duration)>0;
+      var owBarEl=owFill ? owFill.parentElement : null;
+      var owTimeEl=owPos ? owPos.parentElement : null;
+      if(owBarEl) owBarEl.style.display = hasTl ? 'block' : 'none';
+      if(owTimeEl) owTimeEl.style.display = hasTl ? 'flex' : 'none';
+      if(hasTl){
+        var p = Math.min(1, Math.max(0, (Number(st.position)||0)/Number(st.duration)));
+        owFill.style.width = (p*100).toFixed(1) + '%';
+        owPos.textContent = fmt(st.position||0);
+        owDur.textContent = fmt(st.duration||0);
+      } else {
+        owFill.style.width = '0%';
+        owPos.textContent = '';
+        owDur.textContent = '';
+      }
 
       if(!hasLyrics) return;
 

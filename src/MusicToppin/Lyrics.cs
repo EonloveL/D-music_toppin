@@ -89,7 +89,7 @@ internal static class LyricsService
     private static string _artist = "";
     private static List<LyricLine> _lines = new List<LyricLine>();
     private static int _version;
-    private static readonly Dictionary<string, int> _loading = new Dictionary<string, int>(StringComparer.Ordinal);
+    private static readonly HashSet<string> _loading = new HashSet<string>(StringComparer.Ordinal);
     private static readonly HashSet<string> _failedKeys = new HashSet<string>(StringComparer.Ordinal);
     private static int _generation;
 
@@ -130,7 +130,7 @@ internal static class LyricsService
                 return;
             }
 
-            if (key == _key && (_lines.Count > 0 || _failedKeys.Contains(key) || _loading.ContainsKey(key) || Cache.ContainsKey(key)))
+            if (key == _key && (_lines.Count > 0 || _failedKeys.Contains(key) || _loading.Contains(key) || Cache.ContainsKey(key)))
             {
                 _title = title ?? "";
                 _artist = artist ?? "";
@@ -153,8 +153,7 @@ internal static class LyricsService
 
             // 这首歌已经失败过：不要再每秒重试
             if (_failedKeys.Contains(key)) return;
-            if (_loading.ContainsKey(key)) return;
-            _loading[key] = generation;
+            if (!_loading.Add(key)) return;
         }
 
         ThreadPool.QueueUserWorkItem(_ => Load(key, generation));
@@ -189,7 +188,7 @@ internal static class LyricsService
                 Title = _title,
                 Artist = _artist,
                 Version = _version,
-                Loading = _key.Length > 0 && _loading.ContainsKey(_key),
+                Loading = _key.Length > 0 && _loading.Contains(_key),
                 Lines = new List<LyricLine>(_lines)
             };
         }

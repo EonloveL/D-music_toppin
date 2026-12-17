@@ -13,12 +13,13 @@ namespace MusicToppin;
 /// </summary>
 internal sealed class TaskbarLyricsForm : Form
 {
+    private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WS_EX_TRANSPARENT = 0x00000020;
+    private const int GWL_EXSTYLE = -20;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
-    private const int WM_NCHITTEST = 0x0084;
-    private const int HTTRANSPARENT = -1;
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -52,6 +53,12 @@ internal sealed class TaskbarLyricsForm : Form
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
     [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
     private readonly IntPtr _taskbar;
@@ -69,7 +76,18 @@ internal sealed class TaskbarLyricsForm : Form
     public int WidthSetting;
     public int Align;
     public int OpacityPercent = 100;
-    public bool ClickThrough = true;
+
+    private bool _clickThrough = true;
+    public bool ClickThrough
+    {
+        get { return _clickThrough; }
+        set
+        {
+            if (_clickThrough == value) return;
+            _clickThrough = value;
+            ApplyClickThroughStyle();
+        }
+    }
 
     public TaskbarLyricsForm(IntPtr taskbar)
     {
@@ -97,21 +115,25 @@ internal sealed class TaskbarLyricsForm : Form
         get
         {
             var cp = base.CreateParams;
-            // 点击穿透完全由 WM_NCHITTEST 控制，避免分层窗口（透明度<100%）时 WS_EX_TRANSPARENT 误拦截
-            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            if (_clickThrough) cp.ExStyle |= WS_EX_TRANSPARENT;
             return cp;
         }
     }
 
-    protected override void WndProc(ref Message m)
+    protected override void OnHandleCreated(EventArgs e)
     {
-        // WS_EX_TRANSPARENT 在顶层窗口上不足以保证点击穿透，显式把命中测试交给下层任务栏
-        if (m.Msg == WM_NCHITTEST && ClickThrough)
-        {
-            m.Result = new IntPtr(HTTRANSPARENT);
-            return;
-        }
-        base.WndProc(ref m);
+        base.OnHandleCreated(e);
+        ApplyClickThroughStyle();
+    }
+
+    /// <summary>用 SetWindowLong 实时切换 WS_EX_TRANSPARENT（不触发 UpdateStyles，和 HudForm 一致）。</summary>
+    private void ApplyClickThroughStyle()
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        var ex = GetWindowLong(Handle, GWL_EXSTYLE);
+        ex = _clickThrough ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
+        SetWindowLong(Handle, GWL_EXSTYLE, ex);
     }
 
     private float GetScale(IntPtr hwnd)
