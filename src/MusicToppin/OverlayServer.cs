@@ -14,6 +14,11 @@ internal sealed class OverlayState
     public string LyricsTheme = "siamese";
     /// <summary>是否在浏览器源叠层显示歌词（Style 1 极简除外）。</summary>
     public bool LyricsEnabled = true;
+    /// <summary>歌词字号缩放（百分比）、全局歌词宽度、圆角、动画模式。</summary>
+    public int LyricFontScale = 100;
+    public int LyricWidth = 480;
+    public int LyricRadius = 12;
+    public int LyricAnimation;
     /// <summary>歌词行（全局可用，不仅限于守望先锋模式）。</summary>
     public List<LyricLine> Lines = new List<LyricLine>();
     /// <summary>守望先锋对位：圆环直径 / 中心 Y（1920×1080 画布像素）。</summary>
@@ -45,6 +50,8 @@ internal sealed class OverlayState
     public string QueueListCorner = "tr";
     public double QueueListScale = 1.0;
     public List<OverlayQueueItem> QueueList = new List<OverlayQueueItem>();
+    /// <summary>观众点歌板用的队列快照（不受 QueueListEnabled 影响）。</summary>
+    public List<OverlayQueueItem> BoardQueue = new List<OverlayQueueItem>();
 
     /// <summary>付费留言（醒目留言 / SC）：在直播画面顶部按金额时长显示。</summary>
     public bool SuperChatEnabled = true;
@@ -68,7 +75,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 11;
+    public const int PageVersion = 12;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -85,6 +92,10 @@ internal sealed class OverlayState
         AppendString(builder, "currentPlatform", CurrentPlatform);
         AppendString(builder, "requester", Requester);
         builder.Append(",\"lyricsEnabled\":").Append(LyricsEnabled ? "true" : "false");
+        builder.Append(",\"lyricFontScale\":").Append(LyricFontScale);
+        builder.Append(",\"lyricWidth\":").Append(LyricWidth);
+        builder.Append(",\"lyricRadius\":").Append(LyricRadius);
+        builder.Append(",\"lyricAnimation\":").Append(LyricAnimation);
         AppendString(builder, "accent", Accent);
         AppendString(builder, "titleColor", TitleColor);
         AppendString(builder, "artistColor", ArtistColor);
@@ -109,6 +120,7 @@ internal sealed class OverlayState
         AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
         builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         QueueJson.AppendTo(builder, QueueList);
+        QueueJson.AppendTo(builder, BoardQueue, "boardQueue");
         builder.Append(",\"scEnabled\":").Append(SuperChatEnabled ? "true" : "false");
         SuperChatJson.AppendTo(builder, SuperChats);
         builder.Append(',');
@@ -236,9 +248,9 @@ internal static class SuperChatJson
 
 internal static class QueueJson
 {
-    internal static void AppendTo(StringBuilder builder, List<OverlayQueueItem> items)
+    internal static void AppendTo(StringBuilder builder, List<OverlayQueueItem> items, string propertyName = "queueList")
     {
-        builder.Append(",\"queueList\":[");
+        builder.Append(",\"").Append(propertyName).Append("\":[");
         if (items != null)
         {
             for (var i = 0; i < items.Count; i++)
@@ -390,6 +402,11 @@ internal sealed class OverlayServer : IDisposable
                 else if (path == "/video")
                 {
                     body = VideoPage;
+                    contentType = "text/html; charset=utf-8";
+                }
+                else if (path == "/board" || path == "/board/")
+                {
+                    body = BoardPage;
                     contentType = "text/html; charset=utf-8";
                 }
                 else if (path == "/lyrics/state")
@@ -777,6 +794,10 @@ internal sealed class OverlayServer : IDisposable
         OverlayState.AppendString(builder, "nextArtist", state.NextArtist ?? "");
         OverlayState.AppendString(builder, "theme", state.LyricsTheme ?? "siamese");
         builder.Append(",\"lyricsEnabled\":").Append(state.LyricsEnabled ? "true" : "false");
+        builder.Append(",\"lyricFontScale\":").Append(state.LyricFontScale);
+        builder.Append(",\"lyricWidth\":").Append(state.LyricWidth);
+        builder.Append(",\"lyricRadius\":").Append(state.LyricRadius);
+        builder.Append(",\"lyricAnimation\":").Append(state.LyricAnimation);
         builder.Append(",\"ringSize\":").Append(state.RingSize);
         builder.Append(",\"ringY\":").Append(state.RingY);
         builder.Append(",\"petOffset\":").Append(state.PetOffset);
@@ -1009,7 +1030,7 @@ internal sealed class OverlayServer : IDisposable
   .ow-toast{position:absolute;left:50%;bottom:400px;transform:translateX(-50%);padding:10px 20px;border-radius:10px;
     background:rgba(14,17,23,.92);color:#eaf2ff;font-size:18px;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none;}
   .ow-toast.on{opacity:1;}
-  .ow-card{position:absolute;bottom:34px;width:340px;padding:16px 18px;box-sizing:border-box;border-radius:18px;background:rgba(14,17,23,.96);
+  .ow-card{position:absolute;bottom:34px;width:340px;padding:16px 18px;box-sizing:border-box;border-radius:var(--lyric-radius,18px);background:rgba(14,17,23,.96);
     box-shadow:0 0 0 1px rgba(255,255,255,.10),0 0 0 1px rgba(143,184,255,.16),0 10px 26px rgba(0,0,0,.38);
     backdrop-filter:blur(4px);color:#eaf2ff;text-shadow:0 1px 4px rgba(0,0,0,.75);transition:opacity .2s;}
   /* 卡片避开天使（技能图标最多）的左右 UI：左卡 0.277-0.454，右卡 0.546-0.723；右下技能区从 0.744 开始 */
@@ -1022,8 +1043,8 @@ internal sealed class OverlayServer : IDisposable
   .ow-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden;margin:8px 0 6px;}
   .ow-fill{height:100%;width:0;background:linear-gradient(90deg,var(--accent),#ff8a5c);}
   .ow-time{font-size:12px;color:#9fb0c6;display:flex;justify-content:space-between;}
-  .ow-lyric{font-size:18px;line-height:1.6;color:#eaf2ff;transition:opacity .18s;overflow-wrap:anywhere;}
-  .ow-lyric.next{opacity:.72;font-size:16px;margin-top:6px;}
+  .ow-lyric{font-size:calc(18px * var(--lyric-scale,1));line-height:1.6;color:#eaf2ff;transition:opacity .18s;overflow-wrap:anywhere;}
+  .ow-lyric.next{opacity:.72;font-size:calc(16px * var(--lyric-scale,1));margin-top:6px;}
   /* 取不到歌词时：右侧降级成浅色「上一首」卡片 */
   .ow-right.fallback{opacity:.72;}
   .ow-right.fallback .ow-fb-title{font-size:19px;font-weight:600;line-height:1.35;color:#dfe7f3;overflow-wrap:anywhere;}
@@ -1089,12 +1110,17 @@ internal sealed class OverlayServer : IDisposable
   }
 
   /* 全局歌词浮层（样式 0/2/4 用；样式 3 仍用 ow-right 内歌词） */
-  #lyricsGlobal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:480px;text-align:center;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.55);}
+  #lyricsGlobal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;width:var(--lyric-width,480px);box-sizing:border-box;padding:10px 14px;border-radius:var(--lyric-radius,18px);background:rgba(10,12,18,.30);text-align:center;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;text-shadow:0 2px 6px rgba(0,0,0,.55);}
   #lyricsGlobal.hidden{display:none;}
   #lyricsGlobal.below-card{top:calc(50% + 125px);}
   #lyricsGlobal.below-vinyl{top:calc(50% + 135px);}
-  .gl-lyric{font-size:20px;font-weight:600;line-height:1.5;color:#eaf2ff;overflow-wrap:anywhere;}
-  .gl-lyric.next{font-size:15px;font-weight:400;opacity:.72;margin-top:4px;}
+  .gl-lyric{font-size:calc(20px * var(--lyric-scale,1));font-weight:600;line-height:1.5;color:#eaf2ff;overflow-wrap:anywhere;}
+  .gl-lyric.next{font-size:calc(15px * var(--lyric-scale,1));font-weight:400;opacity:.72;margin-top:4px;}
+  @keyframes lyricFade{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+  @keyframes lyricUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+  .anim-fade{animation:lyricFade .28s ease;}
+  .anim-scroll{animation:lyricUp .34s ease;}
+  .karaoke{background:linear-gradient(90deg,var(--lyric-hi,#ffffff) 0%,var(--lyric-hi,#ffffff) var(--lyric-fill,0%),var(--lyric-dim,rgba(234,242,255,.38)) var(--lyric-fill,0%),var(--lyric-dim,rgba(234,242,255,.38)) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
 
   /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素） */
   #vinyl{display:none;position:fixed;left:0;top:0;right:0;bottom:0;align-items:center;justify-content:center;font-family:'Microsoft YaHei UI',sans-serif;}
@@ -1301,6 +1327,7 @@ internal sealed class OverlayServer : IDisposable
   }
   var card=document.getElementById('card');
   var lastToast=0, toastTimer=null;
+var lastGlLyricKey='', lastOwLyricKey='';
   function showToast(text, el){
     el = el || document.getElementById('toast');
     el.textContent=text; el.classList.add('on');
@@ -1512,7 +1539,7 @@ internal sealed class OverlayServer : IDisposable
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 11){
+      if(st.pageVersion !== 12){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -1523,8 +1550,14 @@ internal sealed class OverlayServer : IDisposable
         }
         return;
       }
-      if(mtPv !== '11'){ try { sessionStorage.setItem('mt_pv','11'); } catch(e) {} }
+      if(mtPv !== '12'){ try { sessionStorage.setItem('mt_pv','12'); } catch(e) {} }
     }
+    var lf=Number(st && st.lyricFontScale); if(!isFinite(lf) || lf<=0) lf=100;
+    document.documentElement.style.setProperty('--lyric-scale',(lf/100).toFixed(3));
+    var lw=Number(st && st.lyricWidth); if(!isFinite(lw) || lw<=0) lw=480;
+    document.documentElement.style.setProperty('--lyric-width',lw+'px');
+    var lr=Number(st && st.lyricRadius); if(!isFinite(lr)) lr=18;
+    document.documentElement.style.setProperty('--lyric-radius',lr+'px');
     updateSuperChat(st);
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
@@ -1589,6 +1622,29 @@ internal sealed class OverlayServer : IDisposable
     }else{nr.className='nav next';}
   }
 
+  function applyLyricVisual(el, nextEl, base, anim, lines, idx, next, pos, before, changed){
+    var nextCls = base + ' next';
+    if(nextEl) nextEl.className = nextCls;
+    if(!el) return;
+    if(anim===3){
+      if(before || lines.length===0){ el.className=base; el.style.removeProperty('--lyric-fill'); return; }
+      var start=Number(lines[idx].t)||0;
+      var end=(next<lines.length)?(Number(lines[next].t)||start+1):start+6;
+      if(!(end>start)) end=start+6;
+      var fill=Math.max(0,Math.min(100,((pos-start)/(end-start))*100));
+      el.className=base+' karaoke';
+      el.style.setProperty('--lyric-fill',fill.toFixed(1)+'%');
+      return;
+    }
+    el.style.removeProperty('--lyric-fill');
+    if(anim===1 || anim===2){
+      if(changed){ el.className=base; void el.offsetWidth; }
+      el.className=base+(anim===1?' anim-fade':' anim-scroll');
+    } else {
+      el.className=base;
+    }
+  }
+
   // 全局歌词浮层：样式 0/2/4 用；样式 3 用 ow-right 内歌词；样式 1 不显示
   function updateGlobalLyrics(st){
     if(!lyricsGlobal) return;
@@ -1605,8 +1661,15 @@ internal sealed class OverlayServer : IDisposable
     var before = lines.length > 0 && pos < (lines[0].t||0);
     var next=idx+1;
     while(next<lines.length && lines[next].t===lines[idx].t) next++;
-    glLyric1.textContent = before ? '' : (lines[idx].text||'');
-    glLyric2.textContent = before ? (lines[0].text||'') : ((next<lines.length)?(lines[next].text||''):'');
+    var curText = before ? '' : (lines[idx].text||'');
+    var nextText = before ? (lines[0].text||'') : ((next<lines.length)?(lines[next].text||''):'');
+    glLyric1.textContent = curText;
+    glLyric2.textContent = nextText;
+    var anim=Number(st.lyricAnimation)||0;
+    var key = before ? 'b' : (idx+'|'+(lines[idx].text||''));
+    var changed = key !== lastGlLyricKey;
+    lastGlLyricKey = key;
+    applyLyricVisual(glLyric1, glLyric2, 'gl-lyric', anim, lines, idx, next, pos, before, changed);
   }
 
   // 全局点歌列表：所有样式下都在浏览器源显示（守望先锋紧凑源除外）
@@ -1682,7 +1745,7 @@ internal sealed class OverlayServer : IDisposable
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=11' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=12' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
@@ -1741,6 +1804,9 @@ internal sealed class OverlayServer : IDisposable
         owPrevTitle.textContent = hasPrev ? (st.prevTitle||'') : (lyricsOn ? '当前歌曲暂无歌词' : '');
         owPrevArtist.textContent = hasPrev ? (st.prevArtist||'') : '';
         owLyric1.textContent=''; owLyric2.textContent=''; owNext.textContent='';
+        owLyric1.className='ow-lyric'; owLyric2.className='ow-lyric next';
+        owLyric1.style.removeProperty('--lyric-fill');
+        lastOwLyricKey='';
       }
 
       owTag.textContent = st.playing ? '正在播放' : '已暂停';
@@ -1849,6 +1915,11 @@ internal sealed class OverlayServer : IDisposable
       while(next<lines.length && lines[next].t===lines[idx].t) next++;
       owLyric1.textContent = before ? '' : (lines[idx].text||'');
       owLyric2.textContent = before ? (lines[0].text||'') : ((next<lines.length)?(lines[next].text||''):'');
+      var owAnim=Number(st.lyricAnimation)||0;
+      var owKey = before ? 'b' : (idx+'|'+(lines[idx].text||''));
+      var owChanged = owKey !== lastOwLyricKey;
+      lastOwLyricKey = owKey;
+      applyLyricVisual(owLyric1, owLyric2, 'ow-lyric', owAnim, lines, idx, next, pos, before, owChanged);
       owNext.textContent = st.nextTitle ? ('下一首：' + st.nextTitle + (st.nextArtist ? ' · ' + st.nextArtist : '')) : '';
     }).catch(function(){ owBusy=false; });
   }
@@ -1877,6 +1948,123 @@ internal sealed class OverlayServer : IDisposable
     /// </summary>
     /// <summary>测试用：主叠加层页面模板。</summary>
     internal static string PageHtml { get { return Page; } }
+    internal static string BoardHtml { get { return BoardPage; } }
+
+    private const string BoardPage = """
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Music Toppin · 点歌板</title>
+<style>
+  html,body{margin:0;height:100%;background:transparent;font-family:'Microsoft YaHei UI','Microsoft YaHei',sans-serif;color:#eaf2ff;}
+  body{display:flex;align-items:flex-start;justify-content:center;padding:16px;box-sizing:border-box;}
+  body.solid{background:radial-gradient(circle at 20% 0%,#1b2230,#090b10 72%);}
+  .board{width:430px;transform:scale(var(--board-scale,1));transform-origin:top center;box-sizing:border-box;padding:14px 16px 12px;
+    border-radius:18px;background:rgba(12,15,21,.86);border:1px solid rgba(255,255,255,.10);box-shadow:0 12px 36px rgba(0,0,0,.42);}
+  body.bg0 .board{background:transparent;border-color:transparent;box-shadow:none;text-shadow:0 2px 8px rgba(0,0,0,.65);}
+  .head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .tag{font-size:12px;letter-spacing:2px;color:#ffd166;font-weight:700;}
+  .count{margin-left:auto;font-size:11px;color:#8ea1b8;}
+  .now{position:relative;padding:11px 12px 10px;border-radius:14px;background:rgba(255,255,255,.055);}
+  .now-tag{font-size:11px;color:#a9bdd9;margin-bottom:3px;}
+  .title{font-size:20px;font-weight:700;line-height:1.3;overflow-wrap:anywhere;}
+  .artist{font-size:13px;color:#a9bcd3;margin-top:3px;overflow-wrap:anywhere;}
+  .req{font-size:11px;color:#8ea1b8;margin-top:4px;}
+  .req:empty,.artist:empty{display:none;}
+  .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:9px;}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff5a4d,#ffd166);transition:width .35s linear;}
+  #nextRow{font-size:12px;color:#a9bdd9;background:rgba(255,255,255,.04);border-radius:10px;padding:7px 10px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .qhead{display:flex;align-items:center;font-size:11px;color:#8ea1b8;letter-spacing:1px;margin:12px 2px 6px;}
+  .list{display:flex;flex-direction:column;gap:4px;max-height:430px;overflow:hidden;}
+  .row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(255,255,255,.045);font-size:13px;line-height:1.35;}
+  .row.pinned{background:rgba(255,209,102,.10);}
+  .num{flex:none;width:18px;text-align:right;color:#8ea1b8;font-size:11px;}
+  .song{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eaf2ff;}
+  .row.pinned .song{color:#ffd166;font-weight:700;}
+  .who{flex:none;max-width:122px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8ea1b8;font-size:11px;}
+  .empty{padding:12px 4px;color:#8ea1b8;font-size:12px;text-align:center;}
+  .more{color:#8ea1b8;font-size:11px;text-align:center;padding:2px 0;}
+  .foot{margin-top:11px;padding-top:9px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:#8ea1b8;line-height:1.5;}
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="head"><span class="tag">点歌板</span><span class="count" id="count"></span></div>
+  <div class="now">
+    <div class="now-tag" id="nowTag">暂无播放</div>
+    <div class="title" id="title">暂无播放</div>
+    <div class="artist" id="artist"></div>
+    <div class="req" id="req"></div>
+    <div class="bar"><i id="fill"></i></div>
+  </div>
+  <div id="nextRow" style="display:none"></div>
+  <div class="qhead">等待播放<span id="qcount"></span></div>
+  <div class="list" id="list"></div>
+  <div class="foot">发送「点歌 歌名」；付费留言可点歌，加「置顶」插到下一首</div>
+</div>
+<script>
+(function(){
+  var params=new URLSearchParams(location.search);
+  var max=Math.min(12,Math.max(1,parseInt(params.get('max')||'8',10)||8));
+  var scale=Math.min(2,Math.max(0.5,parseFloat(params.get('scale')||'1')||1));
+  document.documentElement.style.setProperty('--board-scale',String(scale));
+  if(params.get('bg')==='0'){ document.body.classList.add('bg0'); }
+  else { document.body.classList.add('solid'); }
+  function $(id){ return document.getElementById(id); }
+  function fmt(sec){
+    sec=Math.max(0,Number(sec)||0);
+    var m=Math.floor(sec/60), s=Math.floor(sec%60);
+    return m+':'+(s<10?'0':'')+s;
+  }
+  function render(st){
+    if(!st) return;
+    var has=!!(st.title && String(st.title).trim());
+    $('nowTag').textContent = has ? (st.playing ? '正在播放' : '已暂停') : '暂无播放';
+    $('title').textContent = has ? st.title : '暂无播放';
+    $('artist').textContent = has ? (st.artist||'') : '';
+    $('req').textContent = has && st.requester ? ('点歌人：'+st.requester) : '';
+    var timeline=!!(st.hasTimeline && Number(st.duration)>0);
+    var p = timeline ? Math.min(1,Math.max(0,Number(st.position||0)/Number(st.duration))) : 0;
+    $('fill').style.width = (p*100).toFixed(1)+'%';
+    $('fill').parentElement.style.display = timeline ? 'block' : 'none';
+    var nextRow=$('nextRow');
+    if(st.nextTitle){ nextRow.style.display='block'; nextRow.textContent='下一首：'+st.nextTitle+(st.nextArtist?(' · '+st.nextArtist):''); }
+    else { nextRow.style.display='none'; }
+    var total=Number(st.queueCount)||0;
+    $('count').textContent = has ? (fmt(st.position||0)+' / '+fmt(st.duration||0)) : '';
+    $('qcount').textContent = total>0 ? ('（'+total+' 首）') : '';
+    var list=$('list'); list.textContent='';
+    var items=(st.boardQueue||[]).slice(0,max);
+    if(items.length===0){
+      var empty=document.createElement('div'); empty.className='empty'; empty.textContent='队列还是空的'; list.appendChild(empty);
+      return;
+    }
+    items.forEach(function(it,idx){
+      var row=document.createElement('div'); row.className='row'+(it.pinned?' pinned':'');
+      var num=document.createElement('span'); num.className='num'; num.textContent=String(idx+1);
+      var song=document.createElement('span'); song.className='song'; song.textContent=(it.pinned?'📌 ':'')+(it.title||'');
+      var who=document.createElement('span'); who.className='who'; who.textContent=(it.requester||'')+(it.platform?(' · '+it.platform):'');
+      row.appendChild(num); row.appendChild(song); row.appendChild(who); list.appendChild(row);
+    });
+    if(total>items.length){
+      var more=document.createElement('div'); more.className='more'; more.textContent='… 还有 '+(total-items.length)+' 首'; list.appendChild(more);
+    }
+  }
+  async function poll(){
+    try {
+      var r=await fetch('/state',{cache:'no-store'});
+      if(r.ok) render(await r.json());
+    } catch(e){}
+    setTimeout(poll,400);
+  }
+  poll();
+})();
+</script>
+</body>
+</html>
+""";
 
     private const string CheckPage = @"<!DOCTYPE html>
 <html lang=""zh-CN"">

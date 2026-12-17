@@ -7,8 +7,9 @@ namespace MusicToppin;
 
 /// <summary>
 /// Windows 11 任务栏贴靠歌词条。
-/// Win11 任务栏是 XAML，不开放第三方内嵌接口；这里用无边框置顶覆盖窗口贴在主任务栏
-/// 应用图标区和系统托盘之间的空白区，视觉上像嵌在任务栏里。
+/// Win11 任务栏是 XAML，不开放第三方内嵌接口；这里用无边框置顶覆盖窗口贴在
+/// 指定任务栏（主/副屏）应用图标区与系统托盘之间的空白区，视觉上像嵌在任务栏里。
+/// 竖排任务栏会把内容旋转 90° 贴靠。
 /// </summary>
 internal sealed class TaskbarLyricsForm : Form
 {
@@ -24,8 +25,11 @@ internal sealed class TaskbarLyricsForm : Form
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindow(string className, string windowName);
+    private struct Placement
+    {
+        public Rectangle Bounds;
+        public bool Vertical;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string windowName);
@@ -51,17 +55,26 @@ internal sealed class TaskbarLyricsForm : Form
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
+    private readonly IntPtr _taskbar;
     private TaskbarLyricsState _state = new TaskbarLyricsState();
     private string _stateKey = "";
     private bool _shown;
+    private bool _vertical;
     private Rectangle _lastBounds;
     private float _fontScale;
     private Font _titleFont;
     private Font _artistFont;
     private Font _lyricFont;
 
-    public TaskbarLyricsForm()
+    // 由 TaskbarLyricsHost 在每次 UpdateState 前设置
+    public int WidthSetting;
+    public int Align;
+    public int OpacityPercent = 100;
+    public bool ClickThrough = true;
+
+    public TaskbarLyricsForm(IntPtr taskbar)
     {
+        _taskbar = taskbar;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -93,7 +106,7 @@ internal sealed class TaskbarLyricsForm : Form
     protected override void WndProc(ref Message m)
     {
         // WS_EX_TRANSPARENT 在顶层窗口上不足以保证点击穿透，显式把命中测试交给下层任务栏
-        if (m.Msg == WM_NCHITTEST)
+        if (m.Msg == WM_NCHITTEST && ClickThrough)
         {
             m.Result = new IntPtr(HTTRANSPARENT);
             return;
@@ -115,11 +128,17 @@ internal sealed class TaskbarLyricsForm : Form
         return Math.Max(1f, DeviceDpi / 96f);
     }
 
-    /// <summary>由 TrayApp 每 500ms 推入一次（和 NowPlayingService 轮询同频）。</summary>
+    /// <summary>由 TaskbarLyricsHost 每 500ms 推入一次（和 NowPlayingService 轮询同频）。</summary>
     public void UpdateState(TaskbarLyricsState state)
     {
         if (IsDisposed) return;
         _state = state ?? new TaskbarLyricsState();
+
+        var opacity = (float)Math.Max(0.4, Math.Min(1.0, OpacityPercent / 100.0));
+        if (Math.Abs(opacity - Opacity) > 0.001f)
+        {
+            try { Opacity = opacity; } catch { }
+        }
 
         var placement = FindPlacement();
         var shouldShow = _state.Visible && placement.HasValue;
@@ -134,8 +153,11 @@ internal sealed class TaskbarLyricsForm : Form
             return;
         }
 
-        var rect = placement.Value;
-        var boundsChanged = rect != _lastBounds;
+        var p = placement.Value;
+        var rect = p.Bounds;
+        var orientationChanged = p.Vertical != _vertical;
+        _vertical = p.Vertical;
+        var boundsChanged = rect != _lastBounds || orientationChanged;
         var wasShown = _shown;
         if (!_shown)
         {
@@ -150,7 +172,7 @@ internal sealed class TaskbarLyricsForm : Form
             _lastBounds = rect;
         }
 
-        var key = BuildStateKey(_state, rect);
+        var key = BuildStateKey(_state, rect, _vertical);
         if (boundsChanged || !string.Equals(key, _stateKey, StringComparison.Ordinal))
         {
             _stateKey = key;
@@ -158,76 +180,102 @@ internal sealed class TaskbarLyricsForm : Form
         }
     }
 
-    private static string BuildStateKey(TaskbarLyricsState s, Rectangle rect)
+    private static string BuildStateKey(TaskbarLyricsState s, Rectangle rect, bool vertical)
     {
-        return rect.X + "," + rect.Y + "," + rect.Width + "," + rect.Height + "|" +
+        return (vertical ? "v" : "h") + "|" + rect.X + "," + rect.Y + "," + rect.Width + "," + rect.Height + "|" +
                s.Visible + "|" + s.Playing + "|" + s.HasProgress + "|" +
                s.Progress.ToString("0.###") + "|" + s.HasLyric + "|" + s.LyricsLoading + "|" +
                (s.Title ?? "") + "|" + (s.Artist ?? "") + "|" + (s.Lyric ?? "") + "|" +
                (s.NextLyric ?? "");
     }
 
-    /// <summary>找主屏 Shell_TrayWnd 的空白区；全屏/自动隐藏/竖排时返回 null（隐藏歌词条）。</summary>
-    private Rectangle? FindPlacement()
+    /// <summary>找指定任务栏的空白区；全屏/自动隐藏/容不下时返回 null（隐藏歌词条）。</summary>
+    private Placement? FindPlacement()
     {
-        var taskbar = FindWindow("Shell_TrayWnd", null);
-        if (taskbar == IntPtr.Zero || !IsWindow(taskbar) || !IsWindowVisible(taskbar)) return null;
+        if (_taskbar == IntPtr.Zero || !IsWindow(_taskbar) || !IsWindowVisible(_taskbar)) return null;
 
         RECT tr;
-        if (!GetWindowRect(taskbar, out tr)) return null;
+        if (!GetWindowRect(_taskbar, out tr)) return null;
         var taskbarRect = Rectangle.FromLTRB(tr.Left, tr.Top, tr.Right, tr.Bottom);
-        if (taskbarRect.Width < 200 || taskbarRect.Height < 24) return null;
-
-        // 竖排任务栏暂不处理
-        if (taskbarRect.Width < taskbarRect.Height * 3) return null;
+        var horizontal = taskbarRect.Width > taskbarRect.Height * 3;
+        var vertical = taskbarRect.Height > taskbarRect.Width * 3;
+        if (!horizontal && !vertical) return null;
+        if (horizontal && (taskbarRect.Width < 200 || taskbarRect.Height < 24)) return null;
+        if (vertical && (taskbarRect.Height < 200 || taskbarRect.Width < 24)) return null;
 
         var screen = Screen.FromRectangle(taskbarRect);
         var screenBounds = screen.Bounds;
-        if (taskbarRect.IntersectsWith(screenBounds) == false) return null;
+        if (!taskbarRect.IntersectsWith(screenBounds)) return null;
 
         var fg = GetForegroundWindow();
-        if (fg != IntPtr.Zero && fg != taskbar && IsFullscreenWindow(fg, screenBounds, taskbar)) return null;
+        if (fg != IntPtr.Zero && fg != _taskbar && IsFullscreenWindow(fg, screenBounds, _taskbar)) return null;
 
-        var scale = GetScale(taskbar);
+        var scale = GetScale(_taskbar);
         var margin = (int)Math.Round(6 * scale);
-        var taskbarMidY = taskbarRect.Top + (taskbarRect.Height - 2) / 2;
 
-        // 系统托盘左边界
-        var tray = FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
+        var tray = FindWindowEx(_taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
         RECT trayRect = default(RECT);
         var hasTray = tray != IntPtr.Zero && GetWindowRect(tray, out trayRect) && trayRect.Right > trayRect.Left;
-        var rightBound = hasTray ? Math.Min(trayRect.Left, taskbarRect.Right) - margin : taskbarRect.Right - (int)(180 * scale);
-
-        // 居中/左对齐的应用图标区右边界
-        var reBar = FindWindowEx(taskbar, IntPtr.Zero, "ReBarWindow32", null);
+        var reBar = FindWindowEx(_taskbar, IntPtr.Zero, "ReBarWindow32", null);
         RECT reBarRect = default(RECT);
         var hasReBar = reBar != IntPtr.Zero && GetWindowRect(reBar, out reBarRect) && reBarRect.Right > reBarRect.Left;
-        var leftBound = hasReBar ? Math.Max(reBarRect.Right, taskbarRect.Left) + margin : taskbarRect.Left + (int)(200 * scale);
 
-        var gapStart = leftBound;
-        var gapEnd = rightBound;
-        if (gapEnd - gapStart < 160 * scale)
+        if (horizontal)
         {
-            // 右对齐/左对齐布局兜底：尝试应用图标区左侧的空白
-            var leftStart = taskbarRect.Left + margin;
-            var leftEnd = hasReBar ? reBarRect.Left - margin : taskbarRect.Left;
-            if (leftEnd - leftStart > gapEnd - gapStart && leftEnd - leftStart >= 180 * scale)
+            var rightBound = hasTray ? Math.Min(trayRect.Left, taskbarRect.Right) - margin : taskbarRect.Right - (int)(180 * scale);
+            var leftBound = hasReBar ? Math.Max(reBarRect.Right, taskbarRect.Left) + margin : taskbarRect.Left + (int)(200 * scale);
+
+            var gapStart = leftBound;
+            var gapEnd = rightBound;
+            if (gapEnd - gapStart < 160 * scale)
             {
-                gapStart = leftStart;
-                gapEnd = leftEnd;
+                var leftStart = taskbarRect.Left + margin;
+                var leftEnd = hasReBar ? reBarRect.Left - margin : taskbarRect.Left;
+                if (leftEnd - leftStart > gapEnd - gapStart && leftEnd - leftStart >= 180 * scale)
+                {
+                    gapStart = leftStart;
+                    gapEnd = leftEnd;
+                }
             }
+
+            var gap = gapEnd - gapStart;
+            if (gap < 160 * scale) return null;
+
+            var maxWidth = WidthSetting > 0 ? WidthSetting * scale : 760 * scale;
+            var width = Math.Min(gap, (int)Math.Max(160 * scale, maxWidth));
+            var x = Align == 1 ? gapStart : (Align == 2 ? gapEnd - width : gapStart + (gap - width) / 2);
+            var height = Math.Max((int)(24 * scale), taskbarRect.Height - (int)(8 * scale));
+            var y = taskbarRect.Top + (taskbarRect.Height - height) / 2;
+            return new Placement { Bounds = new Rectangle(x, y, width, height), Vertical = false };
         }
 
-        var gap = gapEnd - gapStart;
-        if (gap < 160 * scale) return null;
+        // 竖排任务栏：优先用应用图标区和托盘之间的那段空白
+        if (!hasTray || !hasReBar) return null;
+        int vStart, vEnd;
+        if (trayRect.Top >= reBarRect.Bottom)
+        {
+            vStart = reBarRect.Bottom + margin;
+            vEnd = trayRect.Top - margin;
+        }
+        else if (reBarRect.Top >= trayRect.Bottom)
+        {
+            vStart = trayRect.Bottom + margin;
+            vEnd = reBarRect.Top - margin;
+        }
+        else
+        {
+            return null;
+        }
 
-        var maxWidth = Math.Min(gap, (int)(760 * scale));
-        var width = Math.Max((int)(160 * scale), maxWidth);
-        var x = gapStart + (gap - width) / 2;
-        var height = Math.Max((int)(24 * scale), taskbarRect.Height - (int)(8 * scale));
-        var y = taskbarMidY - height / 2;
+        var vGap = vEnd - vStart;
+        if (vGap < 180 * scale) return null;
 
-        return new Rectangle(x, y, width, height);
+        var vMax = WidthSetting > 0 ? WidthSetting * scale : 760 * scale;
+        var vHeight = Math.Min(vGap, (int)Math.Max(180 * scale, vMax));
+        var vy = Align == 1 ? vStart : (Align == 2 ? vEnd - vHeight : vStart + (vGap - vHeight) / 2);
+        var vWidth = Math.Max((int)(24 * scale), taskbarRect.Width - (int)(8 * scale));
+        var vx = taskbarRect.Left + (taskbarRect.Width - vWidth) / 2;
+        return new Placement { Bounds = new Rectangle(vx, vy, vWidth, vHeight), Vertical = true };
     }
 
     private static bool IsFullscreenWindow(IntPtr fg, Rectangle screenBounds, IntPtr taskbar)
@@ -237,7 +285,7 @@ internal sealed class TaskbarLyricsForm : Form
         var sb = new StringBuilder(64);
         GetClassName(fg, sb, sb.Capacity);
         var cls = sb.ToString();
-        if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;
+        if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return false;
 
         RECT r;
         if (!GetWindowRect(fg, out r)) return false;
@@ -271,25 +319,46 @@ internal sealed class TaskbarLyricsForm : Form
         var scale = GetScale(Handle);
         EnsureFonts(scale);
 
+        var vw = _vertical ? Height : Width;
+        var vh = _vertical ? Width : Height;
+        var state = g.Save();
+        if (_vertical)
+        {
+            // 竖排任务栏：把横向两行布局顺时针旋转 90° 放进窄条
+            g.TranslateTransform(Width, 0);
+            g.RotateTransform(90);
+        }
+
+        try
+        {
+            PaintContent(g, vw, vh, scale);
+        }
+        finally
+        {
+            g.Restore(state);
+        }
+    }
+
+    private void PaintContent(Graphics g, int width, int height, float scale)
+    {
         var theme = HudRenderer.Theme ?? HudTheme.Default;
-        var bounds = ClientRectangle;
-        using (var bg = new SolidBrush(Color.FromArgb(240, 24, 26, 32)))
-            g.FillRectangle(bg, bounds);
+        using (var bg = new SolidBrush(Color.FromArgb(24, 26, 32)))
+            g.FillRectangle(bg, 0, 0, width, height);
         using (var border = new Pen(Color.FromArgb(70, theme.Accent), Math.Max(1f, scale)))
-            g.DrawRectangle(border, 0.5f, 0.5f, Math.Max(0, Width - 1f), Math.Max(0, Height - 1f));
+            g.DrawRectangle(border, 0.5f, 0.5f, Math.Max(0, width - 1f), Math.Max(0, height - 1f));
 
         var pad = (int)Math.Round(10 * scale);
         var dotSize = (int)Math.Round(6 * scale);
         var dotX = pad;
         var titleX = pad + dotSize + (int)Math.Round(6 * scale);
-        var titleH = (int)Math.Round(Height * 0.44f);
+        var titleH = (int)Math.Round(height * 0.44f);
 
         using (var dot = new SolidBrush(_state.Playing ? theme.Accent : Color.FromArgb(180, 150, 155, 165)))
             g.FillEllipse(dot, dotX, Math.Max(1, (titleH - dotSize) / 2), dotSize, dotSize);
 
         var title = _state.Title ?? "";
         var artist = _state.Artist ?? "";
-        var fullRight = Width - pad;
+        var fullRight = width - pad;
         var titleRect = new RectangleF(titleX, 0, Math.Max(0, fullRight - titleX), titleH);
         if (title.Length > 0)
         {
@@ -314,14 +383,14 @@ internal sealed class TaskbarLyricsForm : Form
         var lyricHasContent = !string.IsNullOrEmpty(_state.Lyric) || !string.IsNullOrEmpty(_state.NextLyric);
         var lyricColor = lyricHasContent ? HudTheme.Blend(theme.Accent, Color.White, 0.25f) : theme.Artist;
         var progressPad = _state.HasProgress ? (int)Math.Round(3 * scale) : 0;
-        var lyricRect = new RectangleF(pad, titleH, Math.Max(0, Width - pad * 2),
-            Math.Max(0, Height - titleH - progressPad));
+        var lyricRect = new RectangleF(pad, titleH, Math.Max(0, width - pad * 2),
+            Math.Max(0, height - titleH - progressPad));
         DrawTrimmed(g, lyricText, _lyricFont, lyricColor, lyricRect);
 
         if (_state.HasProgress)
         {
-            var barW = Math.Max(0, Width - pad * 2);
-            var barY = Height - (int)Math.Round(3 * scale);
+            var barW = Math.Max(0, width - pad * 2);
+            var barY = height - (int)Math.Round(3 * scale);
             var barH = Math.Max(1, (int)Math.Round(2 * scale));
             using (var track = new SolidBrush(Color.FromArgb(55, 255, 255, 255)))
                 g.FillRectangle(track, pad, barY, barW, barH);

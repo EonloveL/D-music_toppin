@@ -80,6 +80,26 @@ internal sealed class AppSettings
     /// <summary>任务栏歌词条：默认关闭；用户开启后持久化，下次启动继续生效。</summary>
     public bool TaskbarLyricsEnabled;
 
+    /// <summary>任务栏歌词显示器：0=主屏，1=鼠标所在屏，2=所有屏幕。</summary>
+    public int TaskbarLyricsMonitor;
+    /// <summary>任务栏歌词宽度：0=自动铺满空白区，否则像素宽度 200-900。</summary>
+    public int TaskbarLyricsWidth;
+    /// <summary>任务栏歌词在空白区内的对齐：0=居中，1=靠左，2=靠右。</summary>
+    public int TaskbarLyricsAlign;
+    /// <summary>任务栏歌词不透明度 40-100。</summary>
+    public int TaskbarLyricsOpacity = 100;
+    /// <summary>任务栏歌词是否点击穿透（默认开启，不挡任务栏操作）。</summary>
+    public bool TaskbarLyricsClickThrough = true;
+
+    /// <summary>浏览器源歌词字号缩放（80-160，百分比）。</summary>
+    public int LyricFontScale = 100;
+    /// <summary>全局歌词最大宽度（240-1200 像素）。</summary>
+    public int LyricWidth = 480;
+    /// <summary>歌词卡片圆角（0-32 像素）。</summary>
+    public int LyricRadius = 18;
+    /// <summary>歌词动画：0=无，1=淡入，2=滚动，3=逐字高亮。</summary>
+    public int LyricAnimation;
+
     /// <summary>守望先锋对位：圆环直径（1920×1080 画布像素），默认 104。</summary>
     public int OverlayRingSize = 104;
 
@@ -235,6 +255,15 @@ internal sealed class AppSettings
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
                 s.LyricsEnabled = ReadInt(key, "LyricsEnabled", 1) == 1;
                 s.TaskbarLyricsEnabled = ReadInt(key, "TaskbarLyricsEnabled", 0) == 1;
+                s.TaskbarLyricsMonitor = Math.Max(0, Math.Min(2, ReadInt(key, "TaskbarLyricsMonitor", 0)));
+                s.TaskbarLyricsWidth = Math.Max(0, Math.Min(900, ReadInt(key, "TaskbarLyricsWidth", 0)));
+                s.TaskbarLyricsAlign = Math.Max(0, Math.Min(2, ReadInt(key, "TaskbarLyricsAlign", 0)));
+                s.TaskbarLyricsOpacity = Math.Max(40, Math.Min(100, ReadInt(key, "TaskbarLyricsOpacity", 100)));
+                s.TaskbarLyricsClickThrough = ReadInt(key, "TaskbarLyricsClickThrough", 1) == 1;
+                s.LyricFontScale = Math.Max(80, Math.Min(160, ReadInt(key, "LyricFontScale", 100)));
+                s.LyricWidth = Math.Max(240, Math.Min(1200, ReadInt(key, "LyricWidth", 480)));
+                s.LyricRadius = Math.Max(0, Math.Min(32, ReadInt(key, "LyricRadius", 18)));
+                s.LyricAnimation = Math.Max(0, Math.Min(3, ReadInt(key, "LyricAnimation", 0)));
                 s.OverlayRingSize = Math.Max(80, Math.Min(140, ReadInt(key, "OverlayRingSize", 104)));
                 s.OverlayRingY = Math.Max(820, Math.Min(1020, ReadInt(key, "OverlayRingY", 925)));
                 s.OverlayPetOffset = Math.Max(-80, Math.Min(80, ReadInt(key, "OverlayPetOffset", PetOffsetDefault)));
@@ -407,6 +436,15 @@ internal sealed class AppSettings
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
                 WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);
                 WriteInt(key, "TaskbarLyricsEnabled", TaskbarLyricsEnabled ? 1 : 0);
+                WriteInt(key, "TaskbarLyricsMonitor", TaskbarLyricsMonitor);
+                WriteInt(key, "TaskbarLyricsWidth", TaskbarLyricsWidth);
+                WriteInt(key, "TaskbarLyricsAlign", TaskbarLyricsAlign);
+                WriteInt(key, "TaskbarLyricsOpacity", TaskbarLyricsOpacity);
+                WriteInt(key, "TaskbarLyricsClickThrough", TaskbarLyricsClickThrough ? 1 : 0);
+                WriteInt(key, "LyricFontScale", LyricFontScale);
+                WriteInt(key, "LyricWidth", LyricWidth);
+                WriteInt(key, "LyricRadius", LyricRadius);
+                WriteInt(key, "LyricAnimation", LyricAnimation);
                 WriteInt(key, "OverlayRingSize", OverlayRingSize);
                 WriteInt(key, "OverlayRingY", OverlayRingY);
         WriteInt(key, "OverlayPetOffset", OverlayPetOffset);

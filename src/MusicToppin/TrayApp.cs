@@ -28,7 +28,8 @@ internal sealed class TrayApp : ApplicationContext
 
     private NowPlaying _latest = NowPlaying.Empty;
     private DateTime _lastSessionUtc = DateTime.UtcNow;
-    private TaskbarLyricsForm _taskbarLyrics;
+    private TaskbarLyricsHost _taskbarLyrics;
+    private QueueManagerForm _queueManager;
 
     private readonly ToolStripMenuItem _itemShow;
     private readonly ToolStripMenuItem _itemLock;
@@ -40,6 +41,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem _itemVinyl;
     private ToolStripMenuItem _itemSafeMedia;
     private ToolStripMenuItem _itemTaskbarLyrics;
+    private ToolStripMenuItem _taskbarLyricsMenu;
     private readonly ToolStripMenuItem _itemAutoStart;
 
     private static readonly (string Title, string Artist, int Seconds)[] DemoTracks =
@@ -229,6 +231,8 @@ internal sealed class TrayApp : ApplicationContext
         _itemCopyOverlay = new ToolStripMenuItem("复制叠加层地址", null, (_, _) => CopyOverlayUrl("")) { Enabled = false };
         _itemCopyVideo = new ToolStripMenuItem("复制视频小窗地址", null, (_, _) => CopyOverlayUrl("video")) { Enabled = false };
         _itemCopyCompact = new ToolStripMenuItem("复制守望先锋紧凑源地址（?ow=compact）", null, (_, _) => CopyOverlayUrl("?ow=compact")) { Enabled = false };
+        _itemCopyBoard = new ToolStripMenuItem("复制观众点歌板地址（/board，实验）", null, (_, _) => CopyOverlayUrl("board"));
+        _itemOpenBoard = new ToolStripMenuItem("打开观众点歌板（实验）", null, (_, _) => OpenBoardPage());
 
         var styleMenu = new ToolStripMenuItem("样式");
         styleMenu.DropDownItems.Add(_itemKillfeed);
@@ -241,6 +245,7 @@ internal sealed class TrayApp : ApplicationContext
         _itemLyricsEnabled = new ToolStripMenuItem("浏览器源显示歌词（极简除外）", null, (_, _) => ToggleLyricsEnabled()) { Checked = _settings.LyricsEnabled };
         _itemQueueListOverlay = new ToolStripMenuItem("浏览器源显示点歌列表", null, (_, _) => ToggleQueueList()) { Checked = _settings.QueueListEnabled };
         styleMenu.DropDownItems.Add(_itemLyricsEnabled);
+        styleMenu.DropDownItems.Add(new ToolStripMenuItem("歌词样式…", null, (_, _) => ShowLyricStyleDialog()));
         styleMenu.DropDownItems.Add(_itemQueueListOverlay);
         styleMenu.DropDownItems.Add(BuildQueueListMenu());
 
@@ -301,8 +306,9 @@ internal sealed class TrayApp : ApplicationContext
         controlsMenu.DropDownItems.Add(_itemPlayerDevice);
         _itemVideoRequest = new ToolStripMenuItem("视频点播（BV 点歌）", null, (_, _) => ToggleVideoRequest()) { Checked = _settings.VideoRequestEnabled };
         controlsMenu.DropDownItems.Add(_itemVideoRequest);
-        _itemTaskbarLyrics = new ToolStripMenuItem("任务栏歌词（歌曲信息 / 歌词）", null, (_, _) => ToggleTaskbarLyrics()) { Checked = _settings.TaskbarLyricsEnabled };
-        controlsMenu.DropDownItems.Add(_itemTaskbarLyrics);
+        _taskbarLyricsMenu = new ToolStripMenuItem("任务栏歌词");
+        _taskbarLyricsMenu.DropDownOpening += (_, _) => RebuildTaskbarLyricsMenu();
+        controlsMenu.DropDownItems.Add(_taskbarLyricsMenu);
         _itemSafeMedia = new ToolStripMenuItem("反作弊保守模式（禁用媒体键切歌）", null, (_, _) => ToggleMediaKeys()) { Checked = _settings.DisableMediaKeys };
         controlsMenu.DropDownItems.Add(new ToolStripSeparator());
         controlsMenu.DropDownItems.Add(_itemSafeMedia);
@@ -340,6 +346,8 @@ internal sealed class TrayApp : ApplicationContext
             _itemCopyOverlay,
             _itemCopyVideo,
             _itemCopyCompact,
+            _itemOpenBoard,
+            _itemCopyBoard,
             _itemOffscreen,
             _itemOccluded,
             _itemAutoStart,
@@ -626,7 +634,11 @@ internal sealed class TrayApp : ApplicationContext
         var killRegion = ParseKillRegion(_settings.KillRegion);
         if (killRegion.HasValue) _killDetector.Region = killRegion.Value;
         _killDetector.Hit += OnKillDetected;
-        _queue.Changed += () => _ui.Post(_ => RefreshOverlaySnapshot(), null);
+        _queue.Changed += () => _ui.Post(_ =>
+        {
+            RefreshOverlaySnapshot();
+            if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Reload();
+        }, null);
 
         _beatTracker = new BeatTracker();
         _beatTracker.Beat += OnBeatDetected;
@@ -774,6 +786,8 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem _itemCopyOverlay;
     private ToolStripMenuItem _itemCopyVideo;
     private ToolStripMenuItem _itemCopyCompact;
+    private ToolStripMenuItem _itemCopyBoard;
+    private ToolStripMenuItem _itemOpenBoard;
     private ToolStripMenuItem _itemKillEnable;
     private ToolStripMenuItem _itemKillRegion;
     private ToolStripMenuItem _itemKillTemplate;
@@ -925,7 +939,7 @@ internal sealed class TrayApp : ApplicationContext
 
         HudRenderer.Theme = theme;
         _hud.Render();
-        if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) _taskbarLyrics.Invalidate();
+        if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) _taskbarLyrics.InvalidateAll();
     }
 
     private static Image Swatch(Color color)
@@ -4061,8 +4075,22 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         _itemQueueList.DropDownItems.Add(new ToolStripSeparator());
+        _itemQueueList.DropDownItems.Add(new ToolStripMenuItem("管理队列…（拖动排序）", null, (_, _) => ShowQueueManager()));
         _itemQueueList.DropDownItems.Add(_itemQueueNext);
         _itemQueueList.DropDownItems.Add(_itemQueueClear);
+    }
+
+    private void ShowQueueManager()
+    {
+        if (_queueManager != null && !_queueManager.IsDisposed)
+        {
+            _queueManager.Reload();
+            _queueManager.Activate();
+            return;
+        }
+        _queueManager = new QueueManagerForm(_queue, () => UpdateQueueMenu());
+        _queueManager.FormClosed += (_, _) => { _queueManager = null; };
+        _queueManager.Show();
     }
 
     private async void StartNextQueuedSong()
@@ -4289,6 +4317,7 @@ internal sealed class TrayApp : ApplicationContext
             QueueListCorner = _settings.QueueListCorner ?? "tr",
             QueueListScale = _settings.QueueListScale / 100.0,
             QueueList = _settings.QueueListEnabled ? BuildQueueListSnapshot(_queue) : new System.Collections.Generic.List<OverlayQueueItem>(),
+            BoardQueue = BuildQueueListSnapshot(_queue),
             SuperChatEnabled = _settings.SuperChatEnabled,
             SuperChats = new System.Collections.Generic.List<OverlaySuperChat>(_superChats),
             Toast = DateTime.UtcNow < _toastUntilUtc ? _toastText : "",
@@ -4305,6 +4334,10 @@ internal sealed class TrayApp : ApplicationContext
             BeatCount = _beatTracker != null && _settings.BeatSync ? _beatTracker.BeatCount : 0,
             LyricsTheme = _settings.LyricsTheme ?? "siamese",
             LyricsEnabled = _settings.LyricsEnabled,
+            LyricFontScale = _settings.LyricFontScale,
+            LyricWidth = _settings.LyricWidth,
+            LyricRadius = _settings.LyricRadius,
+            LyricAnimation = _settings.LyricAnimation,
             Lines = new System.Collections.Generic.List<LyricLine>(LyricsService.Snapshot().Lines),
             RingSize = _settings.OverlayRingSize,
             RingY = _settings.OverlayRingY,
@@ -4421,15 +4454,49 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Write("overlay server stopped");
     }
 
+    private string EnsureBoardUrl()
+    {
+        if (_overlay == null)
+        {
+            try { StartOverlay(notify: false); } catch (Exception ex) { Logger.Write("board overlay: " + ex.Message); }
+        }
+        return _overlay != null ? _overlay.Url + "board" : null;
+    }
+
+    private void OpenBoardPage()
+    {
+        var url = EnsureBoardUrl();
+        if (string.IsNullOrEmpty(url))
+        {
+            _tray.ShowBalloonTip(3000, "Music Toppin", "叠加层服务启动失败，无法打开点歌板。", ToolTipIcon.Warning);
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
+        catch (Exception ex)
+        {
+            Logger.Write("open board: " + ex.Message);
+            _tray.ShowBalloonTip(3000, "Music Toppin", "打开浏览器失败，请手动复制地址：" + url, ToolTipIcon.Warning);
+        }
+    }
+
     private void CopyOverlayUrl(string suffix)
     {
+        if (_overlay == null)
+        {
+            if (suffix == "board")
+            {
+                try { StartOverlay(notify: false); } catch (Exception ex) { Logger.Write("board overlay: " + ex.Message); }
+            }
+        }
         if (_overlay == null) return;
 
         var url = _overlay.Url + suffix;
         try { Clipboard.SetText(url); } catch { }
         var hint = suffix == "?ow=compact"
             ? "（浏览器源宽 900 高 320；调过圆环对位时用 900×390；与全屏源二选一，首次可加 &align=1 对位）"
-            : "";
+            : (suffix == "board"
+                ? "（观众点歌板：作为 OBS 浏览器源或副屏打开；可加 ?bg=0 透明、?max=8、?scale=1）"
+                : "");
         _tray.ShowBalloonTip(suffix == "?ow=compact" ? 5000 : 2500, "Music Toppin",
             "已复制：" + url + hint, ToolTipIcon.Info);
     }
@@ -4640,6 +4707,104 @@ internal sealed class TrayApp : ApplicationContext
         get { return _settings.Style == 3 || _settings.TaskbarLyricsEnabled; }
     }
 
+    private void ShowLyricStyleDialog()
+    {
+        using (var dialog = new LyricStyleForm(_settings.LyricFontScale, _settings.LyricWidth,
+                   _settings.LyricRadius, _settings.LyricAnimation,
+                   (font, width, radius, animation) =>
+                   {
+                       _settings.LyricFontScale = font;
+                       _settings.LyricWidth = width;
+                       _settings.LyricRadius = radius;
+                       _settings.LyricAnimation = animation;
+                       RefreshOverlaySnapshot();
+                   }))
+        {
+            dialog.ShowDialog(_hud);
+        }
+        _settings.Save();
+        RefreshOverlaySnapshot();
+    }
+
+    private void RebuildTaskbarLyricsMenu()
+    {
+        if (_taskbarLyricsMenu == null) return;
+        _taskbarLyricsMenu.DropDownItems.Clear();
+
+        _itemTaskbarLyrics = new ToolStripMenuItem("开启任务栏歌词", null, (_, _) => ToggleTaskbarLyrics())
+        {
+            Checked = _settings.TaskbarLyricsEnabled
+        };
+        _taskbarLyricsMenu.DropDownItems.Add(_itemTaskbarLyrics);
+        _taskbarLyricsMenu.DropDownItems.Add(new ToolStripSeparator());
+
+        AddTaskbarLyricCheck("点击穿透（不挡任务栏点击）", _settings.TaskbarLyricsClickThrough,
+            () => _settings.TaskbarLyricsClickThrough = !_settings.TaskbarLyricsClickThrough);
+
+        AddTaskbarLyricChoice("显示器", new[] { "主屏", "鼠标所在屏", "所有屏幕" },
+            _settings.TaskbarLyricsMonitor, value => _settings.TaskbarLyricsMonitor = value);
+        AddTaskbarLyricChoice("位置", new[] { "居中", "靠左", "靠右" },
+            _settings.TaskbarLyricsAlign, value => _settings.TaskbarLyricsAlign = value);
+        AddTaskbarLyricChoice("宽度", new[] { "自动", "360", "480", "600", "760" },
+            WidthChoiceIndex(_settings.TaskbarLyricsWidth), value =>
+            {
+                var widths = new[] { 0, 360, 480, 600, 760 };
+                _settings.TaskbarLyricsWidth = widths[Math.Max(0, Math.Min(widths.Length - 1, value))];
+            });
+        AddTaskbarLyricChoice("透明度", new[] { "100%", "90%", "80%", "70%", "50%" },
+            OpacityChoiceIndex(_settings.TaskbarLyricsOpacity), value =>
+            {
+                var opacities = new[] { 100, 90, 80, 70, 50 };
+                _settings.TaskbarLyricsOpacity = opacities[Math.Max(0, Math.Min(opacities.Length - 1, value))];
+            });
+    }
+
+    private static int WidthChoiceIndex(int width)
+    {
+        if (width <= 0) return 0;
+        var widths = new[] { 0, 360, 480, 600, 760 };
+        var best = 0;
+        for (var i = 1; i < widths.Length; i++)
+            if (Math.Abs(widths[i] - width) < Math.Abs(widths[best] - width)) best = i;
+        return best;
+    }
+
+    private static int OpacityChoiceIndex(int opacity)
+    {
+        var opacities = new[] { 100, 90, 80, 70, 50 };
+        var best = 0;
+        for (var i = 1; i < opacities.Length; i++)
+            if (Math.Abs(opacities[i] - opacity) < Math.Abs(opacities[best] - opacity)) best = i;
+        return best;
+    }
+
+    private void AddTaskbarLyricCheck(string text, bool isChecked, Action toggle)
+    {
+        var item = new ToolStripMenuItem(text, null, (_, _) =>
+        {
+            toggle();
+            _settings.Save();
+            RefreshOverlaySnapshot();
+        }) { Checked = isChecked };
+        _taskbarLyricsMenu.DropDownItems.Add(item);
+    }
+
+    private void AddTaskbarLyricChoice(string title, string[] labels, int current, Action<int> setter)
+    {
+        var sub = new ToolStripMenuItem(title);
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var value = i;
+            sub.DropDownItems.Add(new ToolStripMenuItem(labels[i], null, (_, _) =>
+            {
+                setter(value);
+                _settings.Save();
+                RefreshOverlaySnapshot();
+            }) { Checked = current == value });
+        }
+        _taskbarLyricsMenu.DropDownItems.Add(sub);
+    }
+
     private void ToggleTaskbarLyrics()
     {
         _settings.TaskbarLyricsEnabled = !_settings.TaskbarLyricsEnabled;
@@ -4649,7 +4814,10 @@ internal sealed class TrayApp : ApplicationContext
         if (_settings.TaskbarLyricsEnabled)
         {
             EnsureTaskbarLyrics();
-            if (HasOwnPlayback && _activeSong != null) UpdateLyrics(_activeSong);
+            if (HasOwnPlayback && _activeSong != null)
+                UpdateLyrics(_activeSong);
+            else if (_latest.HasSession && !string.IsNullOrWhiteSpace(_latest.Title))
+                LyricsService.SetExternalSong(_latest.Title, _latest.Artist);
             RefreshOverlaySnapshot();
         }
         else
@@ -4674,14 +4842,16 @@ internal sealed class TrayApp : ApplicationContext
     private void EnsureTaskbarLyrics()
     {
         if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) return;
-        _taskbarLyrics = new TaskbarLyricsForm();
+        _taskbarLyrics = new TaskbarLyricsHost();
     }
 
     private void RefreshTaskbarLyrics()
     {
         if (_taskbarLyrics == null || _taskbarLyrics.IsDisposed) return;
         var state = TaskbarLyricsModel.Build(_latest, LyricsService.Snapshot(), _settings.TaskbarLyricsEnabled);
-        _taskbarLyrics.UpdateState(state);
+        _taskbarLyrics.Update(state, _settings.TaskbarLyricsEnabled,
+            _settings.TaskbarLyricsMonitor, _settings.TaskbarLyricsWidth, _settings.TaskbarLyricsAlign,
+            _settings.TaskbarLyricsOpacity, _settings.TaskbarLyricsClickThrough);
     }
 
     private void ToggleQueueList()
@@ -5249,9 +5419,12 @@ internal sealed class TrayApp : ApplicationContext
             var overlayAlreadyOn = _settings.Overlay && _overlay != null;
             if (!_settings.Overlay) SetOverlayEnabled(true);
             else if (_overlay == null) StartOverlay(notify: false);
-            if (style == 3 && _activeSong != null)
+            if (style == 3)
             {
-                LyricsService.SetSong(_activeSong.Title, _activeSong.Artist, _activeSong.SourceLabel, _activeSong.PageUrl);
+                if (_activeSong != null && HasOwnPlayback)
+                    LyricsService.SetSong(_activeSong.Title, _activeSong.Artist, _activeSong.SourceLabel, _activeSong.PageUrl);
+                else if (_latest.HasSession && !HasOwnPlayback && !string.IsNullOrWhiteSpace(_latest.Title))
+                    LyricsService.SetExternalSong(_latest.Title, _latest.Artist);
             }
             if (overlayAlreadyOn)
             {

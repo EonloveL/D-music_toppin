@@ -89,7 +89,7 @@ internal static class LyricsService
     private static string _artist = "";
     private static List<LyricLine> _lines = new List<LyricLine>();
     private static int _version;
-    private static string _loadingKey = "";
+    private static readonly HashSet<string> _loadingKeys = new HashSet<string>(StringComparer.Ordinal);
     private static string _failedKey = "";
 
     public static void SetSong(string title, string artist, string sourceLabel, string pageUrl)
@@ -127,7 +127,7 @@ internal static class LyricsService
                 return;
             }
 
-            if (key == _key && (_lines.Count > 0 || _failedKey == key || _loadingKey == key || Cache.ContainsKey(key)))
+            if (key == _key && (_lines.Count > 0 || _failedKey == key || _loadingKeys.Contains(key) || Cache.ContainsKey(key)))
             {
                 _title = title ?? "";
                 _artist = artist ?? "";
@@ -150,8 +150,7 @@ internal static class LyricsService
 
             // 这首歌已经失败过：不要再每秒重试
             if (_failedKey == key) return;
-            if (_loadingKey == key) return;
-            _loadingKey = key;
+            if (!_loadingKeys.Add(key)) return;
         }
 
         ThreadPool.QueueUserWorkItem(_ => Load(key));
@@ -161,13 +160,12 @@ internal static class LyricsService
     {
         lock (Sync)
         {
-            if (_key.Length == 0 && _lines.Count == 0 && _loadingKey.Length == 0) return;
+            if (_key.Length == 0 && _lines.Count == 0) return;
 
             _key = "";
             _title = "";
             _artist = "";
             _lines = new List<LyricLine>();
-            _loadingKey = "";
             _version++;
         }
     }
@@ -182,7 +180,7 @@ internal static class LyricsService
                 Title = _title,
                 Artist = _artist,
                 Version = _version,
-                Loading = _loadingKey.Length > 0 && _loadingKey == _key,
+                Loading = _key.Length > 0 && _loadingKeys.Contains(_key),
                 Lines = new List<LyricLine>(_lines)
             };
         }
@@ -210,7 +208,7 @@ internal static class LyricsService
             // 切歌导致旧请求被放弃：不要写成「无歌词」缓存，回到这首歌时还能重新请求
             if (lines == null && _key != key)
             {
-                if (_loadingKey == key) _loadingKey = "";
+                _loadingKeys.Remove(key);
                 return;
             }
 
@@ -233,7 +231,7 @@ internal static class LyricsService
                 _version++;
             }
 
-            if (_loadingKey == key) _loadingKey = "";
+            _loadingKeys.Remove(key);
         }
     }
 
