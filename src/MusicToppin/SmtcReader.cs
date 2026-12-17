@@ -68,11 +68,12 @@ internal sealed class SmtcReader : IDisposable
             var duration = timeline.EndTime - timeline.StartTime;
             if (duration < TimeSpan.Zero) duration = TimeSpan.Zero;
 
-            var position = timeline.Position;
-            if (position < TimeSpan.Zero) position = TimeSpan.Zero;
-            if (duration > TimeSpan.Zero && position > duration) position = duration;
-
             var playing = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+
+            // SMTC 的 Position 是 LastUpdatedTime 那一刻的位置；多数播放器不会每 500ms 主动上报，
+            // 播放中按经过时间外推，进度条/歌词才会随时间走（暂停时保持不动）。
+            var position = SmtcTimeline.EffectivePosition(timeline.Position, duration, playing,
+                timeline.LastUpdatedTime, DateTimeOffset.UtcNow);
 
             return new NowPlaying(
                 true, _title, _artist, position, duration, playing, duration > TimeSpan.Zero,

@@ -17,6 +17,7 @@ namespace MusicToppin.Tests
             IniFileTests.Run();
             LyricsTests.Run();
             TaskbarLyricsTests.Run();
+            SmtcTimelineTests.Run();
             OverlayTests.Run();
             VoteSkipTests.Run();
             QueuePersistenceTests.Run();
