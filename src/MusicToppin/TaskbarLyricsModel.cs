@@ -44,8 +44,8 @@ internal static class TaskbarLyricsModel
 
         state.HasLyric = true;
 
-        // 窗口标题兜底没有进度：只显示首行，不假装歌词在滚动
-        if (!np.HasTimeline)
+        // 既没有真实时间轴、也没有估算时钟（窗口标题兜底）：只显示首行，不假装歌词在滚动
+        if (!np.HasTimeline && !np.TimelineEstimated)
         {
             state.Lyric = lines[0].Text ?? "";
             return state;

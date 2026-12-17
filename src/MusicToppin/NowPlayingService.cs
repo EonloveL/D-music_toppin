@@ -41,6 +41,12 @@ internal sealed class NowPlayingService : IDisposable
     private SourceKind _candidateKind = SourceKind.None;
     private int _candidateHits;
 
+    // 外部播放器没有 SMTC 时间轴时的估算时钟（按歌名+歌手+来源重新计时）
+    private string _estKey = "";
+    private TimeSpan _estAccumulated = TimeSpan.Zero;
+    private DateTime _estLastUtc = DateTime.MinValue;
+    private bool _estPlaying;
+
     public event Action<NowPlaying> Updated;
 
     /// <summary>最近一次读数来自哪个通道（排错用）。</summary>
@@ -112,9 +118,10 @@ internal sealed class NowPlayingService : IDisposable
                 return;
             }
 
-            UpdateHistory(value.Value.Title, value.Value.Artist);
+            var np = WithEstimatedPosition(value.Value);
+            UpdateHistory(np.Title, np.Artist);
 
-            if (generation == _pollGeneration) Publish(WithHistory(value.Value));
+            if (generation == _pollGeneration) Publish(WithHistory(np));
         }
         catch (Exception ex)
         {
@@ -129,6 +136,44 @@ internal sealed class NowPlayingService : IDisposable
                 Interlocked.Exchange(ref _busy, 0);
             }
         }
+    }
+
+    /// <summary>
+    /// 播放器没给时间轴（如新版网易云的 SMTC）、或走窗口标题兜底时，
+    /// 按「当前曲目 + 是否在播放」累计经过时间作为估算进度，供歌词跟随使用。
+    /// 不把 HasTimeline 设为 true，避免 HUD 出现假的进度条。
+    /// </summary>
+    private NowPlaying WithEstimatedPosition(NowPlaying np)
+    {
+        if (np.HasTimeline)
+        {
+            _estKey = "";
+            _estAccumulated = TimeSpan.Zero;
+            _estPlaying = false;
+            return np;
+        }
+        if (string.IsNullOrWhiteSpace(np.Title)) return np;
+
+        var source = _activeKind == SourceKind.Smtc ? "smtc" : "win:" + _activePidLabel;
+        var key = source + "|" + np.Title + "|" + (np.Artist ?? "");
+        var now = DateTime.UtcNow;
+        if (key != _estKey)
+        {
+            _estKey = key;
+            _estAccumulated = TimeSpan.Zero;
+            _estLastUtc = now;
+            _estPlaying = np.Playing;
+        }
+        else
+        {
+            if (_estPlaying && np.Playing && now > _estLastUtc) _estAccumulated += now - _estLastUtc;
+            _estPlaying = np.Playing;
+            _estLastUtc = now;
+        }
+
+        np.Position = _estAccumulated;
+        np.TimelineEstimated = true;
+        return np;
     }
 
     /// <summary>带滞回的选源：当前源仍可用就不换；要换必须连续两拍都指向新源。</summary>

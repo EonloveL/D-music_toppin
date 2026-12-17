@@ -18,6 +18,9 @@ internal struct NowPlaying
     /// <summary>是否知道进度/时长。窗口标题通道读不到时长，为 false。</summary>
     public bool HasTimeline;
 
+    /// <summary>播放器没给时间轴（如新版网易云 SMTC）时，按检测到的播放时长估算的 Position。</summary>
+    public bool TimelineEstimated;
+
     /// <summary>已播完的曲目，索引 0 = 最近一首。</summary>
     public string[] PrevTitles;
     public string[] PrevArtists;

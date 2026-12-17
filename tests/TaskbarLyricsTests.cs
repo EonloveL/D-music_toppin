@@ -66,6 +66,17 @@ namespace MusicToppin.Tests
                 emptyLyrics, true);
             TestRun.Check(TaskbarLyricsModel.LyricDisplayText(noLyric) == "暂无歌词",
                 "任务栏歌词：无歌词文案");
+
+            var estimatedNp = MakeNowPlaying("起风了", "买辣椒也用券", 12, 0, playing: true, hasTimeline: false);
+            estimatedNp.TimelineEstimated = true;
+            var estimated = TaskbarLyricsModel.Build(estimatedNp, lines, true);
+            TestRun.Check(!estimated.HasProgress && estimated.Lyric == "第二句" &&
+                          estimated.NextLyric == "第三句",
+                "任务栏歌词：SMTC 无时间轴时按估算进度同步歌词");
+            TestRun.Check(TaskbarLyricsModel.Build(
+                    MakeNowPlaying("起风了", "买辣椒也用券", 12, 0, playing: true, hasTimeline: false),
+                    lines, true).Lyric == "第一句",
+                "任务栏歌词：既无时间轴也无估算时钟时显示首行");
         }
 
         private static NowPlaying MakeNowPlaying(string title, string artist, double posSeconds,
