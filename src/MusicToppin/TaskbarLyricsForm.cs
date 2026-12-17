@@ -18,6 +18,7 @@ internal sealed class TaskbarLyricsForm : Form
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int GWL_EXSTYLE = -20;
+    private const uint LWA_ALPHA = 0x00000002;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
     private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
@@ -59,6 +60,9 @@ internal sealed class TaskbarLyricsForm : Form
     private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
     [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
     private readonly IntPtr _taskbar;
@@ -76,6 +80,8 @@ internal sealed class TaskbarLyricsForm : Form
     public int WidthSetting;
     public int Align;
     public int OpacityPercent = 100;
+
+    private int _appliedOpacity = -1;
 
     private bool _clickThrough = true;
     public bool ClickThrough
@@ -125,6 +131,7 @@ internal sealed class TaskbarLyricsForm : Form
     {
         base.OnHandleCreated(e);
         ApplyClickThroughStyle();
+        ApplyLayeredOpacity();
     }
 
     /// <summary>用 SetWindowLong 实时切换 WS_EX_TRANSPARENT（不触发 UpdateStyles，和 HudForm 一致）。</summary>
@@ -134,6 +141,16 @@ internal sealed class TaskbarLyricsForm : Form
         var ex = GetWindowLong(Handle, GWL_EXSTYLE);
         ex = _clickThrough ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
         SetWindowLong(Handle, GWL_EXSTYLE, ex);
+    }
+
+    /// <summary>窗口始终带 WS_EX_LAYERED，必须显式设置 alpha，否则默认 100% 时可能不渲染。</summary>
+    private void ApplyLayeredOpacity()
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        var pct = Math.Max(40, Math.Min(100, OpacityPercent));
+        _appliedOpacity = pct;
+        var alpha = (byte)Math.Round(pct * 255.0 / 100.0);
+        SetLayeredWindowAttributes(Handle, 0, alpha, LWA_ALPHA);
     }
 
     private float GetScale(IntPtr hwnd)
@@ -156,11 +173,8 @@ internal sealed class TaskbarLyricsForm : Form
         if (IsDisposed) return;
         _state = state ?? new TaskbarLyricsState();
 
-        var opacity = (float)Math.Max(0.4, Math.Min(1.0, OpacityPercent / 100.0));
-        if (Math.Abs(opacity - Opacity) > 0.001f)
-        {
-            try { Opacity = opacity; } catch { }
-        }
+        var opacityPct = Math.Max(40, Math.Min(100, OpacityPercent));
+        if (opacityPct != _appliedOpacity) ApplyLayeredOpacity();
 
         var placement = FindPlacement();
         var shouldShow = _state.Visible && placement.HasValue;
