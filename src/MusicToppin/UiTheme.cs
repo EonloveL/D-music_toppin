@@ -284,6 +284,9 @@ internal static class UiTheme
         };
     }
 
+    private static readonly Font HeaderTitleFont = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold);
+    private static readonly Font HeaderSubFont = new Font("Microsoft YaHei UI", 8.8f);
+
     public static Panel MakeHeader(string titleText, string subtitleText, int height = 74)
     {
         var panel = new Panel
@@ -304,7 +307,7 @@ internal static class UiTheme
         var title = new Label
         {
             Text = titleText,
-            Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold),
+            Font = HeaderTitleFont,
             ForeColor = TextPrimary,
             AutoSize = true,
             Location = new Point(20, string.IsNullOrEmpty(subtitleText) ? (height - 26) / 2 : 14)
@@ -316,7 +319,7 @@ internal static class UiTheme
             var sub = new Label
             {
                 Text = subtitleText,
-                Font = new Font("Microsoft YaHei UI", 8.8f),
+                Font = HeaderSubFont,
                 ForeColor = TextSecondary,
                 AutoSize = true,
                 Location = new Point(21, 44)
@@ -523,6 +526,7 @@ internal sealed class UiButton : Button
 {
     private bool _hover;
     private bool _pressed;
+    private readonly Font _baseFont;
 
     public UiButtonKind Kind { get; set; } = UiButtonKind.Secondary;
 
@@ -534,7 +538,15 @@ internal sealed class UiButton : Button
         DoubleBuffered = true;
         BackColor = UiTheme.SurfaceAlt;
         ForeColor = UiTheme.TextPrimary;
-        Font = new Font("Microsoft YaHei UI", 9f);
+        _baseFont = new Font("Microsoft YaHei UI", 9f);
+        Font = _baseFont;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        try { _baseFont?.Dispose(); } catch { }
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }

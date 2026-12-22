@@ -3,6 +3,33 @@
 > 约定：任务状态只用 `待评审 / 待开发 / 开发中 / 待验证 / 已完成 / 阻塞`。
 > 开发侧负责实现与本地验证；评审侧负责方案确认、独立 code review 与验收复核。
 
+## 批次 T-108（2026-12-22）：UI 交互提升（快捷控制台 / 直播点歌台 / 编辑工具条与拖拽吸附）的 review、返修与发布
+
+| ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |
+|---|---|---|---|---|---|---|---|
+| T-108a | UI 交互改动功能/视觉/稳定性 review + debug | 已完成 | 开发侧 | 新增快捷控制台、直播点歌台、HUD 解锁工具条与拖拽吸附、向导成功反馈；不破坏既有功能/权限/队列/HUD 绿幕透明穿透/低占用约定；无阻断、无高优先级缺陷；面板/列表布局与对比度正确 | `src/MusicToppin/QuickControlPanel.cs`（新增）、`LiveConsoleForm.cs`（新增）、`HudEditToolbar.cs`（新增）、`TrayApp.cs`、`HudForm.cs`、`WizardForm.cs`、`UiTheme.cs` | 三轮独立 code review + 增量复核 + WinForms 离屏渲染/行为断言 + `run-tests.ps1` + `build.ps1` | 首轮 1 阻断/多项高、中；已全部返修并复核 |
+| T-108b | v1.11.8 发布与文档/手册/截图更新 | 已完成 | 开发侧 | 发布 v1.11.8（Latest、非 draft/prerelease、target `main`），资产 `MusicToppin-Setup.exe` + `manual-v1.11.8.pdf`；README/CHANGELOG/docs/手册同步新功能、体积与截图 | 版本文件、`CHANGELOG.md`、`README.md`、`docs/manual/build_manual.py`、`docs/screenshots/{quick-panel,live-console,hud-edit-toolbar}.png` | `run-tests.ps1` + `build.ps1` + PyMuPDF 校验 + API digest 核对 | Setup SHA256 `2F9E730BE01196D9DA3F6C739DFF47C98D007F3D4CEAD20652BD8CF57B0F8B15`；`manual-v1.11.8.pdf` SHA256 `5F861C07E8CA5E23A5C60899A0CC5F6AB7864D5BB7B3D97AC4742601B14186CB` |
+
+### T-108 首轮三方独立 code review 结论（0 可放行，均判需返修）
+- **R1（快捷控制台专项）**：H1 激活态开关在霓虹青/薄荷绿/紫罗兰/暖金下固定白字对比度仅 2.09–3.5:1，圆点/边框同色不可辨；M1 数值文字构造时固定旧 Accent 且自定义深色不可读；M2 面板打开期间外部音量/透明度变化不回填、关闭可能旧值覆盖；M3 守望先锋样式下「显示浮窗」「OBS 叠加层」是死开关且无禁用说明；M4 大量字体/计时器未释；M5 音量滑块未设 `SnapOnDrag`；M6 `AutoScaleMode.None` 高 DPI 适配问题；L1 剪贴板异常误报未开启；L2 Esc/Deactivate 保护；L3 FormClosed sender；L4 未用成员/可访问性；L5 弱化文字/深色主题；L6 退出释放顺序；L7 防御性 null/异常。顺带发现启动时未显示工具条、工具条 Click 内自毁风险、工具条字体泄漏。
+- **R2（直播点歌台专项）**：**B1 阻断**——当前播放 `_npTitle/_npSub` 透明标签锚点越界且 z-order 压住停止/重播/切歌按钮，默认与最小窗口均不可点/不可见；H1 右栏状态与点歌反馈标签同源溢出，`AutoEllipsis` 失效并硬裁切；H2 队列表头「状态」与内容「置顶」不符、固定列宽导致默认表头白块/30 条白色纵滚动条/最小窗口白色横条并裁掉列；H3 最小 780×480 实时弹幕区仅 21px、权限下拉截断；H4 拖动排序后按旧索引选中错行，后续移除/移动可能作用到错误歌曲；M1 裸 `BV号` 等快捷点歌解析失败仍显示 ✓；M2 异步预览回填歌名后待播列表未刷新；M3 权限区 `Resize` 混用未缩放常量导致 125% 重叠，默认窗口 768p@125% 可能超出工作区；L1–L6 字体/计时器、快照空值、下拉索引防御、重入/重复刷新、Reconnect 房间优先级、「置顶」语义。
+- **R3（HUD 工具条与回归）**：高-1 `SyncEditToolbar` 在启动未锁、空闲自动隐藏/自动显示、`SetHudVisible` 提前返回等路径漏同步；高-2 工具条未排除离屏/遮挡采集，违反“主播屏幕看不到”的既有承诺；中-1 拖拽吸附在窗口大于工作区/跨 DPI 屏/光标与窗口不同屏时会跳到工作区外，阈值未按 DPI 缩放；中-2 工具条（及快捷面板）未适配高 DPI；中-3 新增窗体字体 GDI 泄漏；中-4 文档/体积/功能未同步（须升版本）；低-1 快捷面板操作未刷新 `TouchInteraction`；低-2 向导守望先锋分支缺成功反馈；低-3 计时器只挂 FormClosing。
+
+### T-108 返修内容（全部落实）
+1. `QuickControlPanel.cs`：`QuickToggleTile` 按最终底色 `TextOnAccent(bg)` 选标题/副标题/圆点颜色、激活边框混合 `AccentTextOnSurface`；数值文字用 `AccentTextOnSurface` 并在 `RefreshState` 刷新；`_syncingSliders` 回填外部音量/透明度，`OnFormClosed` 检测到外部新值时不回写旧滑块；style 3 下浮窗/叠加层卡片 `Blocked` 灰化/拦截并显示「由浏览器源显示」「守望先锋必需」；音量 `SnapOnDrag=true`；改 `AutoScaleMode.Dpi + 96DPI` 并在 `OnShown` 重定位；`_ownedFonts` + `Dispose` 释放字体/计时器（`UiButton` 新增 `_baseFont` 并释放）；`_closing`/Esc 处理；`CopyOverlayUrlSilent` 三态错误文案；移除未用成员、补 AccessibleName/Role；回调支持 HUD `TouchInteraction`。
+2. `LiveConsoleForm.cs`：`LayoutNpCard` 按 `npActions.Width` 算标题/副标题宽度并 `BringToFront`；`AddStatusRow`/`_reqFeedback` 按父容器 resize 设宽并保留 `AutoEllipsis`；`FitColumns` + `QueueFitColumns` 让 `歌曲` 列弹性铺满（`HandleCreated/ClientSizeChanged/Resize` + 延后一帧 + `ShowScrollBar(SB_HORZ,false)` 清除动态缩小时残留横向滚动条），表头「状态」→「置顶」；默认 `ClientSize=920×544`、`MinimumSize=820×560`、`OnLoad` 按工作区夹取；权限区布局常量改 `Dp()`；`ReloadQueue(preferred)` 按 `QueueItem` 引用保持选中并防重入，拖动/移动/移除均选对项；`SubmitLocalRequest` 改 `Func<string,string>` 返回真实错误/成功并只在成功清空输入；权限下拉索引防御、实时弹幕按整行数滚到底（修复初次打开不回底与最小窗口末行半裁切）、快照空值/Tick 异常保护、计时器 `OnShown` 启动与 `Dispose` 释放；字体 `_ownedFonts` 释放；保留原生纵向白色滚动条为已知系统控件视觉限制（与 QueueManager/LiveStatus 一致）。
+3. `HudEditToolbar.cs` / `HudForm.cs` / `TrayApp.cs`：工具条改 Dpi 缩放并释放字体；`EditToolbarAllowed` 排除离屏/遮挡状态；`SyncEditToolbar` 集中到 `ShowHud/HideHud`、`SetHudVisible` 各分支、`ToggleOccluded`、`SetOffscreenEnabled`，并补 `MoveHudTo` 位置菜单退出离屏路径；拖拽吸附用 `Screen.FromRectangle(candidate)`、阈值按 `DeviceDpi/96` 缩放、超工作区方向不吸附；快捷面板打开期间作用于 HUD 的回调刷新 `TouchInteraction`；`ExitApp` 先关闭面板/工具条/直播台再释放播放器/弹幕；`UpdateQueueMenu`/`_queue.Changed`/预览回填统一刷新直播台；本地 BV 号等补「点歌」前缀并返回真实结果（含 Spotify 异步路径规避旧结果误报）；`ReconnectLive` 优先当前房间，无房间调起连接框。
+4. `UiTheme.cs`：`MakeHeader` 标题/副标题字体改静态共享，避免每次开窗新建泄漏；`UiButton` 释放构造字体。
+5. `WizardForm.cs`：提取 `FlashApplySuccess()`，守望先锋模式应用后同样显示绿态/✓ 反馈（1.6s Timer 关闭/Dispose 释放）。
+
+### T-108 增量复核与本地验证记录
+- **增量复核**：R1 **可发布**（H1/M1–M6/L1–L6 与顺带发现均 PASS，仅余低优先自定义深色圆点/滑块填充、防御性 null/异常、键盘可访问性等建议）；R3 **仍需返修**仅 `MoveHudTo` 位置菜单退出离屏漏同步一行 + 低项 Spotify 异步反馈/行尾空白（均已修复）；R2 **仍需返修**仅实时弹幕初次不回底/最小窗口末行半裁切（已修并本地复测 `TopIndex` 与整行显示）、原生白色纵滚动条（保留为已知限制）、若干低残留（已修 `MakeHeader` 字体与 `Dispose` 顺序）。
+- **测试/构建**：`run-tests.ps1` **551 项通过 / 0 失败**；`git diff --check` 通过；`build.ps1` 版本一致性 `1.11.8` 通过：`MusicToppin.exe` **828,928 字节（809.5 KB，FileVersion 1.11.8.0）**，`MusicToppin-Setup.exe` **1,665,024 字节（1626 KB）**。
+- **行为/渲染断言（WinForms 实测）**：快捷面板外部改音量关闭不覆盖（`vol=45 commit=0`）、`RefreshState` 回填滑块并清 dirty；直播台当前播放标签 `Right=233 < actions.Left=243`，状态标签 `Right=399 ≤ 卡片 413`，反馈标签 `Right=445 ≤ 面板 447`；默认/30 条/最小窗口 `columnsTotal == ClientSize.Width`、无横向滚动条（动态从 920 拖到 820 后 `HSCROLL=False`）；移动第 3 首到队首后仍选中同一 `QueueItem`、移除的是当前选中项；12 条实时弹幕默认 `TopIndex=7`、最小窗口 `TopIndex=8` 与可见整行数一致；快捷面板 4 种主题/守望先锋禁用态截图人工看图通过。
+- **截图/文档**：新增 `docs/screenshots/quick-panel.png`（372×520）、`live-console.png`（936×583）、`hud-edit-toolbar.png`（304×38）；README/CHANGELOG/docs 同步为 `1.11.8`、主程序约 `809.5 KB`、安装包约 `1626 KB`；手册升级到 `1.11.8`，在 04 章新增快捷控制台/直播点歌台/编辑工具条与拖拽吸附说明及并排截图，新增向导应用成功反馈说明；重出 `直播点歌机使用说明_v1.11.8.docx`（941,679 字节，SHA256 `DA98007CD4D2E5C57BE6462342EA2B4916805979D47BE553627319F71FEAB7CE`）与 PDF（**24 页、0 稀疏页** 每页均 ≥324 字符，关键词齐全、旧文案零残留，1,142,740 字节，SHA256 `5F861C07E8CA5E23A5C60899A0CC5F6AB7864D5BB7B3D97AC4742601B14186CB`），`git rm` 旧 `v1.11.7` DOCX/PDF。
+- **发布记录**：tag `v1.11.8`（`main` 发布提交），Release `https://github.com/EonloveL/D-music_toppin/releases/tag/v1.11.8`（Latest、非 draft/prerelease、target `main`，资产 `MusicToppin-Setup.exe` + `manual-v1.11.8.pdf`）；Setup SHA256 `2F9E730BE01196D9DA3F6C739DFF47C98D007F3D4CEAD20652BD8CF57B0F8B15`，`manual-v1.11.8.pdf` SHA256 `5F861C07E8CA5E23A5C60899A0CC5F6AB7864D5BB7B3D97AC4742601B14186CB`。
+- **已知限制/待真机确认（不阻塞发版）**：100% DPI 下渲染与行为已核对；125%/150% 高 DPI 真实桌面截图、快捷面板/编辑工具条实际观感、真机托盘左键/双击与离屏/遮挡切换、快捷点歌 Spotify 异步提示需真机确认；原生白色纵向滚动条按既有 QueueManager/LiveStatusForm 口径保留；v1.11.6/1.11.7 遗留真机多观众投票、离开跳过 TTL、SC 豁免与深色弹窗手测继续列入手测待办。
+
 ## 批次 T-107（2026-12-22）：Antigravity 侧 UI 美术改动的 code review、debug、手册与发布
 
 | ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |

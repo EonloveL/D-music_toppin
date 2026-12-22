@@ -32,6 +32,10 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ViewerPresenceTracker _viewerPresence = new ViewerPresenceTracker();
     private long _presenceRoomId;
     private QueueManagerForm _queueManager;
+    private QuickControlPanel _quickPanel;
+    private DateTime _quickPanelClosedUtc = DateTime.MinValue;
+    private LiveConsoleForm _liveConsole;
+    private HudEditToolbar _editToolbar;
 
     private readonly ToolStripMenuItem _itemShow;
     private readonly ToolStripMenuItem _itemLock;
@@ -136,7 +140,9 @@ internal sealed class TrayApp : ApplicationContext
         _hud.SizeChanged += (_, _) =>
         {
             if (!string.IsNullOrEmpty(_anchor)) MoveHudTo(_anchor, fromUser: false);
+            RepositionEditToolbar();
         };
+        _hud.LocationChanged += (_, _) => RepositionEditToolbar();
 
         PlaceHud();
 
@@ -327,6 +333,9 @@ internal sealed class TrayApp : ApplicationContext
         _menu = new ContextMenuStrip();
         UiTheme.ApplyMenu(_menu);
         _menu.Items.Add(_itemHotkey);
+        _menu.Items.Add(new ToolStripMenuItem("快捷控制台…", null, (_, _) => ShowQuickPanel()));
+        _menu.Items.Add(new ToolStripMenuItem("直播点歌台…", null, (_, _) => ShowLiveConsole()));
+        _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.AddRange(new ToolStripItem[]
         {
             _itemShow,
@@ -365,9 +374,9 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
             ContextMenuStrip = _menu
         };
-        _tray.MouseDoubleClick += (_, e) =>
+        _tray.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) ToggleVisible();
+            if (e.Button == MouseButtons.Left) ToggleQuickPanel();
         };
 
         _idleTimer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -641,6 +650,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             RefreshOverlaySnapshot();
             if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Reload();
+            if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.ReloadQueue();
         }, null);
 
         _beatTracker = new BeatTracker();
@@ -945,8 +955,15 @@ internal sealed class TrayApp : ApplicationContext
         HudRenderer.Theme = theme;
         _hud.Render();
         if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) _taskbarLyrics.InvalidateAll();
-        // 非模态单例队列管理窗开着时换配色也整窗刷新强调色按钮/滑块
+        // 非模态单例窗口开着时换配色也整窗刷新强调色按钮/滑块
         if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Invalidate(true);
+        if (_quickPanel != null && !_quickPanel.IsDisposed) _quickPanel.Invalidate(true);
+        if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.Invalidate(true);
+        if (_editToolbar != null && !_editToolbar.IsDisposed)
+        {
+            _editToolbar.RefreshOpacity();
+            _editToolbar.Invalidate(true);
+        }
     }
 
     private static Image Swatch(Color color)
@@ -1218,6 +1235,8 @@ internal sealed class TrayApp : ApplicationContext
         {
             _reanchoring = false;
         }
+        // 托盘「位置」菜单会在这里退出离屏采集；补一次工具条同步，避免解锁态缺少编辑工具条
+        SyncEditToolbar();
     }
 
     private static string UpdateManifestUrl(AppSettings settings)
@@ -4197,6 +4216,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void UpdateQueueMenu()
     {
+        if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.ReloadQueue();
         if (_itemQueueNext == null) return;
 
         var count = _queue.Count;
@@ -4451,7 +4471,7 @@ internal sealed class TrayApp : ApplicationContext
         _ui.Post(_ =>
         {
             // 与正式解析同在 UI 线程执行：迟到的预览绝不能覆盖已正式解析/正在播放的 QueueItem 元数据
-            item.ApplyPreview(previewTitle, previewArtist, previewLabel);
+            var previewApplied = item.ApplyPreview(previewTitle, previewArtist, previewLabel);
 
             // 解析出正式歌名后回写 SC 横幅上的「已点歌」
             if (item.SourceSuperChatId != 0)
@@ -4462,7 +4482,16 @@ internal sealed class TrayApp : ApplicationContext
                 }
             }
 
-            RefreshOverlaySnapshot();
+            // 预览回填歌名/平台后，待播列表（直播点歌台/队列管理）也要即时显示真实歌名而不是原始查询串
+            if (previewApplied)
+            {
+                UpdateQueueMenu();
+                if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Reload();
+            }
+            else
+            {
+                RefreshOverlaySnapshot();
+            }
             if (item.Resolved) return;
             var name = string.IsNullOrWhiteSpace(item.DisplayName) ? (item.Request != null ? item.Request.Query : "") : item.DisplayName;
             var platform = item.Platform;
@@ -4679,6 +4708,226 @@ internal sealed class TrayApp : ApplicationContext
             : "";
         _tray.ShowBalloonTip(suffix == "?ow=compact" ? 5000 : 2500, "Music Toppin",
             "已复制：" + url + hint, ToolTipIcon.Info);
+    }
+
+    /// <summary>复制 OBS 叠加层地址；返回 null 表示成功，非 null 为错误提示文案。</summary>
+    private string CopyOverlayUrlSilent(string suffix)
+    {
+        if (_overlay == null) return "请先开启「OBS 叠加层」";
+        var url = _overlay.Url + (suffix ?? "");
+        try
+        {
+            Clipboard.SetText(url);
+            return null;
+        }
+        catch
+        {
+            return "复制失败，请重试";
+        }
+    }
+
+    private void ToggleQuickPanel()
+    {
+        if (_quickPanel != null && !_quickPanel.IsDisposed)
+        {
+            _quickPanel.Close();
+            return;
+        }
+        // 避免点击托盘图标触发 Deactivate 刚关闭又立刻重开
+        if ((DateTime.UtcNow - _quickPanelClosedUtc).TotalMilliseconds < 250) return;
+        ShowQuickPanel();
+    }
+
+    private void ShowQuickPanel()
+    {
+        if (_quickPanel != null && !_quickPanel.IsDisposed)
+        {
+            _quickPanel.Activate();
+            _quickPanel.RefreshState();
+            return;
+        }
+
+        var ctx = new QuickPanelContext
+        {
+            GetNowPlaying = () => _latest,
+            GetHudVisible = () => _hud != null && _hud.Visible,
+            GetLocked = () => _settings.Locked,
+            GetOverlay = () => _settings.Overlay && _overlay != null,
+            GetTaskbarLyrics = () => _settings.TaskbarLyricsEnabled,
+            GetGreen = () => _settings.Green,
+            GetStyle = () => _settings.Style,
+            GetOpacity = () => _settings.CardOpacity,
+            GetVolume = () => _settings.PlayerVolume,
+            GetAccentArgb = () => _settings.AccentColor,
+            GetLiveConnected = () => _danmaku != null && _danmaku.IsConnected,
+            GetLiveSummary = () =>
+            {
+                if (_danmaku != null && _danmaku.IsConnected)
+                    return "房 " + _danmaku.RoomId;
+                if (_danmaku != null && _danmaku.IsRunning)
+                    return "重连中";
+                return _settings.LiveRoomId > 0 ? "未连 " + _settings.LiveRoomId : "点击连接";
+            },
+            Prev = () => _ = SkipAsync(previous: true),
+            Replay = () => RestartOwnPlayback(),
+            Next = () => _ = SkipAsync(previous: false),
+            PreviewVolume = v =>
+            {
+                _settings.PlayerVolume = Math.Max(0, Math.Min(100, v));
+                if (_player != null) _ = _player.SetVolumeAsync(_settings.PlayerVolume / 100f);
+            },
+            CommitVolume = v => SetPlayerVolume(Math.Max(0, Math.Min(100, v))),
+            ToggleVisible = () => { _hud?.TouchInteraction(); ToggleVisible(); },
+            ToggleLock = ToggleLock,
+            ToggleOverlay = ToggleOverlay,
+            CopyOverlayUrlSilent = () => CopyOverlayUrlSilent(""),
+            ToggleTaskbarLyrics = ToggleTaskbarLyrics,
+            ToggleGreen = () => { _hud?.TouchInteraction(); ToggleGreen(); },
+            SetStyle = s => { _hud?.TouchInteraction(); SetStyle(s); },
+            ApplyColorPreset = (accent, title, artist) =>
+            {
+                _hud?.TouchInteraction();
+                _settings.AccentColor = accent;
+                _settings.TitleColor = title;
+                _settings.ArtistColor = artist;
+                _settings.Save();
+                ApplyTheme();
+                RefreshColorSwatches();
+            },
+            PreviewOpacity = v => { _hud?.TouchInteraction(); ApplyOpacity(v); },
+            CommitOpacity = v => { _hud?.TouchInteraction(); SetOpacity(v); },
+            OpenLiveConsole = ShowLiveConsole,
+            OpenWizard = ShowWizard,
+            OpenFullMenu = ShowMenuAtCursor,
+            ConnectOrOpenLive = () =>
+            {
+                if (_danmaku != null && (_danmaku.IsConnected || _danmaku.IsRunning))
+                    ShowLiveConsole();
+                else
+                    PromptLiveRoom();
+            }
+        };
+
+        _quickPanel = new QuickControlPanel(ctx);
+        _quickPanel.FormClosed += (sender, _) =>
+        {
+            if (!ReferenceEquals(_quickPanel, sender)) return;
+            _quickPanelClosedUtc = DateTime.UtcNow;
+            _quickPanel = null;
+        };
+        _quickPanel.Show();
+    }
+
+    private void ShowLiveConsole()
+    {
+        if (_liveConsole != null && !_liveConsole.IsDisposed)
+        {
+            _liveConsole.WindowState = FormWindowState.Normal;
+            _liveConsole.ReloadQueue();
+            _liveConsole.BringToFront();
+            _liveConsole.Activate();
+            return;
+        }
+
+        var ctx = new LiveConsoleContext
+        {
+            Queue = _queue,
+            GetNowPlaying = () => _latest,
+            GetLiveSnapshot = BuildLiveSnapshot,
+            GetRequestPolicy = () => _settings.RequestPolicy,
+            GetSkipPolicy = () => _settings.SkipPolicy,
+            OnQueueChanged = UpdateQueueMenu,
+            NextSong = () => _ = SkipAsync(previous: false),
+            ReplaySong = () => RestartOwnPlayback(),
+            StopPlay = () => StopAllPlayback(),
+            SubmitLocalRequest = query =>
+            {
+                var q = (query ?? "").Trim();
+                if (q.Length == 0) return "请输入歌名 / wy / qq / BV 号";
+                // 只有已经是「点歌 / 點歌」指令才原样送入；其余统一补前缀，裸 BV 号 / b23 链接才会走视频解析
+                var text = q.StartsWith("点歌", StringComparison.Ordinal) || q.StartsWith("點歌", StringComparison.Ordinal)
+                    ? q
+                    : "点歌 " + q;
+                SongRequest parsed;
+                if (!SongRequestParser.TryParse(text, "本地测试", 1, out parsed))
+                    return "无法解析：请输入歌名 / wy / qq / BV 号";
+                if (parsed.IsVideo && !_settings.VideoRequestEnabled) return "视频点播已关闭";
+                _lastRequestResult = "";
+                HandleDanmaku(new DanmakuMessage { Text = text, UserName = "本地测试", Uid = 1, IsLocalTest = true });
+                // Spotify 点歌是异步任务接管，不写同步结果，直接按已提交反馈
+                if (TryParseSpotifyQuery(text, out _)) return null;
+                var result = _lastRequestResult ?? "";
+                if (result.Length == 0) return "未受理（请检查点歌内容）";
+                return result.StartsWith("被拒绝", StringComparison.Ordinal) ? result : null;
+            },
+            ConnectRoom = PromptLiveRoom,
+            ReconnectLive = () =>
+            {
+                // 优先重连当前实际连接/连接中的房间，避免「换房但 remember:false」后回到旧房间
+                var current = _danmaku != null ? _danmaku.RoomId : 0;
+                var room = current > 0 ? current : _settings.LiveRoomId;
+                if (room > 0) ConnectLive(room, remember: false);
+                else PromptLiveRoom();
+            },
+            SetRequestPolicy = SetRequestPolicy,
+            SetSkipPolicy = SetSkipPolicy
+        };
+
+        _liveConsole = new LiveConsoleForm(ctx);
+        _liveConsole.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_liveConsole, sender)) _liveConsole = null;
+        };
+        _liveConsole.Show();
+    }
+
+    private bool EditToolbarAllowed()
+    {
+        return !_exiting && _hud != null && !_hud.IsDisposed &&
+               !_settings.Locked && _hud.Visible && !BrowserOnly(_settings.Style) &&
+               !_settings.CaptureOffscreen && !_settings.CaptureOccluded &&
+               !_hud.IsOffscreen && !_hud.IsOccluded;
+    }
+
+    private void SyncEditToolbar()
+    {
+        if (!EditToolbarAllowed())
+        {
+            if (_editToolbar != null)
+            {
+                var old = _editToolbar;
+                _editToolbar = null;
+                try { old.Close(); old.Dispose(); } catch { }
+            }
+            return;
+        }
+
+        if (_editToolbar == null || _editToolbar.IsDisposed)
+        {
+            _editToolbar = new HudEditToolbar(
+                () => _settings.CardOpacity,
+                v =>
+                {
+                    SetOpacity(v);
+                    _editToolbar?.RefreshOpacity();
+                },
+                CycleStyle,
+                () => MoveHudTo("center"),
+                ToggleLock,
+                () => _hud?.TouchInteraction());
+        }
+
+        _editToolbar.RefreshOpacity();
+        if (!_editToolbar.Visible) _editToolbar.Show();
+        _editToolbar.PositionNear(_hud.Bounds); // Show 后已按 DPI 缩放，使用实际宽高定位
+    }
+
+    private void RepositionEditToolbar()
+    {
+        if (_editToolbar != null && !_editToolbar.IsDisposed && _editToolbar.Visible && EditToolbarAllowed())
+        {
+            _editToolbar.PositionNear(_hud.Bounds);
+        }
     }
     private static readonly string[] SpotifyPrefixes =
     {
@@ -5234,6 +5483,7 @@ internal sealed class TrayApp : ApplicationContext
             }
 
             _hud.SetCaptureOccluded(true);
+            SyncEditToolbar();
             _tray.ShowBalloonTip(7000, "Music Toppin",
                 "已进入遮挡模式：浮窗压在其它窗口后面。\n全屏/无边框游戏会盖住它；切回桌面时可能露出来。\n直播软件里用「窗口采集」选 Music Toppin。\n想恢复：再点一次这个菜单。",
                 ToolTipIcon.Info);
@@ -5241,6 +5491,7 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         _hud.SetCaptureOccluded(false);
+        SyncEditToolbar();
         _tray.ShowBalloonTip(2500, "Music Toppin", "已退出遮挡模式", ToolTipIcon.Info);
     }
     private void ToggleOffscreen()
@@ -5277,6 +5528,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             if (!_hud.Visible) SetHudVisible(true);
             _hud.SetCaptureOffscreen(true);
+            SyncEditToolbar();
 
             _tray.ShowBalloonTip(7000, "Music Toppin",
                 "浮窗已移到屏幕外。\n在直播姬/直播伴侣里添加「窗口采集」，选择窗口「Music Toppin」。\n想恢复：再点一次这个菜单。",
@@ -5286,6 +5538,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _hud.SetCaptureOffscreen(false);
         UpdateRingSide();
+        SyncEditToolbar();
         _tray.ShowBalloonTip(2500, "Music Toppin", "浮窗已回到屏幕", ToolTipIcon.Info);
     }
     private void ShowWizard()
@@ -5461,6 +5714,7 @@ internal sealed class TrayApp : ApplicationContext
 
         if (_settings.CaptureOffscreen) _hud.SetCaptureOffscreen(true);
 
+        SyncEditToolbar();
         EnsureHotkeys();
     }
 
@@ -5468,6 +5722,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         _hud.CancelDrag();
         _hud.Hide();
+        SyncEditToolbar();
     }
 
     private void ToggleVisible()
@@ -5484,6 +5739,7 @@ internal sealed class TrayApp : ApplicationContext
             _tray.ShowBalloonTip(4000, "Music Toppin",
                 "守望先锋模式在浏览器源里显示：OBS 加「浏览器源」，宽 1920 高 1080。\n桌面浮窗在该样式下保持隐藏，避免遮住游戏。",
                 ToolTipIcon.Info);
+            SyncEditToolbar();
             return;
         }
 
@@ -5492,6 +5748,7 @@ internal sealed class TrayApp : ApplicationContext
             _settings.Visible = visible;
             _itemShow.Checked = visible;
             _settings.Save();
+            SyncEditToolbar();
             return;
         }
 
@@ -5510,6 +5767,7 @@ internal sealed class TrayApp : ApplicationContext
         _itemShow.Checked = _hud.Visible;
         _settings.Save();
         RefreshOverlaySnapshot();
+        SyncEditToolbar();
     }
 
     private void ToggleLock()
@@ -5520,6 +5778,7 @@ internal sealed class TrayApp : ApplicationContext
         _hud.SetEditing(!_settings.Locked);
         _itemLock.Checked = _settings.Locked;
         _settings.Save();
+        SyncEditToolbar();
     }
 
     private void ToggleGreen()
@@ -5651,6 +5910,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _itemShow.Checked = _hud.Visible;
         RefreshOverlaySnapshot();
+        SyncEditToolbar();
 
         if (!string.IsNullOrEmpty(_anchor))
         {
@@ -6324,6 +6584,13 @@ internal sealed class TrayApp : ApplicationContext
                 _videoTimer = null;
             }
             ReleaseHotkeys();
+            // 先关闭三个非模态窗口（快捷面板关闭时会提交音量/透明度，必须在播放器释放前完成）
+            var editToolbar = _editToolbar; _editToolbar = null;
+            var quickPanel = _quickPanel; _quickPanel = null;
+            var liveConsole = _liveConsole; _liveConsole = null;
+            try { editToolbar?.Close(); editToolbar?.Dispose(); } catch { }
+            try { quickPanel?.Close(); quickPanel?.Dispose(); } catch { }
+            try { liveConsole?.Close(); liveConsole?.Dispose(); } catch { }
             try { _danmaku?.Dispose(); } catch { }
             try { _player?.Dispose(); } catch { }
             try { _taskbarLyrics?.Dispose(); } catch { }

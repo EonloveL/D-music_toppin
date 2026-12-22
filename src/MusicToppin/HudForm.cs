@@ -563,6 +563,11 @@ internal sealed class HudForm : Form
         }
     }
 
+    public void TouchInteraction()
+    {
+        LastInteractionUtc = DateTime.UtcNow;
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         LastInteractionUtc = DateTime.UtcNow;
@@ -589,9 +594,27 @@ internal sealed class HudForm : Form
         if (_dragging)
         {
             var cursor = Cursor.Position;
-            Location = new Point(
-                _dragOrigin.X + (cursor.X - _cursorStart.X),
-                _dragOrigin.Y + (cursor.Y - _cursorStart.Y));
+            var x = _dragOrigin.X + (cursor.X - _cursorStart.X);
+            var y = _dragOrigin.Y + (cursor.Y - _cursorStart.Y);
+
+            // 以窗口矩形所在屏幕为准（避免光标跨屏时目标跳屏）；窗口大于工作区时不做该方向吸附，避免算出工作区外坐标
+            var candidate = new Rectangle(x, y, Width, Height);
+            var screen = Screen.FromRectangle(candidate);
+            var wa = screen != null ? screen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
+            var snap = (int)Math.Round(14 * DeviceDpi / 96.0);
+            if (Width <= wa.Width)
+            {
+                if (Math.Abs(x - wa.Left) <= snap) x = wa.Left;
+                else if (Math.Abs((x + Width) - wa.Right) <= snap) x = wa.Right - Width;
+                else if (Math.Abs((x + Width / 2) - (wa.Left + wa.Width / 2)) <= snap) x = wa.Left + (wa.Width - Width) / 2;
+            }
+            if (Height <= wa.Height)
+            {
+                if (Math.Abs(y - wa.Top) <= snap) y = wa.Top;
+                else if (Math.Abs((y + Height) - wa.Bottom) <= snap) y = wa.Bottom - Height;
+            }
+
+            Location = new Point(x, y);
         }
         base.OnMouseMove(e);
     }

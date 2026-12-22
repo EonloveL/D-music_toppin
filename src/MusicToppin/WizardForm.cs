@@ -68,6 +68,7 @@ internal sealed class WizardForm : Form
     private UiComboBox _requestPolicy;
     private UiComboBox _skipPolicy;
     private readonly System.Windows.Forms.Timer _statusTimer;
+    private System.Windows.Forms.Timer _applyFlashTimer;
     private readonly Font _h1;
     private readonly Font _h2;
     private readonly Font _body;
@@ -573,6 +574,7 @@ internal sealed class WizardForm : Form
                     "桌面浮窗在该样式下自动隐藏。想用窗口采集/绿幕，请先切回其它样式。",
                     "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 UpdateScreenStatus();
+                FlashApplySuccess();
                 return;
             }
 
@@ -606,12 +608,34 @@ internal sealed class WizardForm : Form
             }
 
             UpdateScreenStatus();
+            FlashApplySuccess();
         }
         catch (Exception ex)
         {
             Logger.Write("wizard apply: " + ex.Message);
             MessageBox.Show(this, "应用配置失败：" + ex.Message, "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    private void FlashApplySuccess()
+    {
+        _screenStatus.ForeColor = UiTheme.Success;
+        _apply.Text = "✓ 已应用推荐配置";
+        if (_applyFlashTimer == null)
+        {
+            _applyFlashTimer = new System.Windows.Forms.Timer { Interval = 1600 };
+            _applyFlashTimer.Tick += (_, _) =>
+            {
+                _applyFlashTimer.Stop();
+                if (!IsDisposed)
+                {
+                    _apply.Text = "一键应用推荐配置";
+                    _screenStatus.ForeColor = SubInk;
+                }
+            };
+        }
+        _applyFlashTimer.Stop();
+        _applyFlashTimer.Start();
     }
 
     private void UpdateScreenStatus()
@@ -1082,6 +1106,7 @@ internal sealed class WizardForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _statusTimer.Stop();
+        _applyFlashTimer?.Stop();
         base.OnFormClosing(e);
     }
 
@@ -1091,6 +1116,8 @@ internal sealed class WizardForm : Form
         {
             _statusTimer?.Stop();
             _statusTimer?.Dispose();
+            _applyFlashTimer?.Stop();
+            _applyFlashTimer?.Dispose();
         }
 
         base.Dispose(disposing);

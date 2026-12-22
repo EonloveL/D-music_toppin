@@ -2,7 +2,7 @@
 """Build the user-facing Music Toppin manual."""
 import os
 
-VERSION = "1.11.7"
+VERSION = "1.11.8"
 DATE_DISPLAY = "2026 年 12 月"
 DATE_ISO = "2026-12-22"
 from docx import Document
@@ -509,6 +509,7 @@ H("第一次启动", level=2)
 para("启动后，先看任务栏右下角：会出现一个 Music Toppin 的小图标。右键它，就是主菜单。")
 para("第一次会弹出上屏向导，帮你检查 OBS / 直播姬是否准备好。向导分为「快速上屏 / 弹幕点歌 / 全部功能 / 常见问题」四个标签页；可以跟着点，也可以先关掉，按本手册第 3 章自己设置。日常需要重新打开时，托盘里点「上屏向导…」即可。")
 image("wizard.png", 9.5, "第一次启动的向导（深色界面）：可以一键检查上屏环境")
+para("点「一键应用推荐配置」后按钮会短暂变成「✓ 已应用推荐配置」、状态文字变绿，确认配置已生效。", color=GRAY)
 callout("找不到托盘图标？", [
     [("点任务栏右下角的 ^ 展开隐藏图标，把 Music Toppin 拖到外面固定住。", False)],
     [("也可以按键盘上的 Win 键，搜索 Music Toppin 重新打开。", False)],
@@ -575,6 +576,26 @@ bullet("透明度：托盘「颜色 → 背景透明度」选 40%~100% 预设，
 callout("浮窗不见了？", [
     [("先在托盘点「显示浮窗」；如果还看不到，检查是否开了「离屏采集」或「遮挡模式」，再点一次即可恢复。", False)],
 ])
+
+H("快捷控制台、直播点歌台与编辑工具条", level=2)
+bullet("快捷控制台：左键单击任务栏托盘图标打开（失焦自动关闭）。可上一首 / 重播 / 下一首、调音量与背景透明度、切换显示浮窗 / 锁定穿透 / OBS 叠加层 / 任务栏歌词 / 绿幕、快选五种样式与 5 套配色，底部直达直播点歌台、上屏向导或完整托盘菜单。")
+bullet("直播点歌台：托盘右键 →「直播点歌台…」，或从快捷控制台底部进入。左栏管理当前播放、快速本地点歌测试与待播队列（拖动 / 上移 / 下移 / 置顶 / 移除）；右栏查看直播间状态、实时弹幕并切换点歌 / 切歌权限。本地测试会绕过点歌权限、冷却与每人上限。")
+bullet("编辑工具条：解锁浮窗后自动出现在浮窗上方（回锁 / 样式 / 透明度 − + / 居中）；回锁、隐藏浮窗、进入离屏采集或遮挡模式时会自动收起。拖动浮窗靠近屏幕左右边缘、水平中线或上下边缘会自动吸附。")
+_ui_shot = doc.add_table(rows=1, cols=2)
+no_borders(_ui_shot)
+_ui_shot.autofit = False
+for _i, (_img, _cap, _w) in enumerate([
+    ("quick-panel.png", "快捷控制台：常用开关、调音与配色", 5.2),
+    ("live-console.png", "直播点歌台：当前播放 / 待播队列 / 状态 / 权限 / 实时弹幕", 10.0),
+]):
+    _cell = _ui_shot.cell(0, _i)
+    _cell.width = Cm(6.0 if _i == 0 else 10.6)
+    cell_margins(_cell, top=30, bottom=30, left=30, right=30)
+    _p = _cell.paragraphs[0]; _p.alignment = WD_ALIGN_PARAGRAPH.CENTER; _p.paragraph_format.space_after = Pt(2)
+    _p.add_run().add_picture(os.path.join(SHOTS, _img), width=Cm(_w))
+    _q = _cell.add_paragraph(); _q.alignment = WD_ALIGN_PARAGRAPH.CENTER; _q.paragraph_format.space_after = Pt(0)
+    _r = _q.add_run(_cap); set_run(_r, size=8.2, color=LIGHT_GRAY)
+doc.add_paragraph().paragraph_format.space_after = Pt(1)
 
 H("五种样式", level=2)
 data_table(
@@ -877,8 +898,8 @@ para("以下为本机 Windows 11 实测，仅供感觉一下量级；不同系�
 data_table(
     ["项目", "纯显示模式", "点歌 / 视频播放时"],
     [
-        ("安装包", "约 1611 KB", "同左"),
-        ("主程序", "约 770.5 KB", "同左"),
+        ("安装包", "约 1626 KB", "同左"),
+        ("主程序", "约 809.5 KB", "同左"),
         ("私有内存", "约 25–33 MB", "额外加载 WebView2，约 +160 MB"),
         ("空闲 CPU", "接近 0%", "由播放器占用"),
         ("GPU", "0（GDI+ 绘制）", "WebView2 播放时使用"),
