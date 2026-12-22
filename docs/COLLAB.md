@@ -7,19 +7,18 @@
 
 | ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |
 |---|---|---|---|---|---|---|---|
-| T-101 | 非管理观众只能切自己点且正在播放的歌 | 待验证 | 开发侧 | 非房管仅在当前**已起播**队列项属于自己（非零 UID 相等）时可切；默认 `SkipRequester`；Schema<6 只把 `SkipAll(0)` 迁到 1，保留显式 `SkipAdmin(2)/SkipOff(3)` 不放宽；纯函数 `EvaluateSkip` 覆盖解析过渡/切歌 N/关闭策略 | `src/MusicToppin/Danmaku.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/VoteSkipTests.cs`、`tests/DanmakuTests.cs` | `run-tests.ps1` | 3 方独立复审均「可发布」；待用户确认发版及真机弹幕抽测 |
-| T-102 | 切歌投票机制检查与加固 | 待验证 | 开发侧 | 投票默认关闭；菜单文案按实际生效显示（仅点歌人开启才提示覆盖；仅房管/关闭提示不生效；所有人提示投票不触发）；换歌/切策略/换房间/达阈值/手动重播清零，同房间短暂断连重连保留；「切歌 N」不进投票；拒绝/过渡期提示 3s 限流 | `src/MusicToppin/VoteSkipTracker.cs`、`src/MusicToppin/Danmaku.cs`、`src/MusicToppin/TrayApp.cs`、`tests/VoteSkipTests.cs` | `run-tests.ps1` | 开启投票会覆盖「仅点歌人」限制，菜单与 README 已明示 |
-| T-103 | 每人队列上限（含正在播放），默认 3，可自定义 | 待验证 | 开发侧 | `Current` + `_items` 同观众计数（UID 优先、无 UID 昵称 trim 忽略大小写兜底），默认 3；菜单初始非空且点击即时刷新；`TakeNext`/`RestoreCurrent` 在 `Current` 非空时不覆盖；豁免：付费 SC、升级恢复、本地测试 | `src/MusicToppin/RequestQueue.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/RequestTests.cs` | `run-tests.ps1` | **付费 SC 豁免每人上限**口径已获两位复审员认可，README/注释/单测统一；待向用户确认。手动「上一首」前进暂存栈不计入 |
-| T-104 | 点歌人不在直播间播放时跳过，临时离开播放时已回来不跳过 | 待验证 | 开发侧 | `AwaySkipPolicy`：开关开 + `IsConnected` + `LiveStatus==1` 才启用；支持 `DANMU_MSG`、`INTERACT_WORD`、`INTERACT_WORD_V2`(protobuf)、`SEND_GIFT`、`SEND_GIFT_V2`(protobuf)、`GUARD_BUY`、`ENTRY_EFFECT`、SC（排除撤回）；严格 UID 优先；起播前终判；未观测保守不跳；默认 TTL **10 分钟**（用户 2026-12-22 指定，可调 3–120） | `src/MusicToppin/ProtobufWire.cs`（新增）、`src/MusicToppin/Danmaku.cs`、`src/MusicToppin/ViewerPresenceTracker.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/ViewerPresenceTests.cs` | `run-tests.ps1` + 真实/合成 protobuf 单测 + 复审员 10 万次模糊测试 | **平台限制**：B 站不推普通离场、在线榜仅前 100 且离场不剔除；用户已知悉并接受 TTL=10 下安静超 10 分钟未说话观众会被跳；真机多观众 smoke 未做，已列入发版后手测 |
-| T-105 | 点歌列表点歌人/歌曲错位与编号一致性 | 待验证 | 开发侧 | 当前行与待播行统一来自 `QueueItem`；待播 1..N 与「切歌 N」一致；垂直居中；`qSig` JSON 序列化防碰撞；迟到 `Preview` 在 UI 线程原子拒绝覆盖已 `ApplyResolved` 项；历史回退重解析同步字段；`PageVersion=13`（v1.11.4 基线为 12，升级自动 reload 一次） | `src/MusicToppin/QueueListSnapshot.cs`、`src/MusicToppin/RequestQueue.cs`、`src/MusicToppin/OverlayServer.cs`、`src/MusicToppin/TrayApp.cs`、`tests/QueueListSnapshotTests.cs`、`tests/OverlayTests.cs` | `run-tests.ps1` + `build.ps1` + Node VM | 复审员 WinForms 200 组线程顺序仿真与 Node VM v12→v13 升级闭环独立验证通过 |
+| T-101 | 非管理观众只能切自己点且正在播放的歌 | 已完成 | 开发侧 | 非房管仅在当前**已起播**队列项属于自己（非零 UID 相等）时可切；默认 `SkipRequester`；Schema<6 只把 `SkipAll(0)` 迁到 1，保留显式 `SkipAdmin(2)/SkipOff(3)` 不放宽；纯函数 `EvaluateSkip` 覆盖解析过渡/切歌 N/关闭策略 | `src/MusicToppin/Danmaku.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/VoteSkipTests.cs`、`tests/DanmakuTests.cs` | `run-tests.ps1` | 3 方独立复审均「可发布」；待用户确认发版及真机弹幕抽测 |
+| T-102 | 切歌投票机制检查与加固 | 已完成 | 开发侧 | 投票默认关闭；菜单文案按实际生效显示（仅点歌人开启才提示覆盖；仅房管/关闭提示不生效；所有人提示投票不触发）；换歌/切策略/换房间/达阈值/手动重播清零，同房间短暂断连重连保留；「切歌 N」不进投票；拒绝/过渡期提示 3s 限流 | `src/MusicToppin/VoteSkipTracker.cs`、`src/MusicToppin/Danmaku.cs`、`src/MusicToppin/TrayApp.cs`、`tests/VoteSkipTests.cs` | `run-tests.ps1` | 开启投票会覆盖「仅点歌人」限制，菜单与 README 已明示 |
+| T-103 | 每人队列上限（含正在播放），默认 3，可自定义 | 已完成 | 开发侧 | `Current` + `_items` 同观众计数（UID 优先、无 UID 昵称 trim 忽略大小写兜底），默认 3；菜单初始非空且点击即时刷新；`TakeNext`/`RestoreCurrent` 在 `Current` 非空时不覆盖；豁免：付费 SC、升级恢复、本地测试 | `src/MusicToppin/RequestQueue.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/RequestTests.cs` | `run-tests.ps1` | **付费 SC 豁免每人上限**口径已获两位复审员认可，README/注释/单测统一；待向用户确认。手动「上一首」前进暂存栈不计入 |
+| T-104 | 点歌人不在直播间播放时跳过，临时离开播放时已回来不跳过 | 已完成 | 开发侧 | `AwaySkipPolicy`：开关开 + `IsConnected` + `LiveStatus==1` 才启用；支持 `DANMU_MSG`、`INTERACT_WORD`、`INTERACT_WORD_V2`(protobuf)、`SEND_GIFT`、`SEND_GIFT_V2`(protobuf)、`GUARD_BUY`、`ENTRY_EFFECT`、SC（排除撤回）；严格 UID 优先；起播前终判；未观测保守不跳；默认 TTL **30 分钟**（用户最终确认，预设 10/15/30/60/90，可调 3–120） | `src/MusicToppin/ProtobufWire.cs`（新增）、`src/MusicToppin/Danmaku.cs`、`src/MusicToppin/ViewerPresenceTracker.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/ViewerPresenceTests.cs` | `run-tests.ps1` + 真实/合成 protobuf 单测 + 复审员 10 万次模糊测试 | **平台限制**：B 站不推普通离场、在线榜仅前 100 且离场不剔除；用户已知悉并接受 TTL=30 下安静超时未说话观众会被跳；真机多观众 smoke 列入手测待办 |
+| T-105 | 点歌列表点歌人/歌曲错位与编号一致性 | 已完成 | 开发侧 | 当前行与待播行统一来自 `QueueItem`；待播 1..N 与「切歌 N」一致；垂直居中；`qSig` JSON 序列化防碰撞；迟到 `Preview` 在 UI 线程原子拒绝覆盖已 `ApplyResolved` 项；历史回退重解析同步字段；`PageVersion=13`（v1.11.4 基线为 12，升级自动 reload 一次） | `src/MusicToppin/QueueListSnapshot.cs`、`src/MusicToppin/RequestQueue.cs`、`src/MusicToppin/OverlayServer.cs`、`src/MusicToppin/TrayApp.cs`、`tests/QueueListSnapshotTests.cs`、`tests/OverlayTests.cs` | `run-tests.ps1` + `build.ps1` + Node VM | 复审员 WinForms 200 组线程顺序仿真与 Node VM v12→v13 升级闭环独立验证通过 |
 
-## 评审结论与待用户确认事项
+## 评审结论与发布状态
 
 - **三轮独立 code review + 返修后三方独立复审均已完成**：初版 `4a26bf1` 抓出 2 个真实阻断（`INTERACT_WORD_V2` protobuf 未解析、迟到 `Preview` 覆盖正式解析），已全部修复并补回归单测；返修后复审对象 `5e9e1fd`，三位复审员均给出 **可发布 / 无阻断无高** 结论。
 - 复审员的非阻断小建议已顺手处理完毕（`RefreshLiveStatusAsync` 房间+代次守卫、`SEND_GIFT_V2` `switch=true`+有效礼物名过滤、protobuf 字段号与 `msgType` 回绕防御、投票空 key 限流与 `SkipAll` 菜单文案/即时刷新/重播清票、`SetMaxPerRequester` 即时刷新标题、`TestMain.cs` 清单与注释修正）。
-- **待用户确认**：
-  1. **是否立即发布 v1.11.5**（用户本批尚未明确要求立即发布；发版时再 bump `VersionInfo.cs`/`Installer.cs`/`MusicToppin.csproj` 到 1.11.5、更新 CHANGELOG 日期、重出 `docs/manual` PDF/DOCX 手册、刷新体积/测试数、合并 `main`、打 `v1.11.5` tag、发 GitHub Release）。
-  2. **产品口径确认**：付费 SC 点歌豁免每人上限（普通弹幕默认每人 3 首含正在播放；升级恢复与本地测试豁免）——若用户希望 SC 也受限，改动只有 `TrySuperChatRequest` 一处参数加文档测试。
+- **用户已确认口径并批准发布 v1.11.5**（2026-12-22）：离开跳过默认 TTL **30 分钟**（介于 10 与 60 之间的折中，预设 10/15/30/60/90，可调 3–120 或关闭）；付费 SC 点歌豁免每人上限（普通弹幕默认每人 3 首含正在播放）保留。
+- 真机多观众 smoke（真房 TTL 离开跳过、弹幕回房不跳、SC 豁免实测）尚未跑，列入后续手测待办（不阻塞本次发版）。
 
 ## 进度与验证记录
 
@@ -52,4 +51,14 @@
 - 用户经询问「离开判定原理/是否可拉在线观众列表」后，决定默认 TTL 改为 **10 分钟**。开发侧同时提供了 B 站接口与 WS 只读实测证据：在线榜接口 `queryContributionRank` 服务端自带 `list_end_prompt: "- 最多展示100名观众哦 -"`（`count` 300/1150 的房翻页也只返回重复的前 100 人），旧 `getOnlineGoldRank` 在 `onlineNum=300` 的房间仅返回 48 个 UID；官方规则为「贡献值>0 入榜」「同场离开重进继承贡献值」（离场不除名）；WS 推流 `ONLINE_RANK_COUNT` 仅数字、`ONLINE_RANK_V3` 仅约 7 个榜位、`LIKE_INFO_V3_UPDATE` 无个人 uid。故不采用在线榜对比方案，维持事件估算。
 - 改动：`Settings.cs` `RequesterAwayMinutes` 字段与读取默认值 `60 → 10`；菜单预设 `5/10/15/30/60`（`10 分钟（默认）`），自定义仍 3–120；菜单与 README 提示精确说明「回来需发弹幕/送礼/重新进房才算可观测互动、切回标签页无事件、点赞只有汇总不计个人活跃」；补 `TTL=10` 窗口边界单测。
 - 验证：`run-tests.ps1` → **529 通过 / 0 失败**；`build.ps1`（Win PowerShell 5.1）通过，产物 `MusicToppin.exe` 745.0 KB、`MusicToppin-Setup.exe` 1599.5 KB。
+### 2026-12-22 v1.11.5 正式发版（用户确认：TTL=30 分钟，然后发布）
+- 版本同步：`VersionInfo.cs`（1.11.5.0 / 1.11.5）、`installer/Installer.cs`（1.11.5）、`MusicToppin.csproj`（1.11.5）；`CHANGELOG.md` 定版 `v1.11.5（2026-12-22）`；`README.md` 当前版本、PDF 链接与新增 v1.11.5 说明段同步；`docs/distribution.md`、`docs/v2-architecture.md`、`docs/v2-handoff.md` 版本/体积/测试数刷新。
+- TTL 最终改为 **30**（字段默认与 `ReadInt` 默认均 30，预设 `10/15/30/60/90` 标 `30 分钟（默认）`，单测改为 TTL=30 窗口边界）。
+- 手册更新：`docs/manual/build_manual.py` 版本 `1.11.5`、日期 `2026-12-22`，修正投票默认关闭与权限文案、补充每人上限/SC 豁免/离开跳过 TTL 30 与列表对齐说明、体积数字；生成 `docs/直播点歌机使用说明_v1.11.5.docx` 并用 Word COM `ExportAsFixedFormat` 导出 PDF，替换旧 `v1.11.4` docx/pdf；PyMuPDF 校验 **22 页、0 空白文本页**，`v1.11.5`/`2026-12-22`/`默认 30 分钟`/`默认关闭`/`仅点歌人` 均在文中；人工看图核验封面、第 11 页权限表、第 12 页离开跳过段落排版无溢出。
+- 发布前最终验证（Windows PowerShell 5.1）：
+  - `run-tests.ps1` → **529 通过 / 0 失败**。
+  - `build.ps1` → 版本一致性（1.11.5）与 payload 校验通过；`MusicToppin.exe` `FileVersion=1.11.5.0`，762,880 字节（**745.0 KB**）；`MusicToppin-Setup.exe` 1,637,888 字节（**1599.5 KB ≈ 1600 KB**）。
+  - Setup SHA256：`1FA6AFFE697BBFEEA2DD2E136F97CB31A361F079D7F3264EE0B7793830092A6C`（发版后已与 GitHub Release 资产 `digest` 核对）。
+  - 手册 PDF（`manual-v1.11.5.pdf`）：1,012,735 字节，SHA256：`C309EEAEB0D046EA07702FC88F179844B2B6BDA890A06C0D2D72A0E3C41F775C`。
+- 发布点：tag `v1.11.5`（打在 `main` 发布提交上），Release `https://github.com/EonloveL/D-music_toppin/releases/tag/v1.11.5`（非 draft、非 prerelease、Latest，资产 `MusicToppin-Setup.exe` + `manual-v1.11.5.pdf`）。
 - **本批累计改动文件（相对 `498ec5b`）**：源码 `Danmaku.cs`、`VoteSkipTracker.cs`、`ViewerPresenceTracker.cs`、`ProtobufWire.cs`（新增）、`RequestQueue.cs`、`Settings.cs`、`OverlayServer.cs`、`TrayApp.cs`、`WizardForm.cs`、`QueueListSnapshot.cs`；测试 `DanmakuTests.cs`、`RequestTests.cs`、`VoteSkipTests.cs`、`ViewerPresenceTests.cs`、`QueueListSnapshotTests.cs`、`OverlayTests.cs`、`TestMain.cs`；工程/文档 `run-tests.ps1`、`README.md`、`CHANGELOG.md`、`docs/v2-danmaku.md`、`docs/COLLAB.md`（共 22 个文件）。

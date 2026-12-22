@@ -147,17 +147,17 @@ namespace MusicToppin.Tests
             TestRun.Check(!AwaySkipPolicy.ShouldSkip(true, true, 1, 9999, "从没说过话", tracker, now, 20),
                 "离开跳过：未观测到的点歌人保守不跳");
 
-            // 用户指定默认 TTL = 10 分钟：独立 tracker 测 10 分钟窗口、超时跳过、回来互动刷新不跳
-            var tracker10 = new ViewerPresenceTracker();
-            tracker10.Observe(1002, "观众10", now.AddMinutes(-11));
-            TestRun.Check(AwaySkipPolicy.ShouldSkip(true, true, 1, 1002, "观众10", tracker10, now, 10),
-                "离开跳过：默认 TTL=10 时，11 分钟无互动的观众判为离开跳过");
-            tracker10.Observe(1002, "观众10", now.AddMinutes(-9).AddSeconds(-59));
-            TestRun.Check(!AwaySkipPolicy.ShouldSkip(true, true, 1, 1002, "观众10", tracker10, now, 10),
-                "离开跳过：TTL=10 时 9 分 59 秒未互动仍在窗口内不跳");
-            tracker10.Observe(1002, "观众10", now.AddSeconds(-10));
-            TestRun.Check(!AwaySkipPolicy.ShouldSkip(true, true, 1, 1002, "观众10", tracker10, now, 10),
-                "离开跳过：TTL=10 时点歌人中途回来发弹幕刷新时间后不跳");
+            // 用户指定默认 TTL = 30 分钟：独立 tracker 测 30 分钟窗口、超时跳过、回来互动刷新不跳
+            var tracker30 = new ViewerPresenceTracker();
+            tracker30.Observe(1002, "观众30", now.AddMinutes(-31));
+            TestRun.Check(AwaySkipPolicy.ShouldSkip(true, true, 1, 1002, "观众30", tracker30, now, 30),
+                "离开跳过：默认 TTL=30 时，31 分钟无互动的观众判为离开跳过");
+            tracker30.Observe(1002, "观众30", now.AddMinutes(-29).AddSeconds(-59));
+            TestRun.Check(!AwaySkipPolicy.ShouldSkip(true, true, 1, 1002, "观众30", tracker30, now, 30),
+                "离开跳过：TTL=30 时 29 分 59 秒未互动仍在窗口内不跳");
+            tracker30.Observe(1002, "观众30", now.AddSeconds(-10));
+            TestRun.Check(!AwaySkipPolicy.ShouldSkip(true, true, 1, 1002, "观众30", tracker30, now, 30),
+                "离开跳过：TTL=30 时点歌人中途回来发弹幕刷新时间后不跳");
 
             // 临时离开但起播前回来互动 -> 刷新观测后不跳过
             tracker.Observe(1001, "离线哥", now.AddSeconds(-10));

@@ -2516,7 +2516,7 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Write("max per requester: " + _settings.MaxPerRequester);
     }
 
-    private static readonly int[] AwayMinutesPresets = { 5, 10, 15, 30, 60 };
+    private static readonly int[] AwayMinutesPresets = { 10, 15, 30, 60, 90 };
 
     private ToolStripMenuItem BuildAwaySkipMenu()
     {
@@ -2546,7 +2546,7 @@ internal sealed class TrayApp : ApplicationContext
             foreach (var minutes in AwayMinutesPresets)
             {
                 var value = minutes;
-                var label = minutes == 10 ? "10 分钟（默认）" : minutes + " 分钟";
+                var label = minutes == 30 ? "30 分钟（默认）" : minutes + " 分钟";
                 ttl.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) => { SetRequesterAwayMinutes(value); refreshTitle(); })
                 {
                     Checked = _settings.RequesterAwayMinutes == value
@@ -2555,7 +2555,7 @@ internal sealed class TrayApp : ApplicationContext
             ttl.DropDownItems.Add(new ToolStripMenuItem("自定义…", null, (_, _) =>
             {
                 string text;
-                using (var dialog = new PromptDialog("判定离开时间", "输入多少分钟没有进场/弹幕/礼物/互动视为不在直播间（3-120，默认 10）",
+                using (var dialog = new PromptDialog("判定离开时间", "输入多少分钟没有进场/弹幕/礼物/互动视为不在直播间（3-120，默认 30）",
                            _settings.RequesterAwayMinutes.ToString()))
                 {
                     if (dialog.ShowDialog(_hud) != DialogResult.OK) return;
