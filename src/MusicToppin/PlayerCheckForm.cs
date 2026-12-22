@@ -1,7 +1,7 @@
 namespace MusicToppin;
 
 /// <summary>
-/// 「播放器检查」对话框：列出网易云 / QQ 音乐 / 酷狗 的
+/// 「播放器检查」对话框：列出网易云 / QQ 音乐的
 /// 已安装 / 运行中 / 登录状态，可「再次检查」，也能直接启动没开的客户端。
 /// </summary>
 internal sealed class PlayerCheckForm : Form
@@ -12,97 +12,80 @@ internal sealed class PlayerCheckForm : Form
     private readonly System.Windows.Forms.Timer _delay = new System.Windows.Forms.Timer { Interval = 3000 };
     private readonly Label[] _names = new Label[Rows];
     private readonly Label[] _status = new Label[Rows];
-    private readonly Button[] _start = new Button[Rows];
+    private readonly UiButton[] _start = new UiButton[Rows];
     private List<ClientStatus> _clients = new List<ClientStatus>();
 
     public PlayerCheckForm()
     {
         Text = "播放器检查 · Music Toppin";
-        ClientSize = new Size(560, 248);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        ClientSize = new Size(572, 314);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        Font = new Font("Microsoft YaHei UI", 9f);
-        BackColor = Color.FromArgb(248, 249, 251);
+        UiTheme.ApplyForm(this);
 
-        var title = new Label
-        {
-            Text = "客户端状态（网易云 / QQ 音乐）",
-            Location = new Point(20, 14),
-            Size = new Size(300, 20),
-            Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(30, 34, 42)
-        };
-        Controls.Add(title);
+        var header = UiTheme.MakeHeader("播放器检查", "检测网易云音乐 / QQ 音乐客户端安装与登录状态", 66);
 
         for (var i = 0; i < Rows; i++)
         {
-            var y = 46 + i * 72;
+            var y = 82 + i * 82;
             var index = i;
+
+            var card = new UiCard
+            {
+                Location = new Point(20, y),
+                Size = new Size(532, 72)
+            };
 
             _names[i] = new Label
             {
-                Location = new Point(20, y),
-                Size = new Size(130, 20),
-                Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 34, 42)
+                Location = new Point(16, 12),
+                Size = new Size(200, 20),
+                Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+                ForeColor = UiTheme.TextPrimary,
+                BackColor = Color.Transparent
             };
 
             _status[i] = new Label
             {
-                Location = new Point(20, y + 24),
-                Size = new Size(400, 40),
-                ForeColor = Color.FromArgb(86, 92, 104)
+                Location = new Point(16, 34),
+                Size = new Size(406, 32),
+                ForeColor = UiTheme.TextSecondary,
+                BackColor = Color.Transparent,
+                AutoEllipsis = true // 超长昵称显示省略号，不硬切半字也不越过右侧按钮
             };
 
-            _start[i] = new Button
-            {
-                Text = "启动",
-                Location = new Point(452, y + 16),
-                Size = new Size(84, 30),
-                FlatStyle = FlatStyle.System,
-                Enabled = false
-            };
+            _start[i] = UiTheme.MakeButton("启动", UiButtonKind.Secondary, new Size(84, 30), new Point(432, 21));
+            _start[i].Enabled = false;
             _start[i].Click += (_, _) => Launch(index);
 
-            Controls.Add(_names[i]);
-            Controls.Add(_status[i]);
-            Controls.Add(_start[i]);
+            card.Controls.Add(_names[i]);
+            card.Controls.Add(_status[i]);
+            card.Controls.Add(_start[i]);
+            Controls.Add(card);
         }
 
         var hint = new Label
         {
             Text = "登录请在各客户端里完成（扫码/账号登录）；状态每次打开或点「再次检查」都会重测。",
-            Location = new Point(20, 188),
-            Size = new Size(520, 18),
-            ForeColor = Color.FromArgb(120, 126, 138)
+            Location = new Point(22, 248),
+            Size = new Size(528, 18),
+            ForeColor = UiTheme.TextMuted
         };
-        Controls.Add(hint);
 
-        var refresh = new Button
-        {
-            Text = "再次检查",
-            Location = new Point(336, 208),
-            Size = new Size(96, 30),
-            FlatStyle = FlatStyle.System
-        };
+        var refresh = UiTheme.MakeButton("再次检查", UiButtonKind.Primary, new Size(98, 32), new Point(348, 272));
         refresh.Click += (_, _) => RefreshStatus();
 
-        var close = new Button
-        {
-            Text = "关闭",
-            Location = new Point(440, 208),
-            Size = new Size(96, 30),
-            FlatStyle = FlatStyle.System,
-            DialogResult = DialogResult.Cancel
-        };
+        var close = UiTheme.MakeButton("关闭", UiButtonKind.Secondary, new Size(96, 32), new Point(456, 272));
+        close.DialogResult = DialogResult.Cancel;
 
         AcceptButton = refresh;
         CancelButton = close;
-        Controls.Add(refresh);
-        Controls.Add(close);
+        Controls.AddRange(new Control[] { hint, refresh, close, header });
 
         _delay.Tick += (_, _) =>
         {
@@ -137,7 +120,9 @@ internal sealed class PlayerCheckForm : Form
             {
                 var client = _clients[i];
                 _names[i].Text = client.Name;
-                _status[i].Text = SourceCheck.StateText(client) + Environment.NewLine + "登录：" + client.LoginText;
+                _status[i].Text = SourceCheck.StateText(client) + " · 登录：" + client.LoginText;
+                var loggedIn = client.LoginText != null && client.LoginText.StartsWith("已登录", StringComparison.Ordinal);
+                _status[i].ForeColor = loggedIn ? UiTheme.Success : (client.Installed ? UiTheme.TextSecondary : UiTheme.TextMuted);
                 _start[i].Enabled = client.Installed && !client.Running && !string.IsNullOrEmpty(client.ExePath);
             }
         }

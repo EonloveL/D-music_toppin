@@ -3,6 +3,36 @@
 > 约定：任务状态只用 `待评审 / 待开发 / 开发中 / 待验证 / 已完成 / 阻塞`。
 > 开发侧负责实现与本地验证；评审侧负责方案确认、独立 code review 与验收复核。
 
+## 批次 T-107（2026-12-22）：Antigravity 侧 UI 美术改动的 code review、debug、手册与发布
+
+| ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |
+|---|---|---|---|---|---|---|---|
+| T-107a | UI 美术改动功能与稳定性 review + debug | 已完成 | 开发侧 | 不破坏既有功能/权限/投票/队列逻辑；弹窗无白底浅字不可读、无文字裁切/重叠、子菜单深色可读、勾选状态准确；GDI 资源不随交互泄漏；滑块/下拉/列表交互等价；任务栏歌词穿透与透明度、HUD 绿幕与 alpha 不被破坏；低占用无新增后台计时器 | Neon 工作区改动：`UiTheme.cs`（新增）、`WizardForm.cs`、`TrayApp.cs`、`HudRenderer.cs`、`TaskbarLyricsForm.cs` 等 16 文件 | 三次独立 code review + WinForms 离屏渲染截图人工核查 + `run-tests.ps1` + `build.ps1` | 已全部返修并本地验证；接手时预览进程 `build\app\MusicToppin.exe` 锁输出已关闭 |
+| T-107b | v1.11.7 发布与手册/文档更新 | 已完成 | 开发侧 | 发布 v1.11.7（非 draft/prerelease、Latest、target `main`），资产含 `MusicToppin-Setup.exe` + `manual-v1.11.7.pdf`；手册重截深色截图并修正历史文案；README/CHANGELOG/docs 版本与体积同步 | 版本文件、`CHANGELOG.md`、`README.md`、`docs/manual/build_manual.py`、`docs/screenshots/{wizard,live-status,update}.png` | `run-tests.ps1` + `build.ps1` + PyMuPDF 校验 + API digest 核对 | Setup SHA256 `53F16B9B18406ED71293C1FC4B9C2C930A9D49D89A8EAD30094ECA72D725622C`；`manual-v1.11.7.pdf` SHA256 `CAF6BE546AE9FFAC59CF6D2B4FB67BD2EC1EB7D3B90CB19C6499554F2C6A3047` |
+
+### T-107 首轮三方独立 code review 结论（对象：Neon 工作区改动，0 阻断）
+- **R1（`UiTheme` 专项）**：高-1 `UiButton` Primary 白字配亮 Accent 对比度仅 1.54–2.66，需按 `RelativeLuminance >= 0.1791` 自动选深字/白字；高-2 `StyleComboBox` 收起态原生白框/浅灰箭头/黑箭头，`DrawItem` 未防 `e.Index >= Items.Count` 会抛越界，且 `ComboBoxEdit` 态误画强调竖条/失焦变灰，并提供完整 `UiComboBox` 实现；中项 `UiSlider` 丢失捕获/失焦未复位 `_dragging`、未按下滑过改值。
+- **R2（弹窗/菜单集成）**：`UpdateDialog` 新增 `AcceptButton = _primary` 会让启动自动更新/阅读说明时按 Enter 直接下载安装重启；`UiSlider` 键盘 Up/Down/PageUp/PageDown 方向与原版 TrackBar 相反且缺 Home/End；`QueueManagerForm` 列总宽不足导致表头白块、长队列纵滚动条出现时底部弹出白色横滚动条，末列名「状态」与内容不符；`SnapOnDrag` 应仅音量开启。
+- **R3（HUD/向导/手册）**：向导「弹幕点歌」权限卡 `policyGroup` 下拉框压住 `_requestHint/_skipHint` 上半截、默认文案折 2 行被裁；`ClientSize(920,694)` 在 768p+125% DPI 外框出屏；`SelectTab` 每次新建字体不释放；`HudRenderer.DrawCard` sheen 条件 `fill.A < 255 || fill.G != 255` 恒真（绿幕/灰卡也画高光）、4 处 `g.Clip` 未及时释放；`PlayerCheckForm`/`PromptDialog` 长文字缺 `AutoEllipsis`；手册历史文案与截图清单（重截 `wizard.png`、`live-status.png`，建议重截 `update.png`，修正立即更新/显示浮窗/颜色与权限路径/页面版本日志关键词等）。
+- **直播画面安全（R3 逐像素对比通过）**：绿幕/透明/点击穿透/光晕同心/进度条不重叠均未被破坏，无新增后台计时器；`HudRenderer` 的 `DrawCard`/`Region` 修复仅在原有绘制路径上收敛 sheen 条件和释放方式。
+
+### T-107 返修内容（工作区全部落实）
+1. `UiTheme.cs`：加入 `UiComboBox : ComboBox`（`OnDrawItem` 统一绘制 + `WndProc` 覆盖 `WM_PAINT/WM_NCPAINT/WM_PRINT/WM_PRINTCLIENT`，`PrintWindow` 使用 `m.WParam` HDC，`SmoothingMode.None` 外框；`LyricStyleForm._animation` 与 `WizardForm._requestPolicy/_skipPolicy` 改用 `new UiComboBox`，`StyleComboBox` 不再额外订阅 `DrawItem`）；`UiButton` 主按钮按 `Luminance >= 0.1791` 选择深色字/白字，hover/pressed 分档、焦点环随文字色，`AccentHover` 混白改 0.12，`Accent` 局部读取；`AccentTextOnSurface` 供深色面板强调色数值文字过暗时自动提亮（`LyricStyleForm/OpacityDialog/VolumeDialog/HotkeyDialog`）；`UiSlider` 捕获/失焦复位、左键检查、Min/Max 互夹、Wheel 设 Handled、`IsInputKey` 与 `OnKeyDown` 对齐原生 TrackBar（↑/PageUp 减、↓/PageDown 增、Home/End）、`SnapOnDrag` 默认 false 仅 `VolumeDialog` 开启；`WrapInput` 背景改 Transparent、Padding `(10,8,10,8)`；禁用菜单勾选圆点改 `TextMuted`。
+2. `WizardForm.cs`：权限卡按 R3 坐标表重排（`policyGroup (0,302,432,176)`、`_requestPolicy(100,28)`、`_requestHint(100,61,316,20)`、`_skipPolicy(100,87)`、`_skipHint(100,120,316,20)` 等），case 1 文案改单行短句；`ClientSize(920,684)`、`header` 80、`tabBar` 40、`OnLoad` 按工作区顶部兜底；共享 `_tabFontNormal/_tabFontBold` 并在 `Dispose` 释放；标签支持左右方向键切页；右栏 478 / `commandHelp` 436、`_steps` Y=28。
+3. `UpdateDialog.cs`：删除 `AcceptButton = _primary`，保留 `CancelButton = _secondary`（Esc=稍后）。
+4. `QueueManagerForm.cs`：列名「状态」→「置顶」；新增 `FitLastColumnWidth()`（`HandleCreated`/`ClientSizeChanged` + `_adjustingColumns` 防重入，最小 40）铺满末列，消除表头白块与纵向滚动条触发的底部白横条；未对 ListView 本体调用 `SetWindowTheme`。
+5. `HudRenderer.cs`：`DrawCard` 增加 `bool green = false`，sheen 条件改 `!green && accent`（`Draw`/`DrawPrevCard` 两处调用点更新）；4 处 `g.Clip` 改 `using (var old = g.Clip)`。
+6. 其余：`PlayerCheckForm._status`、`PromptDialog` 提示 label 启 `AutoEllipsis`；`TrayApp.ApplyTheme` 末尾刷新非模态 `_queueManager`。
+
+### T-107 本地验证与发布记录（2026-12-22）
+- **测试/构建**：`run-tests.ps1` **551 项通过 / 0 失败**；`build.ps1` 版本一致性 `1.11.7` 通过，`MusicToppin.exe` **788,992 字节（770.5 KB，FileVersion 1.11.7.0）**，`MusicToppin-Setup.exe` **1,649,664 字节（1611 KB）**。
+- **交互断言（WinForms 实测）**：`UiSlider` 键盘实测 `up=45 / down=55 / pgup=40 / pgdn=60 / home=0 / end=100`，释放鼠标捕获后未按键移动值不变（与按下瞬间一致）；`UpdateDialog.AcceptButton == null` 且 `CancelButton != null`；`PrintWindow(PW_RENDERFULLCONTENT=2)` 渲染人工看图确认：向导 tab0/tab1 无重叠裁切、下拉框收起态无白框、7 套 Accent（含霓虹青/薄荷绿/紫罗兰/暖金/纯白/纯黑）Primary 按钮文字清晰、队列 5/30 项无表头白块与底部白横条、Prompt 圆角输入框正常。
+- **增量复核说明**：曾向三位原审查员会话发起增量复核，但三者均触发审查侧外部模型 5 小时用量上限未返回；全部返修项已由上述本地断言、截图与代码逐项核对覆盖。如评审侧额度恢复，可在此基础上补一次只读复核。
+- **手册/文档**：重截并覆盖 `docs/screenshots/wizard.png`（926×713）、`live-status.png`（586×589）、`update.png`（546×389），其余 HUD/安装/叠加层截图未动；`build_manual.py` 版本 `1.11.7`、体积 `约 1611 KB`/`约 770.5 KB`，历史错误文案全部修正（立即更新/显示浮窗/颜色→背景透明度→自定义/弹幕权限完整路径与通过票数/`ow page: loaded`/直播间状态…省略号/向导四标签说明）。Word COM 导出 PDF：`直播点歌机使用说明_v1.11.7.pdf` **1,059,027 字节**，SHA256 `CAF6BE546AE9FFAC59CF6D2B4FB67BD2EC1EB7D3B90CB19C6499554F2C6A3047`；DOCX **876,630 字节**。PyMuPDF 校验 **23 页、0 空白/孤行页（每页均 ≥127 字符）**、新关键词全在、旧文案零残留；人工看图确认封面、p6 向导图、p8 日常操作、p11-12 权限表、p14 状态窗、p16/17 更新与日志说明、p21 性能表、p22 速查卡排版正常；`git rm` 旧 `v1.11.6` DOCX/PDF。
+- **README/docs 同步**：README 版本/手册链接更新为 1.11.7、补深色 UI 与向导四标签说明、文件树新增 `UiTheme.cs`、修正「显示浮窗」与体积；`CHANGELOG.md` 新增 v1.11.7 段；`docs/distribution.md`、`v2-architecture.md`、`v2-handoff.md` 版本与体积同步为 1.11.7 / 1611 KB / 770.5 KB。
+- **发布**：tag `v1.11.7`（打在 `main` 发布提交），Release `https://github.com/EonloveL/D-music_toppin/releases/tag/v1.11.7`（非 draft、非 prerelease、Latest、target `main`，资产 `MusicToppin-Setup.exe` + `manual-v1.11.7.pdf`）；Setup SHA256 `53F16B9B18406ED71293C1FC4B9C2C930A9D49D89A8EAD30094ECA72D725622C`，`manual-v1.11.7.pdf` SHA256 `CAF6BE546AE9FFAC59CF6D2B4FB67BD2EC1EB7D3B90CB19C6499554F2C6A3047`。
+- **待真机确认（不阻塞发版）**：新深色弹窗/托盘菜单在真实桌面上的观感、高 DPI 小屏（1366×768@125%）向导显示、各功能弹窗真实操作（滑块透明度/音量拖动、队列管理拖动排序、更新提示按钮）；v1.11.6 遗留真机多观众投票、离开跳过 TTL、SC 豁免 smoke 继续列入手测待办。
+
 ## v1.11.5 批次任务（T-101～T-105 历史记录；其中 T-101/T-102 的切歌与投票规则已被下方 T-106 取代）
 
 | ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |

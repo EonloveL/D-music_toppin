@@ -325,6 +325,7 @@ internal sealed class TrayApp : ApplicationContext
         _itemHotkey = new ToolStripMenuItem("锁定快捷键：…", null, (_, _) => ShowHotkeyDialog());
 
         _menu = new ContextMenuStrip();
+        UiTheme.ApplyMenu(_menu);
         _menu.Items.Add(_itemHotkey);
         _menu.Items.AddRange(new ToolStripItem[]
         {
@@ -944,6 +945,8 @@ internal sealed class TrayApp : ApplicationContext
         HudRenderer.Theme = theme;
         _hud.Render();
         if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) _taskbarLyrics.InvalidateAll();
+        // 非模态单例队列管理窗开着时换配色也整窗刷新强调色按钮/滑块
+        if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Invalidate(true);
     }
 
     private static Image Swatch(Color color)

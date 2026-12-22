@@ -510,6 +510,16 @@ internal static class HudRenderer
         {
             using (var fill = new SolidBrush(green ? C_CardOpaque : HudTheme.WithAlpha(Theme.Card, (int)(255f * opacity))))
                 g.FillPath(fill, path);
+            if (!green)
+            {
+                using (var sheenClip = g.Clip)
+                {
+                    g.SetClip(path);
+                    using (var sheen = new Pen(Color.FromArgb(Math.Max(8, (int)(22 * opacity)), 255, 255, 255), MF.Max(1f, s)))
+                        g.DrawLine(sheen, l.Card.X + 8f * s, l.Card.Y + 0.5f * s, l.Card.Right - 8f * s, l.Card.Y + 0.5f * s);
+                    g.Clip = sheenClip;
+                }
+            }
             using (var pen = new Pen(Color.FromArgb(56, Theme.Title), MF.Max(1f, s)))
                 g.DrawPath(pen, path);
         }
@@ -519,8 +529,10 @@ internal static class HudRenderer
         var cx = disc.X + disc.Width / 2f;
         var cy = disc.Y + disc.Height / 2f;
         var r = disc.Width / 2f;
-        using (var b = new SolidBrush(Color.FromArgb(255, 18, 20, 26)))
+        using (var b = new SolidBrush(Color.FromArgb(255, 16, 18, 24)))
             g.FillEllipse(b, disc);
+        using (var rim = new Pen(Color.FromArgb(62, 255, 255, 255), MF.Max(1f, s)))
+            g.DrawEllipse(rim, disc);
 
         using (var pen = new Pen(Color.FromArgb(38, 255, 255, 255), MF.Max(1f, 1f * s)))
         {
@@ -569,16 +581,20 @@ internal static class HudRenderer
                 g.DrawString("点歌人：" + np.Requester, VinylSmallFont(s), b, l.Requester, fmt);
         }
 
+        using (var trackPath = RoundRect(l.Bar, l.Bar.Height / 2f))
         using (var b = new SolidBrush(Color.FromArgb(36, 255, 255, 255)))
-            g.FillRectangle(b, l.Bar);
+            g.FillPath(b, trackPath);
 
         if (np.HasTimeline && np.Duration > TimeSpan.Zero)
         {
             var progress = MF.Clamp((float)(np.Position.TotalSeconds / np.Duration.TotalSeconds), 0f, 1f);
             if (progress > 0f)
             {
+                var fillW = Math.Max(l.Bar.Height, l.Bar.Width * progress);
+                var fillRect = new RectangleF(l.Bar.X, l.Bar.Y, Math.Min(l.Bar.Width, fillW), l.Bar.Height);
+                using (var fillPath = RoundRect(fillRect, l.Bar.Height / 2f))
                 using (var b = new SolidBrush(Theme.Accent))
-                    g.FillRectangle(b, l.Bar.X, l.Bar.Y, l.Bar.Width * progress, l.Bar.Height);
+                    g.FillPath(b, fillPath);
             }
 
             using (var b = new SolidBrush(C_Muted))
@@ -728,8 +744,15 @@ internal static class HudRenderer
             if (current)
             {
                 var dotColor = playing ? C_Accent : Color.FromArgb(255, 124, 134, 148);
+                var dotY = headerY + headerH / 2f - dotR;
+                if (playing && !green)
+                {
+                    var haloR = dotR + 2.5f * s;
+                    using (var halo = new SolidBrush(Color.FromArgb(54, dotColor)))
+                        g.FillEllipse(halo, innerX - 2.5f * s, headerY + headerH / 2f - haloR, haloR * 2f, haloR * 2f);
+                }
                 using (var dot = new SolidBrush(dotColor))
-                    g.FillEllipse(dot, innerX, headerY + headerH / 2f - dotR, dotR * 2f, dotR * 2f);
+                    g.FillEllipse(dot, innerX, dotY, dotR * 2f, dotR * 2f);
             }
 
             var tagX = current ? innerX + dotR * 2f + 7f * s : innerX;
@@ -864,11 +887,17 @@ internal static class HudRenderer
         var cardBg = green
             ? C_CardOpaque
             : HudTheme.WithAlpha(Theme.Card, (int)(255f * MF.Clamp(Theme.CardOpacity, 0.05f, 1f)));
-        DrawCard(g, s, l.Card, cardBg, border, true, l.LeftAligned);
+        DrawCard(g, s, l.Card, cardBg, border, true, l.LeftAligned, green);
 
         var header = l.Header;
         var accent = np.Playing ? C_Accent : Color.FromArgb(255, 124, 134, 148);
         var dotR = 3.5f * s;
+        if (np.Playing && !green)
+        {
+            var haloR = dotR + 2.8f * s;
+            using (var halo = new SolidBrush(Color.FromArgb(54, accent)))
+                g.FillEllipse(halo, header.X - 2.8f * s, header.Y + header.Height / 2f - haloR, haloR * 2f, haloR * 2f);
+        }
         using (var dot = new SolidBrush(accent))
             g.FillEllipse(dot, header.X, header.Y + header.Height / 2f - dotR, dotR * 2, dotR * 2);
 
@@ -932,16 +961,18 @@ internal static class HudRenderer
             var p = MF.Clamp((float)(np.Position.TotalSeconds / np.Duration.TotalSeconds), 0f, 1f);
             using (var path = RoundRect(l.Card, Radius * s))
             {
-                var old = g.Clip;
-                g.SetClip(path);
-                var from = np.Playing ? C_Accent : Color.FromArgb(255, 108, 118, 132);
-                var to = np.Playing ? Color.FromArgb(255, 255, 122, 69) : Color.FromArgb(255, 92, 101, 114);
-                using (var fill = new LinearGradientBrush(
-                    new PointF(l.Progress.X, 0), new PointF(l.Card.Right, 0), from, to))
+                using (var old = g.Clip)
                 {
-                    g.FillRectangle(fill, l.Progress.X, l.Progress.Y, l.Progress.Width * p, l.Progress.Height);
+                    g.SetClip(path);
+                    var from = np.Playing ? C_Accent : Color.FromArgb(255, 108, 118, 132);
+                    var to = np.Playing ? Color.FromArgb(255, 255, 122, 69) : Color.FromArgb(255, 92, 101, 114);
+                    using (var fill = new LinearGradientBrush(
+                        new PointF(l.Progress.X, 0), new PointF(l.Card.Right, 0), from, to))
+                    {
+                        g.FillRectangle(fill, l.Progress.X, l.Progress.Y, l.Progress.Width * p, l.Progress.Height);
+                    }
+                    g.Clip = old;
                 }
-                g.Clip = old;
             }
         }
     }
@@ -1073,23 +1104,44 @@ internal static class HudRenderer
         }
     }
 
-    private static void DrawCard(Graphics g, float s, RectangleF r, Color fill, Color border, bool accent, bool accentRight)
+    private static void DrawCard(Graphics g, float s, RectangleF r, Color fill, Color border, bool accent, bool accentRight, bool green = false)
     {
         using (var path = RoundRect(r, Radius * s))
         {
             using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+
+            // 顶部细高光只在非绿幕主卡上画（绿幕干净、灰卡不加亮线保持主次层次）；using 立即释放 Region 避免原生内存滞留
+            if (!green && accent)
+            {
+                using (var sheenClip = g.Clip)
+                {
+                    g.SetClip(path);
+                    using (var sheen = new Pen(Color.FromArgb(Math.Max(6, (int)(22 * fill.A / 255f)), 255, 255, 255), MF.Max(1f, s)))
+                        g.DrawLine(sheen, r.X + 8f * s, r.Y + 0.5f * s, r.Right - 8f * s, r.Y + 0.5f * s);
+                    g.Clip = sheenClip;
+                }
+            }
+
             using (var p = new Pen(border, MF.Max(1f, s))) g.DrawPath(p, path);
 
             if (!accent) return;
 
-            var old = g.Clip;
-            g.SetClip(path);
-            using (var b = new SolidBrush(C_Accent))
+            using (var old = g.Clip)
             {
-                if (accentRight) g.FillRectangle(b, r.Right - AccentW * s, r.Y, AccentW * s, r.Height);
-                else g.FillRectangle(b, r.X, r.Y, AccentW * s, r.Height);
+                g.SetClip(path);
+                var barRect = accentRight
+                    ? new RectangleF(r.Right - AccentW * s, r.Y, AccentW * s, r.Height)
+                    : new RectangleF(r.X, r.Y, AccentW * s, r.Height);
+                var endColor = Color.FromArgb(C_Accent.A,
+                    Math.Min(255, C_Accent.R + 24),
+                    Math.Min(255, C_Accent.G + 36),
+                    Math.Min(255, C_Accent.B + 18));
+                using (var b = new LinearGradientBrush(barRect, C_Accent, endColor, LinearGradientMode.Vertical))
+                {
+                    g.FillRectangle(b, barRect);
+                }
+                g.Clip = old;
             }
-            g.Clip = old;
         }
     }
 

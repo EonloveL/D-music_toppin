@@ -18,19 +18,21 @@ internal sealed class QueueManagerForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(680, 440);
-        MinimumSize = new Size(520, 320);
-        BackColor = Color.FromArgb(250, 250, 252);
-        Font = new Font("Microsoft YaHei UI", 9f);
+        ClientSize = new Size(700, 460);
+        MinimumSize = new Size(540, 340);
+        UiTheme.ApplyForm(this);
+
+        var header = UiTheme.MakeHeader("点歌队列", "拖动行可调整待播顺序，当前正在播放的歌曲不受影响", 64);
 
         _hint = new Label
         {
             Text = "拖动行可调整待播顺序（当前正在播放的歌曲不受影响）",
-            ForeColor = Color.FromArgb(110, 118, 132),
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = UiTheme.Bg,
             Dock = DockStyle.Top,
-            Height = 28,
+            Height = 30,
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(12, 0, 0, 0)
+            Padding = new Padding(18, 0, 0, 0)
         };
 
         _list = new ListView
@@ -41,15 +43,33 @@ internal sealed class QueueManagerForm : Form
             HideSelection = false,
             MultiSelect = false,
             AllowDrop = true,
-            HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = Color.White
+            HeaderStyle = ColumnHeaderStyle.Nonclickable
         };
         _list.Columns.Add("#", 42);
         _list.Columns.Add("歌曲", 320);
-        _list.Columns.Add("点歌人", 120);
-        _list.Columns.Add("平台", 90);
-        _list.Columns.Add("置顶", 55);
+        _list.Columns.Add("点歌人", 130);
+        _list.Columns.Add("平台", 95);
+        _list.Columns.Add("置顶", 40);
+        UiTheme.StyleListView(_list);
+
+        // 末列自适应铺满剩余客户宽度：既消除表头右侧原生白块，也避免纵滚动条出现导致 2px 溢出弹出整条白色横向滚动条
+        _list.HandleCreated += (_, _) => FitLastColumnWidth();
+        _list.ClientSizeChanged += (_, _) => FitLastColumnWidth();
+
+        var listWrap = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(16, 4, 16, 10),
+            BackColor = UiTheme.Bg
+        };
+        var listBorder = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(1),
+            BackColor = UiTheme.Border
+        };
+        listBorder.Controls.Add(_list);
+        listWrap.Controls.Add(listBorder);
 
         _list.ItemDrag += (_, e) =>
         {
@@ -94,43 +114,73 @@ internal sealed class QueueManagerForm : Form
             }
         };
 
-        var buttons = new FlowLayoutPanel
+        var bottom = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = 46,
-            FlowDirection = FlowDirection.LeftToRight,
-            Padding = new Padding(8, 7, 8, 7),
-            BackColor = Color.FromArgb(240, 242, 246)
+            Height = 56,
+            BackColor = UiTheme.Surface,
+            Padding = new Padding(16, 11, 16, 11)
+        };
+        bottom.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.Border, 1f);
+            e.Graphics.DrawLine(pen, 0, 0, bottom.Width, 0);
         };
 
-        buttons.Controls.Add(MakeButton("上移", () => MoveSelected(-1)));
-        buttons.Controls.Add(MakeButton("下移", () => MoveSelected(1)));
-        buttons.Controls.Add(MakeButton("置顶", () => MoveSelectedTo(0)));
-        buttons.Controls.Add(MakeButton("移除", RemoveSelected));
-        var spacer = new Panel { Width = 220, Height = 1 };
-        buttons.Controls.Add(spacer);
-        var close = MakeButton("关闭", Close);
-        buttons.Controls.Add(close);
+        var leftActions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Left,
+            Width = 380,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = UiTheme.Surface
+        };
+        leftActions.Controls.Add(MakeButton("上移", UiButtonKind.Secondary, () => MoveSelected(-1)));
+        leftActions.Controls.Add(MakeButton("下移", UiButtonKind.Secondary, () => MoveSelected(1)));
+        leftActions.Controls.Add(MakeButton("置顶", UiButtonKind.Secondary, () => MoveSelectedTo(0)));
+        leftActions.Controls.Add(MakeButton("移除", UiButtonKind.Danger, RemoveSelected));
 
-        Controls.Add(_list);
-        Controls.Add(buttons);
+        var close = MakeButton("关闭", UiButtonKind.Primary, Close);
+        close.Dock = DockStyle.Right;
+        close.Width = 88;
+        CancelButton = close;
+
+        bottom.Controls.Add(leftActions);
+        bottom.Controls.Add(close);
+
+        Controls.Add(listWrap);
         Controls.Add(_hint);
+        Controls.Add(bottom);
+        Controls.Add(header);
 
+        FitLastColumnWidth();
         Reload();
     }
 
-    private Button MakeButton(string text, Action click)
+    private bool _adjustingColumns;
+
+    private void FitLastColumnWidth()
     {
-        var button = new Button
+        if (_adjustingColumns || _list == null || _list.Columns.Count == 0 || _list.ClientSize.Width <= 0) return;
+        _adjustingColumns = true;
+        try
         {
-            Text = text,
-            Width = 78,
-            Height = 30,
-            BackColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(0, 0, 6, 0)
-        };
-        button.FlatAppearance.BorderColor = Color.FromArgb(205, 211, 222);
+            var others = 0;
+            for (var i = 0; i < _list.Columns.Count - 1; i++) others += _list.Columns[i].Width;
+            var w = Math.Max(40, _list.ClientSize.Width - others);
+            var last = _list.Columns[_list.Columns.Count - 1];
+            if (last.Width != w) last.Width = w;
+        }
+        finally
+        {
+            _adjustingColumns = false;
+        }
+    }
+
+    private static UiButton MakeButton(string text, UiButtonKind kind, Action click)
+    {
+        var button = UiTheme.MakeButton(text, kind, new Size(76, 32));
+        button.Margin = new Padding(0, 0, 8, 0);
         button.Click += (_, _) => click();
         return button;
     }
@@ -207,7 +257,7 @@ internal sealed class QueueManagerForm : Form
                 row.SubItems.Add(item.Requester ?? "");
                 row.SubItems.Add(item.Platform ?? "");
                 row.SubItems.Add(item.Pinned ? "置顶" : "");
-                if (item.Pinned) row.ForeColor = Color.FromArgb(150, 100, 0);
+                if (item.Pinned) row.ForeColor = UiTheme.Warning;
                 row.Tag = item;
                 _list.Items.Add(row);
                 index++;
@@ -219,7 +269,7 @@ internal sealed class QueueManagerForm : Form
         }
         if (selected >= 0 && selected < _list.Items.Count) _list.Items[selected].Selected = true;
         _hint.Text = _queue.Count > 0
-            ? "共 " + _queue.Count + " 首；拖动行可调整待播顺序（当前播放不受影响）"
-            : "队列是空的（观众发「点歌 歌名」）";
+            ? "共 " + _queue.Count + " 首待播；拖动行或使用下方按钮调整顺序"
+            : "队列是空的（观众发「点歌 歌名」即可入队）";
     }
 }

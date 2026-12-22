@@ -27,32 +27,26 @@ internal sealed class UpdateDialog : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(520, 320);
-        BackColor = Color.FromArgb(250, 250, 252);
-        Font = new Font("Microsoft YaHei UI", 9f);
+        ClientSize = new Size(540, 360);
         TopMost = true;
+        UiTheme.ApplyForm(this);
 
-        var title = new Label
-        {
-            Text = "发现新版本 " + info.VersionText,
-            Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(22, 24, 30),
-            AutoSize = true,
-            Location = new Point(22, 18)
-        };
+        var header = UiTheme.MakeHeader(
+            "发现新版本 " + info.VersionText,
+            "当前版本 " + Updater.CurrentVersionText + "  →  新版本 " + info.VersionText,
+            68);
 
-        var subtitle = new Label
+        var browserWrap = new Panel
         {
-            Text = "当前版本 " + Updater.CurrentVersionText + "　→　新版本 " + info.VersionText,
-            ForeColor = Color.FromArgb(110, 116, 128),
-            AutoSize = true,
-            Location = new Point(24, 52)
+            Location = new Point(20, 82),
+            Size = new Size(500, 174),
+            Padding = new Padding(1),
+            BackColor = UiTheme.Border
         };
 
         var notesBrowser = new WebBrowser
         {
-            Location = new Point(24, 80),
-            Size = new Size(472, 150),
+            Dock = DockStyle.Fill,
             ScrollBarsEnabled = true,
             AllowNavigation = false,
             AllowWebBrowserDrop = false,
@@ -60,45 +54,33 @@ internal sealed class UpdateDialog : Form
             WebBrowserShortcutsEnabled = false
         };
         notesBrowser.DocumentText = BuildNotesHtml(info.Notes);
+        browserWrap.Controls.Add(notesBrowser);
 
         _bar = new ProgressBar
         {
-            Location = new Point(24, 240),
-            Size = new Size(472, 10),
+            Location = new Point(20, 268),
+            Size = new Size(500, 10),
             Visible = false
         };
 
         _status = new Label
         {
             Text = "",
-            ForeColor = Color.FromArgb(110, 116, 128),
+            ForeColor = UiTheme.TextSecondary,
             AutoSize = false,
-            Location = new Point(24, 256),
-            Size = new Size(472, 20)
+            Location = new Point(20, 284),
+            Size = new Size(500, 20)
         };
 
-        _primary = new Button
-        {
-            Text = "立即更新",
-            Location = new Point(366, 278),
-            Size = new Size(130, 32),
-            BackColor = Color.FromArgb(22, 24, 30),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _primary.FlatAppearance.BorderSize = 0;
+        _primary = UiTheme.MakeButton("立即更新", UiButtonKind.Primary, new Size(130, 34), new Point(390, 310));
         _primary.Click += (_, _) => StartInstall();
 
-        _secondary = new Button
-        {
-            Text = "稍后",
-            Location = new Point(276, 278),
-            Size = new Size(80, 32),
-            FlatStyle = FlatStyle.System
-        };
+        _secondary = UiTheme.MakeButton("稍后", UiButtonKind.Secondary, new Size(84, 34), new Point(296, 310));
         _secondary.Click += (_, _) => Close();
 
-        Controls.AddRange(new Control[] { title, subtitle, notesBrowser, _bar, _status, _primary, _secondary });
+        // 不设 AcceptButton：避免阅读更新说明或启动自动更新弹窗抢焦时按 Enter 误触发下载安装并重启
+        CancelButton = _secondary;
+        Controls.AddRange(new Control[] { browserWrap, _bar, _status, _primary, _secondary, header });
 
         FormClosing += (_, _) => _closed = true;
     }
@@ -222,32 +204,32 @@ internal sealed class UpdateDialog : Form
         catch { }
     }
 
-    /// <summary>把 Markdown 更新说明包进一个浅色主题 HTML 页。</summary>
+    /// <summary>把 Markdown 更新说明包进深色主题 HTML 页。</summary>
     private static string BuildNotesHtml(string markdown)
     {
         var body = string.IsNullOrWhiteSpace(markdown)
-            ? "<p style=\"color:#888;\">（此版本没有提供更新说明）</p>"
+            ? "<p style=\"color:#707a8c;\">（此版本没有提供更新说明）</p>"
             : MarkdownToHtml(markdown);
         return @"<!DOCTYPE html>
 <html>
 <head>
 <meta charset=""utf-8"">
 <style>
-body{margin:0;padding:12px 14px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px;line-height:1.65;color:#24262d;background:#fff;}
-h1{font-size:17px;margin:0 0 10px;color:#16181f;border-bottom:1px solid #e8e9ed;padding-bottom:6px;}
-h2{font-size:15px;margin:16px 0 8px;color:#1a1c24;}
-h3{font-size:14px;margin:12px 0 6px;color:#2a2d36;}
+body{margin:0;padding:12px 14px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px;line-height:1.65;color:#d6dce8;background:#171a23;}
+h1{font-size:16px;margin:0 0 10px;color:#f2f5fa;border-bottom:1px solid #2e3544;padding-bottom:6px;}
+h2{font-size:14.5px;margin:14px 0 8px;color:#f2f5fa;}
+h3{font-size:13.5px;margin:10px 0 6px;color:#e2e8f4;}
 p{margin:0 0 8px;}
 ul,ol{margin:6px 0 10px 18px;padding:0;}
 li{margin:3px 0;}
-a{color:#1a6fd5;text-decoration:none;}
+a{color:#ff6b61;text-decoration:none;}
 a:hover{text-decoration:underline;}
-code{font-family:Consolas,monospace;background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:12px;}
-pre{background:#f6f7f9;padding:8px 10px;border-radius:6px;overflow:auto;margin:6px 0;}
+code{font-family:Consolas,monospace;background:#242938;color:#f2f5fa;padding:1px 5px;border-radius:3px;font-size:12px;}
+pre{background:#1e2230;padding:8px 10px;border-radius:6px;overflow:auto;margin:6px 0;border:1px solid #2e3544;}
 pre code{background:transparent;padding:0;}
-strong{font-weight:700;color:#16181f;}
-hr{border:0;border-top:1px solid #e8e9ed;margin:12px 0;}
-blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #d0d4dc;background:#f7f8fa;color:#555a64;border-radius:0 4px 4px 0;}
+strong{font-weight:700;color:#ffffff;}
+hr{border:0;border-top:1px solid #2e3544;margin:12px 0;}
+blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #ff3b30;background:#1e2230;color:#a4adbe;border-radius:0 4px 4px 0;}
 </style>
 </head>
 <body>" + body + @"</body>

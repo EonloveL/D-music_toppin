@@ -37,15 +37,17 @@ internal sealed class WizardContext
 /// </summary>
 internal sealed class WizardForm : Form
 {
-    private static readonly Color Ink = Color.FromArgb(24, 26, 32);
-    private static readonly Color BodyInk = Color.FromArgb(58, 64, 76);
-    private static readonly Color SubInk = Color.FromArgb(112, 120, 134);
-    private static readonly Color Accent = Color.FromArgb(255, 59, 48);
-    private static readonly Color CardBg = Color.White;
-    private static readonly Color PageBg = Color.FromArgb(247, 248, 251);
+    private static readonly Color Ink = UiTheme.TextPrimary;
+    private static readonly Color BodyInk = UiTheme.TextSecondary;
+    private static readonly Color SubInk = UiTheme.TextMuted;
+    private static Color Accent => UiTheme.Accent;
+    private static readonly Color CardBg = UiTheme.Surface;
+    private static readonly Color PageBg = UiTheme.Bg;
 
     private readonly WizardContext _context;
-    private readonly TabControl _tabs;
+    private readonly Panel[] _pages;
+    private readonly Button[] _tabButtons;
+    private int _activeTab;
     private Label _screenStatus;
     private Label _liveStatus;
     private Label _sourceStatus;
@@ -63,13 +65,15 @@ internal sealed class WizardForm : Form
     private RadioButton _methodOffscreen;
     private CheckBox _hideHud;
     private Button _apply;
-    private ComboBox _requestPolicy;
-    private ComboBox _skipPolicy;
+    private UiComboBox _requestPolicy;
+    private UiComboBox _skipPolicy;
     private readonly System.Windows.Forms.Timer _statusTimer;
     private readonly Font _h1;
     private readonly Font _h2;
     private readonly Font _body;
     private readonly Font _mono;
+    private readonly Font _tabFontNormal = new Font("Microsoft YaHei UI", 9.5f);
+    private readonly Font _tabFontBold = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
     private readonly string _detectedSoftware;
     private bool _syncing;
 
@@ -84,48 +88,101 @@ internal sealed class WizardForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(920, 680);
-        BackColor = PageBg;
-        Font = new Font("Microsoft YaHei UI", 9.5f);
+        // 外框高约 713px（100% DPI），兼顾 1366×768 笔记本工作区；内部页面可用高度仍为 482px
+        ClientSize = new Size(920, 684);
         TopMost = true;
+        UiTheme.ApplyForm(this, 9.5f);
 
-        _h1 = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
-        _h2 = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
-        _body = new Font("Microsoft YaHei UI", 9.5f);
-        _mono = new Font("Consolas", 9.5f);
+        _h1 = new Font("Microsoft YaHei UI", 11.5f, FontStyle.Bold);
+        _h2 = new Font("Microsoft YaHei UI", 9.8f, FontStyle.Bold);
+        _body = new Font("Microsoft YaHei UI", 9.2f);
+        _mono = new Font("Consolas", 9.2f);
 
-        _tabs = new TabControl
+        var tabBar = new Panel
         {
-            Dock = DockStyle.Fill,
-            Font = new Font("Microsoft YaHei UI", 10f),
-            Padding = new Point(18, 6)
+            Dock = DockStyle.Top,
+            Height = 40,
+            BackColor = UiTheme.Surface,
+            Padding = new Padding(16, 0, 16, 0)
+        };
+        tabBar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.Border, 1f);
+            e.Graphics.DrawLine(pen, 0, tabBar.Height - 1, tabBar.Width, tabBar.Height - 1);
         };
 
-        var screenPage = BuildScreenPage();
-        screenPage.Text = "① 快速上屏";
-        var livePage = BuildLivePage();
-        livePage.Text = "② 弹幕点歌";
-        var featurePage = BuildFeaturePage();
-        featurePage.Text = "③ 全部功能";
-        var faqPage = BuildFaqPage();
-        faqPage.Text = "④ 常见问题";
+        var tabTitles = new[] { "① 快速上屏", "② 弹幕点歌", "③ 全部功能", "④ 常见问题" };
+        _tabButtons = new Button[tabTitles.Length];
+        for (var i = 0; i < tabTitles.Length; i++)
+        {
+            var idx = i;
+            var btn = new Button
+            {
+                Text = tabTitles[i],
+                Location = new Point(16 + i * 136, 2),
+                Size = new Size(128, 36),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = UiTheme.Surface,
+                ForeColor = UiTheme.TextSecondary,
+                Font = _tabFontNormal,
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.FlatAppearance.MouseOverBackColor = UiTheme.SurfaceAlt;
+            btn.FlatAppearance.MouseDownBackColor = UiTheme.SurfacePressed;
+            btn.Paint += (_, e) =>
+            {
+                if (_activeTab == idx)
+                {
+                    using var bar = new SolidBrush(UiTheme.Accent);
+                    e.Graphics.FillRectangle(bar, 10, btn.Height - 3, btn.Width - 20, 3);
+                }
+            };
+            btn.Click += (_, _) => SelectTab(idx);
+            btn.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.Left)
+                {
+                    SelectTab((idx + _tabButtons.Length - 1) % _tabButtons.Length);
+                    _tabButtons[_activeTab].Focus();
+                    e.SuppressKeyPress = true;
+                }
+                else if (e.KeyCode == Keys.Right)
+                {
+                    SelectTab((idx + 1) % _tabButtons.Length);
+                    _tabButtons[_activeTab].Focus();
+                    e.SuppressKeyPress = true;
+                }
+            };
+            _tabButtons[i] = btn;
+            tabBar.Controls.Add(btn);
+        }
 
-        _tabs.TabPages.Add(screenPage);
-        _tabs.TabPages.Add(livePage);
-        _tabs.TabPages.Add(featurePage);
-        _tabs.TabPages.Add(faqPage);
-        _tabs.SelectedIndex = 0;
-        _tabs.SelectedIndexChanged += (_, _) => UpdateAllStatus();
+        _pages = new[]
+        {
+            BuildScreenPage(),
+            BuildLivePage(),
+            BuildFeaturePage(),
+            BuildFaqPage()
+        };
 
-        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 8) };
-        content.Controls.Add(_tabs);
+        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 10), BackColor = PageBg };
+        foreach (var p in _pages)
+        {
+            p.Dock = DockStyle.Fill;
+            p.Visible = false;
+            content.Controls.Add(p);
+        }
 
         var header = BuildHeader();
         var bottom = BuildBottomBar();
 
         Controls.Add(content);
+        Controls.Add(tabBar);
         Controls.Add(bottom);
         Controls.Add(header);
+
+        SelectTab(0);
 
         _detectedSoftware = DetectSoftware();
         InitScreenDefaults();
@@ -134,26 +191,57 @@ internal sealed class WizardForm : Form
         _statusTimer.Tick += (_, _) => UpdateAllStatus();
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // 高 DPI 小屏工作区兜底：保证顶部标题栏在屏幕内可拖动/可见（Esc 可关，不硬裁高度）
+        var wa = Screen.FromControl(this).WorkingArea;
+        if (Height > wa.Height) Top = wa.Top;
+        if (Left < wa.Left) Left = wa.Left;
+        if (Top < wa.Top) Top = wa.Top;
+    }
+
+    private void SelectTab(int index)
+    {
+        _activeTab = index;
+        for (var i = 0; i < _pages.Length; i++)
+        {
+            var active = i == index;
+            _pages[i].Visible = active;
+            _tabButtons[i].ForeColor = active ? UiTheme.TextPrimary : UiTheme.TextSecondary;
+            _tabButtons[i].Font = active ? _tabFontBold : _tabFontNormal;
+            _tabButtons[i].Invalidate();
+        }
+        UpdateAllStatus();
+    }
+
     private Panel BuildHeader()
     {
-        var header = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Color.FromArgb(22, 24, 30) };
+        var header = new Panel { Dock = DockStyle.Top, Height = 80, BackColor = UiTheme.Surface };
+        header.Paint += (_, e) =>
+        {
+            using var accent = new SolidBrush(UiTheme.Accent);
+            e.Graphics.FillRectangle(accent, 0, 0, 4, header.Height);
+            using var line = new Pen(UiTheme.Border, 1f);
+            e.Graphics.DrawLine(line, 0, header.Height - 1, header.Width, header.Height - 1);
+        };
 
         var title = new Label
         {
             Text = "3 分钟完成上屏",
-            Font = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold),
-            ForeColor = Color.White,
+            Font = new Font("Microsoft YaHei UI", 17.5f, FontStyle.Bold),
+            ForeColor = UiTheme.TextPrimary,
             AutoSize = true,
-            Location = new Point(30, 18)
+            Location = new Point(24, 15)
         };
 
         var subtitle = new Label
         {
-            Text = "先选开播软件，再点一下推荐配置；弹幕点歌、权限和完整功能说明在后面的标签里。",
-            Font = new Font("Microsoft YaHei UI", 9.5f),
-            ForeColor = Color.FromArgb(190, 198, 212),
+            Text = "先选开播软件，再点一下推荐配置；弹幕点歌、权限和完整功能说明在上方标签里。",
+            Font = new Font("Microsoft YaHei UI", 9.2f),
+            ForeColor = UiTheme.TextSecondary,
             AutoSize = true,
-            Location = new Point(32, 58)
+            Location = new Point(26, 52)
         };
 
         header.Controls.Add(title);
@@ -163,7 +251,12 @@ internal sealed class WizardForm : Form
 
     private Panel BuildBottomBar()
     {
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 58, BackColor = Color.FromArgb(238, 241, 246) };
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 58, BackColor = UiTheme.Surface };
+        bottom.Paint += (_, e) =>
+        {
+            using var line = new Pen(UiTheme.Border, 1f);
+            e.Graphics.DrawLine(line, 0, 0, bottom.Width, 0);
+        };
 
         var tip = new Label
         {
@@ -174,34 +267,23 @@ internal sealed class WizardForm : Form
             Size = new Size(520, 22)
         };
 
-        var log = new Button
-        {
-            Text = "打开日志目录",
-            Size = new Size(116, 30),
-            FlatStyle = FlatStyle.System,
-            Margin = new Padding(0, 2, 10, 0)
-        };
+        var log = UiTheme.MakeButton("打开日志目录", UiButtonKind.Secondary, new Size(116, 32));
+        log.Margin = new Padding(0, 1, 10, 0);
         log.Click += (_, _) => _context.OpenLogFolder?.Invoke();
 
-        var done = new Button
-        {
-            Text = "完成",
-            Size = new Size(118, 34),
-            BackColor = Color.FromArgb(22, 24, 30),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(0, 0, 0, 0)
-        };
-        done.FlatAppearance.BorderSize = 0;
+        var done = UiTheme.MakeButton("完成", UiButtonKind.Primary, new Size(118, 34));
+        done.Margin = new Padding(0, 0, 0, 0);
         done.Click += (_, _) => Close();
+        CancelButton = done;
 
         var actions = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
-            Width = 300,
+            Width = 280,
             FlowDirection = FlowDirection.RightToLeft,
-            Padding = new Padding(0, 11, 20, 0),
-            WrapContents = false
+            Padding = new Padding(0, 12, 20, 0),
+            WrapContents = false,
+            BackColor = UiTheme.Surface
         };
         actions.Controls.Add(done);
         actions.Controls.Add(log);
@@ -213,7 +295,7 @@ internal sealed class WizardForm : Form
 
     // ---------------------------------------------------------------- 上屏设置页
 
-    private TabPage BuildScreenPage()
+    private Panel BuildScreenPage()
     {
         var page = NewPage();
 
@@ -256,16 +338,7 @@ internal sealed class WizardForm : Form
         };
         step2.Controls.AddRange(new Control[] { _methodOverlay, _methodWindow, _methodGreen, _methodOffscreen, _hideHud, methodHint });
 
-        _apply = new Button
-        {
-            Text = "一键应用推荐配置",
-            Location = new Point(0, 388),
-            Size = new Size(432, 42),
-            BackColor = Color.FromArgb(22, 24, 30),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _apply.FlatAppearance.BorderSize = 0;
+        _apply = UiTheme.MakeButton("一键应用推荐配置", UiButtonKind.Primary, new Size(432, 42), new Point(0, 388));
         _apply.Click += (_, _) => ApplyRecommended();
 
         _screenStatus = new Label
@@ -282,7 +355,7 @@ internal sealed class WizardForm : Form
         left.Controls.Add(_screenStatus);
 
         var step3 = MakeGroup("第 3 步 · 在开播软件里这样添加", 0, 0, 430, 468);
-        _steps = MakeRichBox(new Point(12, 24), new Size(406, 430));
+        _steps = MakeRichBox(new Point(12, 28), new Size(406, 426));
 
         step3.Controls.Add(_steps);
         right.Controls.Add(step3);
@@ -568,12 +641,12 @@ internal sealed class WizardForm : Form
 
     // ---------------------------------------------------------------- 弹幕点歌页
 
-    private TabPage BuildLivePage()
+    private Panel BuildLivePage()
     {
         var page = NewPage();
 
-        var left = new Panel { Location = new Point(0, 0), Size = new Size(432, 468), BackColor = PageBg };
-        var right = new Panel { Location = new Point(448, 0), Size = new Size(430, 468), BackColor = PageBg };
+        var left = new Panel { Location = new Point(0, 0), Size = new Size(432, 478), BackColor = PageBg };
+        var right = new Panel { Location = new Point(448, 0), Size = new Size(430, 478), BackColor = PageBg };
 
         var connectGroup = MakeGroup("连接直播间", 0, 0, 432, 142);
         _liveStatus = new Label
@@ -643,14 +716,15 @@ internal sealed class WizardForm : Form
         };
         sourceGroup.Controls.AddRange(new Control[] { _sourceStatus, syncNetease, loginNetease, loginQQ, sourceHint });
 
-        var policyGroup = MakeGroup("权限设置（弹幕指令）", 0, 300, 432, 168);
-        var requestLabel = new Label { Text = "点歌权限", ForeColor = BodyInk, AutoSize = true, Location = new Point(14, 26) };
-        _requestPolicy = new ComboBox
+        var policyGroup = MakeGroup("权限设置（弹幕指令）", 0, 302, 432, 176);
+        var requestLabel = new Label { Text = "点歌权限", ForeColor = BodyInk, AutoSize = true, Location = new Point(14, 33) };
+        _requestPolicy = new UiComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Location = new Point(100, 22),
+            Location = new Point(100, 28),
             Width = 316
         };
+        UiTheme.StyleComboBox(_requestPolicy);
         _requestPolicy.Items.AddRange(new object[]
         {
             "所有人可点歌",
@@ -670,17 +744,18 @@ internal sealed class WizardForm : Form
         {
             ForeColor = SubInk,
             AutoSize = false,
-            Location = new Point(100, 48),
-            Size = new Size(316, 34)
+            Location = new Point(100, 61),
+            Size = new Size(316, 20)
         };
 
-        var skipLabel = new Label { Text = "切歌模式", ForeColor = BodyInk, AutoSize = true, Location = new Point(14, 88) };
-        _skipPolicy = new ComboBox
+        var skipLabel = new Label { Text = "切歌模式", ForeColor = BodyInk, AutoSize = true, Location = new Point(14, 92) };
+        _skipPolicy = new UiComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Location = new Point(100, 84),
+            Location = new Point(100, 87),
             Width = 316
         };
+        UiTheme.StyleComboBox(_skipPolicy);
         _skipPolicy.Items.AddRange(new object[]
         {
             "所有人可切（无鉴权）",
@@ -700,8 +775,8 @@ internal sealed class WizardForm : Form
         {
             ForeColor = SubInk,
             AutoSize = false,
-            Location = new Point(100, 110),
-            Size = new Size(316, 34)
+            Location = new Point(100, 120),
+            Size = new Size(316, 20)
         };
 
         var policyNote = new Label
@@ -710,7 +785,7 @@ internal sealed class WizardForm : Form
             ForeColor = SubInk,
             AutoSize = false,
             Location = new Point(14, 146),
-            Size = new Size(404, 18)
+            Size = new Size(404, 20)
         };
 
         policyGroup.Controls.AddRange(new Control[]
@@ -723,8 +798,8 @@ internal sealed class WizardForm : Form
         left.Controls.Add(sourceGroup);
         left.Controls.Add(policyGroup);
 
-        var commandGroup = MakeGroup("观众指令速查", 0, 0, 430, 468);
-        var commandHelp = MakeRichBox(new Point(12, 24), new Size(406, 430));
+        var commandGroup = MakeGroup("观众指令速查", 0, 0, 430, 478);
+        var commandHelp = MakeRichBox(new Point(12, 28), new Size(406, 436));
         WriteCommandHelp(commandHelp);
         commandGroup.Controls.Add(commandHelp);
         right.Controls.Add(commandGroup);
@@ -742,7 +817,7 @@ internal sealed class WizardForm : Form
 
         switch (_requestPolicy.SelectedIndex)
         {
-            case 1: _requestHint.Text = "需要挂本直播间的粉丝团灯牌，或开通舰长 / 提督 / 总督。"; break;
+            case 1: _requestHint.Text = "需本直播间粉丝团灯牌，或舰长/提督/总督。"; break;
             case 2: _requestHint.Text = "只有大航海（舰长 / 提督 / 总督）可以点歌。"; break;
             case 3: _requestHint.Text = "弹幕点歌已关闭；托盘里的「点歌测试」仍可使用。"; break;
             default: _requestHint.Text = "普通观众也能点歌，适合开放的直播间。"; break;
@@ -794,13 +869,15 @@ internal sealed class WizardForm : Form
 
     // ---------------------------------------------------------------- 功能说明页
 
-    private TabPage BuildFeaturePage()
+    private Panel BuildFeaturePage()
     {
         var page = NewPage();
-        var box = MakeRichBox(new Point(0, 0), new Size(876, 468));
-        box.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        var card = new UiCard { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 14, 12) };
+        var box = MakeRichBox(new Point(0, 0), new Size(848, 444));
+        box.Dock = DockStyle.Fill;
         WriteFeatureHelp(box);
-        page.Controls.Add(box);
+        card.Controls.Add(box);
+        page.Controls.Add(card);
         return page;
     }
 
@@ -864,13 +941,15 @@ internal sealed class WizardForm : Form
 
     // ---------------------------------------------------------------- 常见问题页
 
-    private TabPage BuildFaqPage()
+    private Panel BuildFaqPage()
     {
         var page = NewPage();
-        var box = MakeRichBox(new Point(0, 0), new Size(876, 468));
-        box.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+        var card = new UiCard { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 14, 12) };
+        var box = MakeRichBox(new Point(0, 0), new Size(848, 444));
+        box.Dock = DockStyle.Fill;
         WriteFaq(box);
-        page.Controls.Add(box);
+        card.Controls.Add(box);
+        page.Controls.Add(card);
         return page;
     }
 
@@ -1022,30 +1101,33 @@ internal sealed class WizardForm : Form
             _h2?.Dispose();
             _body?.Dispose();
             _mono?.Dispose();
+            _tabFontNormal?.Dispose();
+            _tabFontBold?.Dispose();
         }
     }
 
     // ---------------------------------------------------------------- 小工具
 
-    private static TabPage NewPage()
+    private static Panel NewPage()
     {
-        return new TabPage
+        return new Panel
         {
             BackColor = PageBg,
             Padding = new Padding(0)
         };
     }
 
-    private static GroupBox MakeGroup(string title, int x, int y, int width, int height)
+    private static UiCard MakeGroup(string title, int x, int y, int width, int height)
     {
-        return new GroupBox
+        return new UiCard
         {
-            Text = title,
+            HeaderText = title,
+            ShowAccentBar = true,
             Location = new Point(x, y),
             Size = new Size(width, height),
             BackColor = CardBg,
             ForeColor = BodyInk,
-            Font = new Font("Microsoft YaHei UI", 9.5f)
+            Font = new Font("Microsoft YaHei UI", 9.2f)
         };
     }
 
@@ -1057,19 +1139,14 @@ internal sealed class WizardForm : Form
             AutoSize = false,
             Location = new Point(x, y),
             Size = new Size(width, 24),
-            ForeColor = BodyInk
+            ForeColor = Ink,
+            BackColor = Color.Transparent
         };
     }
 
-    private static Button MakeSecondaryButton(string text, int x, int y, int width, int height)
+    private static UiButton MakeSecondaryButton(string text, int x, int y, int width, int height)
     {
-        return new Button
-        {
-            Text = text,
-            Location = new Point(x, y),
-            Size = new Size(width, height),
-            FlatStyle = FlatStyle.System
-        };
+        return UiTheme.MakeButton(text, UiButtonKind.Secondary, new Size(width, height), new Point(x, y));
     }
 
     private static RichTextBox MakeRichBox(Point location, Size size)

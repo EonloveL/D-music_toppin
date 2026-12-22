@@ -38,14 +38,24 @@ internal sealed class WebLoginForm : Form
         MinimumSize = new Size(420, 560);
         ShowInTaskbar = false;
         TopMost = true;
-        Font = new Font("Microsoft YaHei UI", 9f);
-        BackColor = Color.White;
+        UiTheme.ApplyForm(this);
 
         _startUrl = startUrl;
         _cookieUrl = cookieUrl;
         _isLoggedIn = isLoggedIn;
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 52, BackColor = Color.FromArgb(245, 246, 250) };
+        var footer = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 54,
+            BackColor = UiTheme.Surface,
+            Padding = new Padding(12, 10, 12, 10)
+        };
+        footer.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.Border, 1f);
+            e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+        };
 
         var hintLabel = new Label
         {
@@ -53,17 +63,13 @@ internal sealed class WebLoginForm : Form
             AutoSize = false,
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(12, 0, 8, 0),
-            ForeColor = Color.FromArgb(80, 86, 96)
+            Padding = new Padding(4, 0, 10, 0),
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent
         };
 
-        var cancel = new Button
-        {
-            Text = "取消",
-            Dock = DockStyle.Right,
-            Width = 84,
-            FlatStyle = FlatStyle.System
-        };
+        var cancel = UiTheme.MakeButton("取消", UiButtonKind.Secondary, new Size(84, 32));
+        cancel.Dock = DockStyle.Right;
         cancel.Click += (_, _) =>
         {
             DialogResult = DialogResult.Cancel;

@@ -48,86 +48,70 @@ internal sealed class LiveStatusForm : Form
         _testPlay = testPlay;
 
         Text = "直播间状态 · Music Toppin";
-        ClientSize = new Size(560, 512);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        ClientSize = new Size(580, 560);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        Font = new Font("Microsoft YaHei UI", 9f);
-        BackColor = Color.FromArgb(248, 249, 251);
+        UiTheme.ApplyForm(this);
 
-        _room = AddRow("直播间", 0);
-        _live = AddRow("开播状态", 1);
-        _connection = AddRow("弹幕连接", 2);
-        _count = AddRow("收到弹幕", 3);
-        _last = AddRow("最后一条", 4);
-        _error = AddRow("最近错误", 5);
-        _error.ForeColor = Color.FromArgb(176, 88, 60);
-        _request = AddRow("最近点歌", 6);
-        _packet = AddRow("最后收包", 7);
+        var header = UiTheme.MakeHeader("直播间状态", "实时诊断弹幕连接、收包与最近点歌解析", 66);
+
+        var statusCard = new UiCard
+        {
+            Location = new Point(20, 80),
+            Size = new Size(540, 238)
+        };
+
+        _room = AddRow(statusCard, "直播间", 0);
+        _live = AddRow(statusCard, "开播状态", 1);
+        _connection = AddRow(statusCard, "弹幕连接", 2);
+        _count = AddRow(statusCard, "收到弹幕", 3);
+        _last = AddRow(statusCard, "最后一条", 4);
+        _error = AddRow(statusCard, "最近错误", 5);
+        _request = AddRow(statusCard, "最近点歌", 6);
+        _packet = AddRow(statusCard, "最后收包", 7);
 
         var recentLabel = new Label
         {
             Text = "最近弹幕（最新 12 条，含没解析成点歌的）",
-            Location = new Point(20, 272),
+            Location = new Point(22, 328),
             Size = new Size(480, 20),
-            ForeColor = Color.FromArgb(120, 126, 138)
+            ForeColor = UiTheme.TextSecondary
         };
-        Controls.Add(recentLabel);
 
         _recent = new ListBox
         {
-            Location = new Point(20, 294),
-            Size = new Size(520, 130),
-            Font = new Font("Microsoft YaHei UI", 8.5f),
-            BorderStyle = BorderStyle.FixedSingle,
-            IntegralHeight = false
+            Location = new Point(20, 350),
+            Size = new Size(540, 122),
+            Font = new Font("Microsoft YaHei UI", 8.5f)
         };
-        Controls.Add(_recent);
+        UiTheme.StyleListBox(_recent, 22);
 
         var hint = new Label
         {
             Text = "没收到弹幕 → 看「开播状态」和「弹幕连接」；收到了但没入队 → 看「最近点歌」的解析结果。\n" +
                    "「测试点歌」会在本地模拟发一条「点歌 起风了」，用来单独验证播放链路。",
-            Location = new Point(20, 432),
-            Size = new Size(520, 34),
-            ForeColor = Color.FromArgb(120, 126, 138)
+            Location = new Point(22, 478),
+            Size = new Size(536, 34),
+            ForeColor = UiTheme.TextMuted
         };
-        Controls.Add(hint);
 
-        var test = new Button
-        {
-            Text = "测试点歌",
-            Location = new Point(196, 470),
-            Size = new Size(96, 30),
-            FlatStyle = FlatStyle.System
-        };
+        var test = UiTheme.MakeButton("测试点歌", UiButtonKind.Primary, new Size(100, 32), new Point(244, 518));
         test.Click += (_, _) => _testPlay();
 
-        var reconnectButton = new Button
-        {
-            Text = "重新连接",
-            Location = new Point(300, 470),
-            Size = new Size(96, 30),
-            FlatStyle = FlatStyle.System
-        };
+        var reconnectButton = UiTheme.MakeButton("重新连接", UiButtonKind.Secondary, new Size(100, 32), new Point(352, 518));
         reconnectButton.Click += (_, _) => _reconnect();
 
-        var close = new Button
-        {
-            Text = "关闭",
-            Location = new Point(404, 470),
-            Size = new Size(96, 30),
-            FlatStyle = FlatStyle.System,
-            DialogResult = DialogResult.Cancel
-        };
+        var close = UiTheme.MakeButton("关闭", UiButtonKind.Secondary, new Size(96, 32), new Point(460, 518));
+        close.DialogResult = DialogResult.Cancel;
 
         AcceptButton = test;
         CancelButton = close;
-        Controls.Add(test);
-        Controls.Add(reconnectButton);
-        Controls.Add(close);
+        Controls.AddRange(new Control[] { statusCard, recentLabel, _recent, hint, test, reconnectButton, close, header });
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += (_, _) => RefreshStatus();
@@ -135,29 +119,31 @@ internal sealed class LiveStatusForm : Form
         RefreshStatus();
     }
 
-    private Label AddRow(string caption, int index)
+    private static Label AddRow(Control parent, string caption, int index)
     {
-        var y = 20 + index * 32;
+        var y = 14 + index * 27;
 
         var label = new Label
         {
             Text = caption,
-            Location = new Point(20, y),
-            Size = new Size(90, 22),
-            ForeColor = Color.FromArgb(120, 126, 138)
+            Location = new Point(16, y),
+            Size = new Size(86, 22),
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent
         };
 
         var value = new Label
         {
             Text = "—",
-            Location = new Point(116, y),
-            Size = new Size(424, 22),
-            ForeColor = Color.FromArgb(30, 34, 42),
+            Location = new Point(108, y),
+            Size = new Size(416, 22),
+            ForeColor = UiTheme.TextPrimary,
+            BackColor = Color.Transparent,
             AutoEllipsis = true
         };
 
-        Controls.Add(label);
-        Controls.Add(value);
+        parent.Controls.Add(label);
+        parent.Controls.Add(value);
         return value;
     }
 
@@ -166,31 +152,46 @@ internal sealed class LiveStatusForm : Form
         var s = _snapshot();
 
         _room.Text = s.RoomId > 0 ? s.RoomId.ToString() : "未连接";
-        _live.Text = s.LiveStatus == 1 ? "直播中" : s.LiveStatus == 0 ? "未开播（收不到弹幕）" : "未知";
-        _connection.Text = s.Connected ? "已连接" : (s.Running ? "连接中 / 重连中" : "未连接");
+        _room.ForeColor = s.RoomId > 0 ? UiTheme.TextPrimary : UiTheme.TextMuted;
+
+        _live.Text = s.LiveStatus == 1 ? "● 直播中" : s.LiveStatus == 0 ? "未开播（收不到弹幕）" : "未知";
+        _live.ForeColor = s.LiveStatus == 1 ? UiTheme.Success : (s.LiveStatus == 0 ? UiTheme.Warning : UiTheme.TextMuted);
+
+        _connection.Text = s.Connected ? "● 已连接" : (s.Running ? "连接中 / 重连中" : "未连接");
+        _connection.ForeColor = s.Connected ? UiTheme.Success : (s.Running ? UiTheme.Warning : UiTheme.TextMuted);
+
         _count.Text = s.MessageCount + " 条";
 
         if (s.LastMessageUtc == DateTime.MinValue)
         {
             _last.Text = "还没收到过";
+            _last.ForeColor = UiTheme.TextMuted;
         }
         else
         {
             var seconds = Math.Max(0, (int)(DateTime.UtcNow - s.LastMessageUtc).TotalSeconds);
             _last.Text = s.LastMessageUtc.ToLocalTime().ToString("HH:mm:ss") + "（" + seconds + " 秒前）";
+            _last.ForeColor = UiTheme.TextPrimary;
         }
 
-        _error.Text = string.IsNullOrWhiteSpace(s.LastError) ? "无" : s.LastError;
-        _request.Text = string.IsNullOrWhiteSpace(s.LastRequestResult) ? "还没收到点歌" : s.LastRequestResult;
+        var hasError = !string.IsNullOrWhiteSpace(s.LastError);
+        _error.Text = hasError ? s.LastError : "无";
+        _error.ForeColor = hasError ? UiTheme.Danger : UiTheme.TextMuted;
+
+        var hasReq = !string.IsNullOrWhiteSpace(s.LastRequestResult);
+        _request.Text = hasReq ? s.LastRequestResult : "还没收到点歌";
+        _request.ForeColor = hasReq ? UiTheme.TextPrimary : UiTheme.TextMuted;
 
         if (s.LastPacketUtc == DateTime.MinValue)
         {
             _packet.Text = "还没收到过";
+            _packet.ForeColor = UiTheme.TextMuted;
         }
         else
         {
             var age = Math.Max(0, (int)(DateTime.UtcNow - s.LastPacketUtc).TotalSeconds);
             _packet.Text = s.LastPacketUtc.ToLocalTime().ToString("HH:mm:ss") + "（" + age + " 秒前）· 共 " + s.PacketCount + " 个包";
+            _packet.ForeColor = UiTheme.TextSecondary;
         }
 
         // 最近弹幕：只在变化时重建，避免每秒闪

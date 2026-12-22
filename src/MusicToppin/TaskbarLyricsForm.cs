@@ -378,19 +378,33 @@ internal sealed class TaskbarLyricsForm : Form
     private void PaintContent(Graphics g, int width, int height, float scale)
     {
         var theme = HudRenderer.Theme ?? HudTheme.Default;
-        using (var bg = new SolidBrush(Color.FromArgb(24, 26, 32)))
+        using (var bg = new SolidBrush(Color.FromArgb(20, 22, 29)))
             g.FillRectangle(bg, 0, 0, width, height);
-        using (var border = new Pen(Color.FromArgb(70, theme.Accent), Math.Max(1f, scale)))
+
+        // 左侧精致强调条 + 顶部微光高光线
+        var accentW = Math.Max(2f, 2.5f * scale);
+        using (var accentBar = new SolidBrush(theme.Accent))
+            g.FillRectangle(accentBar, 0, 0, accentW, height);
+        using (var topSheen = new Pen(Color.FromArgb(20, 255, 255, 255), Math.Max(1f, scale)))
+            g.DrawLine(topSheen, accentW, 0.5f, width - 1f, 0.5f);
+        using (var border = new Pen(Color.FromArgb(46, 53, 68), Math.Max(1f, scale)))
             g.DrawRectangle(border, 0.5f, 0.5f, Math.Max(0, width - 1f), Math.Max(0, height - 1f));
 
         var pad = (int)Math.Round(10 * scale);
         var dotSize = (int)Math.Round(6 * scale);
-        var dotX = pad;
-        var titleX = pad + dotSize + (int)Math.Round(6 * scale);
+        var dotX = pad + (int)Math.Round(2 * scale);
+        var titleX = dotX + dotSize + (int)Math.Round(6 * scale);
         var titleH = (int)Math.Round(height * 0.44f);
+        var dotY = Math.Max(1, (titleH - dotSize) / 2);
 
+        if (_state.Playing)
+        {
+            var haloPad = (int)Math.Round(2.5f * scale);
+            using (var halo = new SolidBrush(Color.FromArgb(54, theme.Accent)))
+                g.FillEllipse(halo, dotX - haloPad, dotY - haloPad, dotSize + haloPad * 2, dotSize + haloPad * 2);
+        }
         using (var dot = new SolidBrush(_state.Playing ? theme.Accent : Color.FromArgb(180, 150, 155, 165)))
-            g.FillEllipse(dot, dotX, Math.Max(1, (titleH - dotSize) / 2), dotSize, dotSize);
+            g.FillEllipse(dot, dotX, dotY, dotSize, dotSize);
 
         var title = _state.Title ?? "";
         var artist = _state.Artist ?? "";
@@ -417,21 +431,30 @@ internal sealed class TaskbarLyricsForm : Form
 
         var lyricText = TaskbarLyricsModel.LyricDisplayText(_state);
         var lyricHasContent = !string.IsNullOrEmpty(_state.Lyric) || !string.IsNullOrEmpty(_state.NextLyric);
-        var lyricColor = lyricHasContent ? HudTheme.Blend(theme.Accent, Color.White, 0.25f) : theme.Artist;
-        var progressPad = _state.HasProgress ? (int)Math.Round(3 * scale) : 0;
-        var lyricRect = new RectangleF(pad, titleH, Math.Max(0, width - pad * 2),
+        var lyricColor = lyricHasContent ? HudTheme.Blend(theme.Accent, Color.White, 0.30f) : theme.Artist;
+        var progressPad = _state.HasProgress ? (int)Math.Round(4 * scale) : 0;
+        var lyricRect = new RectangleF(dotX, titleH, Math.Max(0, width - dotX - pad),
             Math.Max(0, height - titleH - progressPad));
         DrawTrimmed(g, lyricText, _lyricFont, lyricColor, lyricRect);
 
         if (_state.HasProgress)
         {
-            var barW = Math.Max(0, width - pad * 2);
-            var barY = height - (int)Math.Round(3 * scale);
-            var barH = Math.Max(1, (int)Math.Round(2 * scale));
-            using (var track = new SolidBrush(Color.FromArgb(55, 255, 255, 255)))
-                g.FillRectangle(track, pad, barY, barW, barH);
-            using (var fill = new SolidBrush(theme.Accent))
-                g.FillRectangle(fill, pad, barY, (int)Math.Round(barW * _state.Progress), barH);
+            var barW = Math.Max(0, width - dotX - pad);
+            var barH = Math.Max(2f, 2.5f * scale);
+            var barY = height - barH - Math.Max(1f, 1.5f * scale);
+            var barRect = new RectangleF(dotX, barY, barW, barH);
+            using (var trackPath = HudRenderer.RoundRect(barRect, barH / 2f))
+            using (var track = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
+                g.FillPath(track, trackPath);
+
+            var fillW = barW * (float)_state.Progress;
+            if (fillW > 0.5f)
+            {
+                var fillRect = new RectangleF(dotX, barY, Math.Min(barW, Math.Max(barH, fillW)), barH);
+                using (var fillPath = HudRenderer.RoundRect(fillRect, barH / 2f))
+                using (var fill = new SolidBrush(theme.Accent))
+                    g.FillPath(fill, fillPath);
+            }
         }
     }
 

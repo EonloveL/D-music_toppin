@@ -9,8 +9,8 @@ internal sealed class PlayerDeviceForm : Form
     private readonly WebView2Player _player;
     private readonly ListBox _list;
     private readonly Label _status;
-    private readonly Button _refresh;
-    private readonly Button _ok;
+    private readonly UiButton _refresh;
+    private readonly UiButton _ok;
     private readonly string _initialId;
     private readonly string _initialName;
     private bool _initialMissing;
@@ -31,31 +31,30 @@ internal sealed class PlayerDeviceForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(560, 430);
-        BackColor = Color.FromArgb(250, 250, 252);
-        Font = new Font("Microsoft YaHei UI", 9f);
+        ClientSize = new Size(576, 476);
         TopMost = true;
+        UiTheme.ApplyForm(this);
+
+        var header = UiTheme.MakeHeader("点歌播放设备", "可将内置播放器音频单独输出到虚拟声卡，不影响本地扬声器", 66);
 
         var hint = new Label
         {
-            Text = "选择点歌播放器输出到哪个设备。\r\n" +
-                   "想让点歌只在直播里出声：先装虚拟声卡（如 VB-CABLE），这里选「CABLE Input」，\r\n" +
-                   "再到 OBS 添加「音频输入采集 → CABLE Output」。本地扬声器不会被占用。\r\n" +
+            Text = "想让点歌只在直播里出声：先装虚拟声卡（如 VB-CABLE），这里选「CABLE Input」，\r\n" +
+                   "再到 OBS 添加「音频输入采集 → CABLE Output」。\r\n" +
                    "第一次扫描会授权一次麦克风权限，只用于读取设备名称，不会录音。",
-            ForeColor = Color.FromArgb(90, 96, 108),
+            ForeColor = UiTheme.TextSecondary,
             AutoSize = false,
-            Location = new Point(18, 14),
-            Size = new Size(524, 78)
+            Location = new Point(20, 78),
+            Size = new Size(536, 56)
         };
 
         _list = new ListBox
         {
-            Location = new Point(18, 96),
-            Size = new Size(524, 236),
-            BorderStyle = BorderStyle.FixedSingle,
-            IntegralHeight = false,
+            Location = new Point(20, 140),
+            Size = new Size(536, 232),
             DisplayMember = "Name"
         };
+        UiTheme.StyleListBox(_list, 28);
         _list.DoubleClick += (_, _) => Accept();
         // 扫描完成前先放默认项：避免用户直接按 Enter 把已保存设备清空
         _list.Items.Add(new AudioOutputDevice { Id = "", Name = "跟随系统默认" });
@@ -64,40 +63,19 @@ internal sealed class PlayerDeviceForm : Form
         _status = new Label
         {
             Text = currentName ?? "",
-            ForeColor = Color.FromArgb(120, 126, 138),
+            ForeColor = UiTheme.TextMuted,
             AutoSize = false,
-            Location = new Point(18, 338),
-            Size = new Size(524, 20)
+            Location = new Point(22, 382),
+            Size = new Size(532, 22)
         };
 
-        _refresh = new Button
-        {
-            Text = "刷新设备…",
-            Location = new Point(18, 372),
-            Size = new Size(110, 34),
-            FlatStyle = FlatStyle.System
-        };
+        _refresh = UiTheme.MakeButton("刷新设备…", UiButtonKind.Secondary, new Size(106, 34), new Point(20, 420));
         _refresh.Click += async (_, _) => await LoadAsync(true);
 
-        _ok = new Button
-        {
-            Text = "确定",
-            Location = new Point(430, 372),
-            Size = new Size(110, 34),
-            BackColor = Color.FromArgb(22, 24, 30),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _ok.FlatAppearance.BorderSize = 0;
+        _ok = UiTheme.MakeButton("确定", UiButtonKind.Primary, new Size(108, 34), new Point(448, 420));
         _ok.Click += (_, _) => Accept();
 
-        var cancel = new Button
-        {
-            Text = "取消",
-            Location = new Point(340, 372),
-            Size = new Size(80, 34),
-            FlatStyle = FlatStyle.System
-        };
+        var cancel = UiTheme.MakeButton("取消", UiButtonKind.Secondary, new Size(84, 34), new Point(354, 420));
         cancel.Click += (_, _) =>
         {
             DialogResult = DialogResult.Cancel;
@@ -106,7 +84,7 @@ internal sealed class PlayerDeviceForm : Form
 
         AcceptButton = _ok;
         CancelButton = cancel;
-        Controls.AddRange(new Control[] { hint, _list, _status, _refresh, _ok, cancel });
+        Controls.AddRange(new Control[] { hint, _list, _status, _refresh, _ok, cancel, header });
     }
 
     protected override async void OnShown(EventArgs e)

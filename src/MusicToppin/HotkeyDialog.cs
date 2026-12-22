@@ -4,7 +4,7 @@ namespace MusicToppin;
 internal sealed class HotkeyDialog : Form
 {
     private readonly Label _value;
-    private readonly Button _ok;
+    private readonly UiButton _ok;
     private readonly Label _hint;
 
     private uint _modifiers;
@@ -22,69 +22,59 @@ internal sealed class HotkeyDialog : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(420, 210);
-        BackColor = Color.FromArgb(250, 250, 252);
-        Font = new Font("Microsoft YaHei UI", 9f);
+        ClientSize = new Size(430, 224);
         TopMost = true;
         KeyPreview = true;
+        UiTheme.ApplyForm(this);
 
         var title = new Label
         {
             Text = "按下你想用的快捷键",
-            Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(22, 24, 30),
+            Font = new Font("Microsoft YaHei UI", 12.5f, FontStyle.Bold),
+            ForeColor = UiTheme.TextPrimary,
             AutoSize = true,
-            Location = new Point(20, 16)
+            Location = new Point(22, 18)
         };
 
         var currentLabel = new Label
         {
             Text = string.IsNullOrEmpty(current) ? "当前：自动选择" : "当前：" + current,
-            ForeColor = Color.FromArgb(120, 126, 138),
+            ForeColor = UiTheme.TextSecondary,
             AutoSize = true,
-            Location = new Point(22, 50)
+            Location = new Point(23, 50)
+        };
+
+        var keyCard = new UiCard
+        {
+            Location = new Point(22, 78),
+            Size = new Size(386, 56),
+            BackColor = UiTheme.SurfaceAlt
         };
 
         _value = new Label
         {
             Text = "等待按键…",
-            Font = new Font("Consolas", 16f, FontStyle.Bold),
+            Font = new Font("Consolas", 15f, FontStyle.Bold),
             TextAlign = ContentAlignment.MiddleCenter,
-            ForeColor = Color.FromArgb(60, 66, 78),
-            BackColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle,
-            Location = new Point(22, 78),
-            Size = new Size(376, 50)
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Dock = DockStyle.Fill
         };
+        keyCard.Controls.Add(_value);
 
         _hint = new Label
         {
             Text = "需要至少一个 Ctrl / Alt / Shift；Esc 取消",
-            ForeColor = Color.FromArgb(150, 156, 168),
+            ForeColor = UiTheme.TextMuted,
             AutoSize = true,
-            Location = new Point(22, 136)
+            Location = new Point(22, 144)
         };
 
-        _ok = new Button
-        {
-            Text = "确定",
-            Location = new Point(288, 164),
-            Size = new Size(110, 32),
-            BackColor = Color.FromArgb(22, 24, 30),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Enabled = false
-        };
-        _ok.FlatAppearance.BorderSize = 0;
+        _ok = UiTheme.MakeButton("确定", UiButtonKind.Primary, new Size(106, 34), new Point(302, 174));
+        _ok.Enabled = false;
         _ok.Click += (_, _) => Accept();
 
-        var clear = new Button
-        {
-            Text = "不用快捷键",
-            Location = new Point(168, 164),
-            Size = new Size(110, 32),
-            FlatStyle = FlatStyle.System
-        };
+        var clear = UiTheme.MakeButton("不用快捷键", UiButtonKind.Secondary, new Size(108, 34), new Point(184, 174));
         clear.Click += (_, _) =>
         {
             Result = "";
@@ -92,13 +82,7 @@ internal sealed class HotkeyDialog : Form
             Close();
         };
 
-        var cancel = new Button
-        {
-            Text = "取消",
-            Location = new Point(100, 164),
-            Size = new Size(60, 32),
-            FlatStyle = FlatStyle.System
-        };
+        var cancel = UiTheme.MakeButton("取消", UiButtonKind.Secondary, new Size(74, 34), new Point(100, 174));
         cancel.Click += (_, _) =>
         {
             Result = null;
@@ -106,7 +90,7 @@ internal sealed class HotkeyDialog : Form
             Close();
         };
 
-        Controls.AddRange(new Control[] { title, currentLabel, _value, _hint, cancel, clear, _ok });
+        Controls.AddRange(new Control[] { title, currentLabel, keyCard, _hint, cancel, clear, _ok });
 
         KeyDown += OnCaptureKeyDown;
     }
@@ -137,7 +121,7 @@ internal sealed class HotkeyDialog : Form
         if (modifiers == 0)
         {
             _value.Text = "需要加一个修饰键";
-            _value.ForeColor = Color.FromArgb(200, 90, 80);
+            _value.ForeColor = UiTheme.Danger;
             _ok.Enabled = false;
             _modifiers = 0;
             _key = Keys.None;
@@ -149,8 +133,8 @@ internal sealed class HotkeyDialog : Form
         _key = e.KeyCode;
 
         parts.Add(e.KeyCode.ToString());
-        _value.Text = string.Join("+", parts);
-        _value.ForeColor = Color.FromArgb(60, 66, 78);
+        _value.Text = string.Join(" + ", parts);
+        _value.ForeColor = UiTheme.AccentTextOnSurface;
         _ok.Enabled = true;
         e.SuppressKeyPress = true;
     }
@@ -158,7 +142,7 @@ internal sealed class HotkeyDialog : Form
     private void Accept()
     {
         if (_modifiers == 0 || _key == Keys.None) return;
-        Result = _value.Text;
+        Result = _value.Text.Replace(" + ", "+");
         DialogResult = DialogResult.OK;
         Close();
     }
