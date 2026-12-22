@@ -9,7 +9,7 @@ namespace MusicToppin;
 internal sealed class AppSettings
 {
     private const string KeyPath = @"Software\MusicToppin";
-    private const int CurrentSchema = 5;
+    private const int CurrentSchema = 6;
 
     public int X = -1;
     public int Y = -1;
@@ -147,11 +147,20 @@ internal sealed class AppSettings
     /// <summary>弹幕切歌权限：0 = 所有人，1 = 仅点歌人（房管可切全部），2 = 仅房管，3 = 关闭。</summary>
     public int SkipPolicy = 1;
 
-    /// <summary>多人投票切歌：没有切歌权限的观众发「切歌」时按票数累计。</summary>
-    public bool VoteSkipEnabled = true;
+    /// <summary>多人投票切歌：显式开启后，没有切歌权限的观众发「切歌」时按票数累计（会覆盖非点歌人限制）。默认关闭。</summary>
+    public bool VoteSkipEnabled;
 
     /// <summary>投票切歌通过票数。</summary>
     public int VoteSkipThreshold = 5;
+
+    /// <summary>每个点歌人在队列中的最大歌曲数（包含正在播放）；0 = 不限，默认 3。</summary>
+    public int MaxPerRequester = 3;
+
+    /// <summary>点歌人不在直播间（按近期互动估算）时，播放前跳过其歌曲。默认开启，未连接/未开播不跳。</summary>
+    public bool SkipWhenRequesterAway = true;
+
+    /// <summary>多久没有进场/弹幕/礼物/互动视为离开（分钟，3-120）。</summary>
+    public int RequesterAwayMinutes = 15;
 
 
     /// <summary>弹幕撤回队列权限：0 = 所有人，1 = 仅本人（默认，房管可撤全部），2 = 关闭。</summary>
@@ -283,8 +292,11 @@ internal sealed class AppSettings
                 if (s.SkipPolicy < 0 || s.SkipPolicy > 3) s.SkipPolicy = 1;
                 if (s.RequestPolicy < 0 || s.RequestPolicy > 3) s.RequestPolicy = 1;
                 s.RemovePolicy = ReadInt(key, "RemovePolicy", 1);
-                s.VoteSkipEnabled = ReadInt(key, "VoteSkipEnabled", 1) == 1;
+                s.VoteSkipEnabled = ReadInt(key, "VoteSkipEnabled", 0) == 1;
                 s.VoteSkipThreshold = Math.Max(2, Math.Min(20, ReadInt(key, "VoteSkipThreshold", 5)));
+                s.MaxPerRequester = Math.Max(0, Math.Min(50, ReadInt(key, "MaxPerRequester", 3)));
+                s.SkipWhenRequesterAway = ReadInt(key, "SkipWhenRequesterAway", 1) == 1;
+                s.RequesterAwayMinutes = Math.Max(3, Math.Min(120, ReadInt(key, "RequesterAwayMinutes", 15)));
                 s.DisableMediaKeys = ReadInt(key, "DisableMediaKeys", 0) == 1;
                 s.DefaultPlaylistSource = ReadInt(key, "DefaultPlaylistSource", 0);
                 if (s.DefaultPlaylistSource < 0 || s.DefaultPlaylistSource > 2) s.DefaultPlaylistSource = 0;
@@ -349,6 +361,14 @@ internal sealed class AppSettings
             {
                 if (s.SkipPolicy == 2) s.SkipPolicy = 3;
                 else if (s.SkipPolicy == 0) s.SkipPolicy = 1;
+            }
+
+            // v1.11.5：默认严格「非点歌人不能切当前歌」；旧版默认开启的自动投票切歌改为显式开启，
+            // 避免普通观众发「切歌」未直接切歌但触发投票绕过仅点歌人限制。
+            if (s.Schema < 6)
+            {
+                s.SkipPolicy = DanmakuPermissions.SkipRequester;
+                s.VoteSkipEnabled = false;
             }
 
             // v1.4：旧 Compact 已在读取时映射成 Style；这里统一落盘
@@ -460,6 +480,9 @@ internal sealed class AppSettings
                 WriteInt(key, "QueueListScale", QueueListScale);
                 WriteInt(key, "SkipPolicy", SkipPolicy);
                 WriteInt(key, "VoteSkipEnabled", VoteSkipEnabled ? 1 : 0);
+                WriteInt(key, "MaxPerRequester", MaxPerRequester);
+                WriteInt(key, "SkipWhenRequesterAway", SkipWhenRequesterAway ? 1 : 0);
+                WriteInt(key, "RequesterAwayMinutes", RequesterAwayMinutes);
                 WriteInt(key, "VoteSkipThreshold", VoteSkipThreshold);
                 WriteInt(key, "RequestPolicy", RequestPolicy);
                 WriteInt(key, "RemovePolicy", RemovePolicy);

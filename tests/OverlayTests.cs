@@ -25,6 +25,8 @@ namespace MusicToppin.Tests
             TestRun.Check(page.Contains("sc-pos-top") && page.Contains("sc-pos-bottom"), "SC 支持顶部/底部两种布局");
             TestRun.Check(page.Contains("new URLSearchParams(location.search)") && page.Contains("query.set('pv'"), "页面升级保留 ow/align/pet 等查询参数");
             TestRun.Check(page.Contains("applyLyricVisual") && page.Contains("--lyric-scale") && page.Contains("karaoke"), "歌词逐字/滚动与样式变量");
+            TestRun.Check(page.Contains("pendingQueueCount") && page.Contains("it.current") && page.Contains("align-items:center"),
+                "点歌列表使用统一行数据与垂直居中");
 
             var lyricStateJson = new OverlayState
             {
@@ -83,7 +85,7 @@ namespace MusicToppin.Tests
             OverlayState.AppendString(queueJson, "style", "3");
             QueueJson.AppendTo(queueJson, new List<OverlayQueueItem>
             {
-                new OverlayQueueItem { Title = "歌\"名", Requester = "A\\B", Platform = "netease" },
+                new OverlayQueueItem { Title = "歌\"名", Requester = "A\\B", Platform = "netease", Current = true },
                 new OverlayQueueItem { Title = "第二首", Requester = "用户", Platform = "qq" }
             });
             queueJson.Append('}');
@@ -92,6 +94,8 @@ namespace MusicToppin.Tests
             TestRun.Check(queueParsed["queueList"][0]["title"].AsString == "歌\"名", "点歌列表 title 转义");
             TestRun.Check(queueParsed["queueList"][0]["requester"].AsString == "A\\B", "点歌列表 requester 转义");
             TestRun.Check(queueParsed["queueList"][1]["platform"].AsString == "qq", "点歌列表 platform");
+            TestRun.Check(queueParsed["queueList"][0]["current"].AsBool && !queueParsed["queueList"][1]["current"].AsBool,
+                "点歌列表当前行标记 Current");
 
             var emptyQueueJson = new StringBuilder();
             emptyQueueJson.Append('{');

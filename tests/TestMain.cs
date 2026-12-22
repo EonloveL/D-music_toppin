@@ -20,6 +20,8 @@ namespace MusicToppin.Tests
             SmtcTimelineTests.Run();
             OverlayTests.Run();
             VoteSkipTests.Run();
+            ViewerPresenceTests.Run();
+            QueueListSnapshotTests.Run();
             QueuePersistenceTests.Run();
         KillTests.Run();
             return TestRun.Summarize();

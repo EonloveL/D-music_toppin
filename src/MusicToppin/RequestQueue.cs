@@ -7,6 +7,7 @@ internal enum QueueRejectReason
     Duplicate,
     UserCooldown,
     SongCooldown,
+    RequesterLimit,
     Full,
     InsufficientLevel
 }
@@ -84,6 +85,8 @@ internal sealed class RequestQueue
     private readonly Dictionary<string, DateTime> _userLastUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
     public int MaxSize { get; set; } = 20;
+    /// <summary>同一观众在待播 + 正在播放里最多占几首；0 = 不限（由 AppSettings 默认设为 3）。</summary>
+    public int MaxPerRequester { get; set; }
     public TimeSpan UserCooldown { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan SongCooldown { get; set; } = TimeSpan.FromMinutes(5);
     public DateTime? CurrentSinceUtc { get; private set; }
@@ -102,6 +105,29 @@ internal sealed class RequestQueue
         get { return _items; }
     }
 
+    private static string RequesterIdentity(SongRequest request)
+    {
+        if (request == null) return "";
+        if (request.RequesterUid > 0) return "u:" + request.RequesterUid;
+        var name = (request.Requester ?? "").Trim();
+        return name.Length == 0 ? "" : "n:" + name.ToLowerInvariant();
+    }
+
+    private int CountByRequester(string requesterKey)
+    {
+        var count = 0;
+        if (Current != null && string.Equals(RequesterIdentity(Current.Request), requesterKey, StringComparison.Ordinal)) count++;
+        foreach (var item in _items)
+        {
+            if (item != null && !ReferenceEquals(item, Current) &&
+                string.Equals(RequesterIdentity(item.Request), requesterKey, StringComparison.Ordinal))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private static string UserKey(SongRequest request)
     {
         if (request == null) return "";
@@ -109,7 +135,7 @@ internal sealed class RequestQueue
         return string.IsNullOrEmpty(request.Requester) ? "" : "n:" + request.Requester;
     }
 
-    public QueueResult Enqueue(SongRequest request, bool ignoreLimits = false, bool allowOverflow = false)
+    public QueueResult Enqueue(SongRequest request, bool ignoreLimits = false, bool allowOverflow = false, bool ignoreRequesterLimit = false)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Query))
         {
@@ -154,6 +180,18 @@ internal sealed class RequestQueue
                 string.Equals(Current.Request.DedupeKey, key, StringComparison.OrdinalIgnoreCase))
             {
                 return Reject(QueueRejectReason.Duplicate, "这首歌正在播放");
+            }
+        }
+
+        // 每人上限：待播队列 + 当前正在播放都算（按 UID 优先，昵称兜底）
+        var requesterKey = RequesterIdentity(request);
+        if (!ignoreRequesterLimit && MaxPerRequester > 0 && requesterKey.Length > 0)
+        {
+            var mine = CountByRequester(requesterKey);
+            if (mine >= MaxPerRequester)
+            {
+                return Reject(QueueRejectReason.RequesterLimit,
+                    request.Requester + " 在队列中已有 " + mine + " 首（每人上限 " + MaxPerRequester + " 首，含正在播放）");
             }
         }
 

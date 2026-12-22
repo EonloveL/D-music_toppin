@@ -133,6 +133,24 @@ namespace MusicToppin.Tests
             queue.ClearCurrent();
             TestRun.Check(queue.Current == null, "清空当前项");
 
+            // 每人上限（包含正在播放）
+            var limitQ = new RequestQueue { MaxSize = 30, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxPerRequester = 3 };
+            TestRun.Check(limitQ.Enqueue(Parse("点歌 歌1", "老板", 501)).Accepted &&
+                          limitQ.Enqueue(Parse("点歌 歌2", "老板", 501)).Accepted &&
+                          limitQ.Enqueue(Parse("点歌 歌3", "老板", 501)).Accepted, "每人上限：前 3 首可入队");
+            var limit4 = limitQ.Enqueue(Parse("点歌 歌4", "老板", 501));
+            TestRun.Check(!limit4.Accepted && limit4.Reason == QueueRejectReason.RequesterLimit, "每人上限：第 4 首被拒绝并给出上限原因");
+            limitQ.TakeNext();
+            TestRun.Check(limitQ.Current != null && limitQ.Items.Count == 2, "每人上限测试：一首进入正在播放");
+            TestRun.Check(!limitQ.Enqueue(Parse("点歌 歌5", "老板", 501)).Accepted, "每人上限：正在播放也计入每人数量");
+            TestRun.Check(limitQ.Enqueue(Parse("点歌 别人", "路人", 502)).Accepted, "每人上限：其他观众不受该用户配额影响");
+            limitQ.ClearCurrent();
+            TestRun.Check(limitQ.Enqueue(Parse("点歌 歌5", "老板", 501)).Accepted, "每人上限：当前播放结束后释放一个配额");
+            TestRun.Check(limitQ.Enqueue(Parse("点歌 恢复", "老板", 501), ignoreLimits: true, ignoreRequesterLimit: true).Accepted,
+                "每人上限：版本升级恢复队列可豁免上限");
+            limitQ.MaxPerRequester = 0;
+            TestRun.Check(limitQ.Enqueue(Parse("点歌 不限", "老板", 501)).Accepted, "每人上限：设为 0 时不限制");
+
             var loose = new RequestQueue { MaxSize = 5, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero };
             TestRun.Check(loose.Enqueue(Parse("点歌 起风了", "观众A", 4001)).Accepted, "冷却为 0 时可重复点");
             TestRun.Check(loose.Enqueue(Parse("点歌 起风了", "观众A", 4001)).Accepted, "冷却为 0 时同用户可连点");

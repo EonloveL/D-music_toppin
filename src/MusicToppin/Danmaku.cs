@@ -127,6 +127,17 @@ internal static class DanmakuPermissions
         }
     }
 
+    /// <summary>投票切歌是否接受新票：仅在显式开启且策略不是「仅房管/关闭」时允许。</summary>
+    public static bool IsOwner(long ownerUid, long uid)
+    {
+        return ownerUid > 0 && uid > 0 && ownerUid == uid;
+    }
+
+    public static bool CanVoteSkip(int skipPolicy, bool voteEnabled)
+    {
+        return voteEnabled && skipPolicy != SkipOff && skipPolicy != SkipAdmin;
+    }
+
     public static string SkipDeniedMessage(int policy)
     {
         switch (policy)
@@ -387,6 +398,67 @@ internal static class DanmakuProtocol
         if (string.IsNullOrEmpty(name) && data["username"] != null) name = data["username"].AsString;
 
         return new DanmakuFollow { Uid = uid, UserName = name ?? "" };
+    }
+
+    /// <summary>解析可用于「观众在直播间活跃」判断的事件：弹幕、进场/互动、礼物/上舰、SC。</summary>
+    public static bool TryParseViewerActivity(JsonValue root, out long uid, out string userName)
+    {
+        uid = 0;
+        userName = "";
+        if (root == null) return false;
+
+        var cmd = root["cmd"] != null ? (root["cmd"].AsString ?? "") : "";
+        if (cmd.Length == 0) return false;
+
+        if (cmd.IndexOf("DANMU_MSG", StringComparison.Ordinal) >= 0)
+        {
+            var info = root["info"];
+            var user = info != null && info.Kind == JsonKind.Array && info.Count > 2 ? info[2] : null;
+            if (user != null && user.Kind == JsonKind.Array && user.Count > 1)
+            {
+                if (user[0] != null) uid = user[0].AsLong;
+                if (user[1] != null) userName = user[1].AsString;
+            }
+        }
+        else if (cmd.IndexOf("INTERACT_WORD", StringComparison.Ordinal) >= 0 ||
+                 cmd.IndexOf("SEND_GIFT", StringComparison.Ordinal) >= 0 ||
+                 cmd.IndexOf("ENTRY_EFFECT", StringComparison.Ordinal) >= 0)
+        {
+            var data = root["data"];
+            if (data == null || data.Kind != JsonKind.Object) return false;
+            if (cmd.IndexOf("INTERACT_WORD", StringComparison.Ordinal) >= 0)
+            {
+                // msg_type：1=进场，2=关注，3=分享，4/5=特别关注/互关，6=点赞；未知类型不当作活跃
+                var msgType = data["msg_type"] != null ? data["msg_type"].AsInt : 0;
+                if (msgType < 1 || msgType > 6) return false;
+            }
+            if (data["uid"] != null) uid = data["uid"].AsLong;
+            if (data["uname"] != null) userName = data["uname"].AsString;
+            else if (data["username"] != null) userName = data["username"].AsString;
+        }
+        else if (cmd.IndexOf("GUARD_BUY", StringComparison.Ordinal) >= 0 ||
+                 cmd.IndexOf("SUPER_CHAT_MESSAGE", StringComparison.Ordinal) >= 0)
+        {
+            if (cmd.IndexOf("SUPER_CHAT_MESSAGE_DELETE", StringComparison.Ordinal) >= 0) return false;
+            var data = root["data"];
+            if (data == null || data.Kind != JsonKind.Object) return false;
+            if (data["uid"] != null) uid = data["uid"].AsLong;
+            var userInfo = data["user_info"];
+            if (userInfo != null && userInfo.Kind == JsonKind.Object)
+            {
+                if (uid <= 0 && userInfo["uid"] != null) uid = userInfo["uid"].AsLong;
+                if (userInfo["uname"] != null) userName = userInfo["uname"].AsString;
+            }
+            if (string.IsNullOrEmpty(userName) && data["uname"] != null) userName = data["uname"].AsString;
+            if (string.IsNullOrEmpty(userName) && data["username"] != null) userName = data["username"].AsString;
+        }
+        else
+        {
+            return false;
+        }
+
+        userName = (userName ?? "").Trim();
+        return uid > 0 || userName.Length > 0;
     }
 
     /// <summary>把一条 DANMU_MSG 的 JSON 解析成消息；不是弹幕返回 null。</summary>
@@ -926,6 +998,9 @@ internal sealed class DanmakuClient : IDisposable
 
     /// <summary>关注事件。</summary>
     public event Action<DanmakuFollow> FollowReceived;
+
+    /// <summary>观众在直播间发生可观测活动（进场/弹幕/礼物/SC/关注互动），用于估算在线活跃度。</summary>
+    public event Action<long, string> ViewerActive;
 
     /// <summary>人气值（心跳回复）。</summary>
     public event Action<int> PopularityChanged;
@@ -1503,6 +1578,18 @@ internal sealed class DanmakuClient : IDisposable
 
         // 房间生命周期：重开直播后旧连接还在、但弹幕订阅会失效，主动换新连接
         if (HandleRoomLifecycle(root)) return;
+
+        long activeUid;
+        string activeName;
+        if (DanmakuProtocol.TryParseViewerActivity(root, out activeUid, out activeName))
+        {
+            var activeHandler = ViewerActive;
+            if (activeHandler != null)
+            {
+                try { activeHandler(activeUid, activeName); }
+                catch (Exception ex) { Logger.Write("danmaku viewer active handler: " + ex.Message); }
+            }
+        }
 
         // 付费留言：显示在直播画面 + 可点歌/置顶
         var superChat = DanmakuProtocol.ParseSuperChat(root);

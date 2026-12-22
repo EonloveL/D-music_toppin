@@ -44,6 +44,8 @@ internal sealed class OverlayState
     public string NextTitle = "";
     public string NextArtist = "";
     public int QueueCount;
+    /// <summary>待播队列真实长度（不含当前播放，也不含默认歌单下一首），供点歌列表显示编号和「还有 N 首」。</summary>
+    public int PendingQueueCount;
 
     /// <summary>守望先锋浏览器源的点歌列表（桌面浮窗不显示）。</summary>
     public bool QueueListEnabled;
@@ -73,7 +75,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 12;
+    public const int PageVersion = 13;
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -114,6 +116,7 @@ internal sealed class OverlayState
         builder.Append(",\"beatEpochMs\":").Append(BeatEpochMs);
         builder.Append(",\"beatCount\":").Append(BeatCount);
         builder.Append(",\"queueCount\":").Append(QueueCount);
+        builder.Append(",\"pendingQueueCount\":").Append(PendingQueueCount);
         builder.Append(",\"queueListEnabled\":").Append(QueueListEnabled ? "true" : "false");
         AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
         builder.Append(",\"queueListScale\":").Append(QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
@@ -193,6 +196,8 @@ internal sealed class OverlayQueueItem
     public string Requester = "";
     public string Platform = "";
     public bool Pinned;
+    /// <summary>true = 当前播放/正在起播行（显示 ▶）；false = 待播行（编号 1..N，与「切歌 N」一致）。</summary>
+    public bool Current;
 }
 
 /// <summary>画面上要显示的付费留言（醒目留言 / SC）。</summary>
@@ -258,6 +263,7 @@ internal static class QueueJson
                 OverlayState.AppendString(builder, "requester", items[i].Requester ?? "", true);
                 OverlayState.AppendString(builder, "platform", items[i].Platform ?? "", true);
                 builder.Append(",\"pinned\":").Append(items[i].Pinned ? "true" : "false");
+                builder.Append(",\"current\":").Append(items[i].Current ? "true" : "false");
                 builder.Append('}');
             }
         }
@@ -812,6 +818,7 @@ internal sealed class OverlayServer : IDisposable
         builder.Append(",\"position\":").Append(state.Position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"duration\":").Append(state.Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"queueCount\":").Append(state.QueueCount);
+        builder.Append(",\"pendingQueueCount\":").Append(state.PendingQueueCount);
         builder.Append(",\"queueListEnabled\":").Append(state.QueueListEnabled ? "true" : "false");
         OverlayState.AppendString(builder, "queueListCorner", state.QueueListCorner ?? "tr");
         builder.Append(",\"queueListScale\":").Append(state.QueueListScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
@@ -1051,10 +1058,10 @@ internal sealed class OverlayServer : IDisposable
   #owQueue.q-bl{left:24px;bottom:24px;}
   #owQueue.q-br{right:24px;bottom:24px;}
   #owQueue .q-title{font-size:calc(var(--q-scale,1) * 12px);color:#a9bdd9;letter-spacing:1px;margin-bottom:6px;}
-  #owQueue .q-row{display:flex;gap:8px;font-size:calc(var(--q-scale,1) * 14px);line-height:1.5;color:#dfe7f3;white-space:nowrap;overflow:hidden;}
-  #owQueue .q-idx{color:#8ea1b8;width:calc(var(--q-scale,1) * 16px);flex:none;}
-  #owQueue .q-name{flex:1;overflow:hidden;text-overflow:ellipsis;}
-  #owQueue .q-who{color:#9fb0c6;font-size:calc(var(--q-scale,1) * 12px);flex:none;max-width:calc(var(--q-scale,1) * 120px);overflow:hidden;text-overflow:ellipsis;}
+  #owQueue .q-row{display:flex;align-items:center;gap:8px;font-size:calc(var(--q-scale,1) * 14px);line-height:1.35;color:#dfe7f3;white-space:nowrap;overflow:hidden;}
+  #owQueue .q-idx{color:#8ea1b8;width:calc(var(--q-scale,1) * 20px);flex:none;text-align:center;}
+  #owQueue .q-name{flex:1;line-height:1.35;overflow:hidden;text-overflow:ellipsis;}
+  #owQueue .q-who{color:#9fb0c6;font-size:calc(var(--q-scale,1) * 12px);line-height:1.35;flex:none;max-width:calc(var(--q-scale,1) * 120px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   #owQueue .q-current .q-idx{color:var(--accent,#FF3B30);}
   #owQueue .q-current .q-name{color:#ffffff;font-weight:600;}
   #owQueue .q-pinned .q-name{color:#FFD166;font-weight:700;}
@@ -1531,7 +1538,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 12){
+      if(st.pageVersion !== 13){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -1542,7 +1549,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
         }
         return;
       }
-      if(mtPv !== '12'){ try { sessionStorage.setItem('mt_pv','12'); } catch(e) {} }
+      if(mtPv !== '13'){ try { sessionStorage.setItem('mt_pv','13'); } catch(e) {} }
     }
     var lf=Number(st && st.lyricFontScale); if(!isFinite(lf) || lf<=0) lf=100;
     document.documentElement.style.setProperty('--lyric-scale',(lf/100).toFixed(3));
@@ -1664,20 +1671,25 @@ var lastGlLyricKey='', lastOwLyricKey='';
     applyLyricVisual(glLyric1, glLyric2, 'gl-lyric', anim, lines, idx, next, pos, before, changed);
   }
 
-  // 全局点歌列表：所有样式下都在浏览器源显示（守望先锋紧凑源除外）
+  // 全局点歌列表：queueList 在服务端已包含「当前行 + 前 8 首待播」，
+  // 每行歌名/点歌人/编号都来自同一行数据，不再混用 st.title/st.requester，避免切歌间隙错位。
   function updateQueueList(st){
     if(!owQueue) return;
     var queueItems = st.queueList || [];
-    var qVisible = st.queueListEnabled && !owCompact && (queueItems.length > 0 || !!st.title);
+    var qVisible = st.queueListEnabled && !owCompact && queueItems.length > 0;
     var qCorner = st.queueListCorner || 'tr';
     var qScale = Number(st.queueListScale);
     if(!isFinite(qScale) || qScale <= 0) qScale = 1;
-    var qTotal = Number(st.queueCount);
-    if(!isFinite(qTotal) || qTotal < queueItems.length) qTotal = queueItems.length;
+
+    var pendingRendered = 0;
+    for(var c=0; c<queueItems.length; c++){ if(!queueItems[c].current) pendingRendered++; }
+    var qTotal = Number(st.pendingQueueCount);
+    if(!isFinite(qTotal) || qTotal < pendingRendered) qTotal = pendingRendered;
 
     var qSig = qVisible + '|' + qCorner + '|' + qScale.toFixed(3) + '|' + qTotal;
-    for(var qi=0; qi<queueItems.length && qi<8; qi++){
-      qSig += '|' + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') + '~' + (queueItems[qi].platform||'') + '~' + (queueItems[qi].pinned?'1':'0');
+    for(var qi=0; qi<queueItems.length; qi++){
+      qSig += '|' + (queueItems[qi].current?'C':'P') + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') +
+              '~' + (queueItems[qi].platform||'') + '~' + (queueItems[qi].pinned?'1':'0');
     }
     if(qSig === owQueueSig) return;
     owQueueSig = qSig;
@@ -1689,29 +1701,30 @@ var lastGlLyricKey='', lastOwLyricKey='';
     owQueue.className = 'q-' + qCorner;
     owQueue.style.setProperty('--q-scale', qScale);
     owQueue.style.width = (340 * qScale) + 'px';
-    owQueueTitle.textContent = '播放列表' + (qTotal ? ' · 队列 ' + qTotal + ' 首' : '');
+    owQueueTitle.textContent = '播放列表' + (qTotal > 0 ? ' · 待播 ' + qTotal + ' 首' : '');
     owQueueRows.textContent = '';
 
-    if(st.title){
-      var cur=document.createElement('div'); cur.className='q-row q-current';
-      cur.innerHTML = '<span class=""q-idx"">▶</span><span class=""q-name""></span><span class=""q-who""></span>';
-      cur.querySelector('.q-name').textContent = st.title || '';
-      cur.querySelector('.q-who').textContent = st.requester || '';
-      owQueueRows.appendChild(cur);
-    }
-    for(var qi=0; qi<queueItems.length && qi<8; qi++){
-      var row=document.createElement('div'); row.className='q-row'+(queueItems[qi].pinned?' q-pinned':'');
-      var idxSpan=document.createElement('span'); idxSpan.className='q-idx'; idxSpan.textContent=(qi+1)+'.';
-      var name=document.createElement('span'); name.className='q-name'; name.textContent=(queueItems[qi].pinned?'📌 ':'')+(queueItems[qi].title || '');
-      var qp=queueItems[qi].platform || '';
-      var qr=queueItems[qi].requester || '';
-      var who=document.createElement('span'); who.className='q-who'; who.textContent=(qp?qp+' · ':'')+(qr||'');
+    var pendingNo = 1;
+    for(var ri=0; ri<queueItems.length; ri++){
+      var it = queueItems[ri];
+      var isCur = !!it.current;
+      var row=document.createElement('div');
+      row.className = 'q-row' + (isCur ? ' q-current' : '') + (it.pinned ? ' q-pinned' : '');
+      var idxSpan=document.createElement('span'); idxSpan.className='q-idx';
+      idxSpan.textContent = isCur ? '▶' : (pendingNo++ + '.');
+      var name=document.createElement('span'); name.className='q-name';
+      name.textContent = (it.pinned ? '📌 ' : '') + (it.title || '');
+      var qp=it.platform || '';
+      var qr=it.requester || '';
+      var who=document.createElement('span'); who.className='q-who';
+      who.textContent = (qp ? qp + ' · ' : '') + qr;
       row.appendChild(idxSpan); row.appendChild(name); row.appendChild(who);
       owQueueRows.appendChild(row);
     }
-    if(qTotal > queueItems.length){
+    var pendingShown = pendingNo - 1;
+    if(qTotal > pendingShown){
       var more=document.createElement('div'); more.className='q-row';
-      var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - queueItems.length) + ' 首';
+      var mname=document.createElement('span'); mname.className='q-name'; mname.textContent='… 还有 ' + (qTotal - pendingShown) + ' 首';
       more.appendChild(mname); owQueueRows.appendChild(more);
     }
   }
@@ -1737,7 +1750,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=12' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=13' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
