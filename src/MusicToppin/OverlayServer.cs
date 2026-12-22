@@ -47,7 +47,7 @@ internal sealed class OverlayState
     /// <summary>待播队列真实长度（不含当前播放，也不含默认歌单下一首），供点歌列表显示编号和「还有 N 首」。</summary>
     public int PendingQueueCount;
 
-    /// <summary>守望先锋浏览器源的点歌列表（桌面浮窗不显示）。</summary>
+    /// <summary>浏览器源点歌列表（OW 紧凑源 ?ow=compact 与桌面浮窗不显示）。</summary>
     public bool QueueListEnabled;
     public string QueueListCorner = "tr";
     public double QueueListScale = 1.0;

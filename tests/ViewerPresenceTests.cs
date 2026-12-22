@@ -47,9 +47,9 @@ namespace MusicToppin.Tests
 
         private static string GiftV2Base64()
         {
-            // SendGiftBroadcast: uid=1=555, uname=2="礼物哥", gift_list=10 { gift_name=2="辣条", num=3=2 }
+            // SendGiftBroadcast: uid=1=555, uname=2="礼物哥", gift_list=10 { gift_name=2="辣条", num=3=2 }, switch=11=true
             var item = Concat(StrField(2, "辣条"), IntField(3, 2));
-            var root = Concat(IntField(1, 555), StrField(2, "礼物哥"), Concat(Tag(10, 2), Varint((ulong)item.Length), item));
+            var root = Concat(IntField(1, 555), StrField(2, "礼物哥"), Concat(Tag(10, 2), Varint((ulong)item.Length), item), IntField(11, 1));
             return Convert.ToBase64String(root);
         }
 
@@ -223,6 +223,21 @@ namespace MusicToppin.Tests
                           DanmakuProtocol.ParseGift(Json.Parse("{\"cmd\":\"SEND_GIFT_OTHER\",\"data\":{}}")) == null,
                 "礼物事件匹配 SEND_GIFT 及协议冒号后缀，不误吞 SEND_GIFT_OTHER / 不误吞 SEND_GIFT_V2 当明文");
 
+            // SEND_GIFT_V2 与网页端一致只处理 switch=true；无 gift_list / 无礼物名不产出兜底空礼物事件（活跃记录仍宽松）
+            var giftItemOnly = Concat(StrField(2, "辣条"), IntField(3, 1));
+            Func<byte[], string> wrapGiftV2 = pb => "{\"cmd\":\"SEND_GIFT_V2\",\"data\":{\"pb\":\"" + Convert.ToBase64String(pb) + "\"}}";
+            var noSwitch = Concat(IntField(1, 556), StrField(2, "甲"), Concat(Tag(10, 2), Varint((ulong)giftItemOnly.Length), giftItemOnly));
+            var switchOff = Concat(noSwitch, IntField(11, 0));
+            var noGiftList = Concat(IntField(1, 556), StrField(2, "甲"), IntField(11, 1));
+            TestRun.Check(DanmakuProtocol.ParseGift(Json.Parse(wrapGiftV2(switchOff))) == null &&
+                          DanmakuProtocol.ParseGift(Json.Parse(wrapGiftV2(noSwitch))) == null,
+                "SEND_GIFT_V2 礼物过滤：switch=false（或 proto3 默认省略 false）不产生礼物事件");
+            TestRun.Check(DanmakuProtocol.ParseGift(Json.Parse(wrapGiftV2(noGiftList))) == null,
+                "SEND_GIFT_V2 礼物过滤：switch=true 但缺 gift_list 不产出空名字礼物事件");
+            TestRun.Check(Activity(wrapGiftV2(switchOff), out uid, out name) && uid == 556 &&
+                          Activity(wrapGiftV2(noGiftList), out uid, out name) && uid == 556,
+                "SEND_GIFT_V2 活跃记录：switch=false / 缺 gift_list 时仍能证明送礼人在场（不算误跳）");
+
             TestRun.Check(Activity("{\"cmd\":\"ENTRY_EFFECT\",\"data\":{\"uid\":777}}", out uid, out name) && uid == 777,
                 "活跃度解析：ENTRY_EFFECT 只有 uid 无 uname 也可记录");
             TestRun.Check(Activity("{\"cmd\":\"GUARD_BUY\",\"data\":{\"uid\":888,\"username\":\"舰长哥\",\"guard_level\":3}}", out uid, out name) &&
@@ -255,6 +270,20 @@ namespace MusicToppin.Tests
                           !ProtobufWire.TryParseInteractWord(Concat(new byte[] { 0x12, 0x05, 0x41 }), out puid, out puname, out pmt) &&
                           !ProtobufWire.TryParseInteractWord(new byte[] { 0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02 }, out puid, out puname, out pmt),
                 "ProtobufWire：截断 varint / 非法 wire type / field 0 / 长度越界 / varint 溢出全部安全返回 false");
+
+            // 防 32 位截断回绕：field 5 msg_type 值 0x100000001 不能截断成 1 通过校验；超大字段号不能截断回绕成 field 1
+            var wrapMt = Concat(IntField(1, 123), StrField(2, "回绕"), new byte[] { 0x28 }, Varint(0x100000001UL));
+            var wrapFieldNo = Concat(Varint((0x100000001UL << 3) | 0), Varint(123), StrField(2, "字段号"), IntField(5, 1));
+            TestRun.Check(!ProtobufWire.TryParseInteractWord(wrapMt, out puid, out puname, out pmt) &&
+                          !ProtobufWire.TryParseInteractWord(wrapFieldNo, out puid, out puname, out pmt),
+                "ProtobufWire：拒绝 msg_type varint 与字段号的 32 位截断回绕");
+
+            for (var mt = 1; mt <= 6; mt++)
+            {
+                var mtPb = Concat(IntField(1, 7777), StrField(2, "V2互动"), IntField(5, (ulong)mt));
+                TestRun.Check(Activity("{\"cmd\":\"INTERACT_WORD_V2\",\"data\":{\"pb\":\"" + Convert.ToBase64String(mtPb) + "\"}}", out uid, out name) &&
+                              uid == 7777 && name == "V2互动", "INTERACT_WORD_V2 合成 msg_type=" + mt + " 均可识别活跃");
+            }
 
             // ParseDanmaku 对畸形 user 字段不再抛 NRE
             var badDm = DanmakuProtocol.ParseDanmaku(Json.Parse("{\"cmd\":\"DANMU_MSG\",\"info\":[{},\"弹幕内容\",123]}"));

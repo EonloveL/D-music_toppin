@@ -809,6 +809,7 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem _itemSkipPolicy;
     private readonly VoteSkipTracker _voteSkip = new VoteSkipTracker();
     private string _voteSkipSongKey = "";
+    private Action _refreshVoteSkipMenu;
     private ToolStripMenuItem _itemRequestPolicy;
     private ToolStripMenuItem _permissionMenu;
     private ToolStripMenuItem _itemRemovePolicy;
@@ -2232,10 +2233,11 @@ internal sealed class TrayApp : ApplicationContext
     private void UpdatePermissionMenuText()
     {
         if (_permissionMenu == null) return;
-        var voteActive = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled);
-        var voteText = voteActive
-            ? _settings.VoteSkipThreshold + " 票"
-            : (_settings.VoteSkipEnabled ? "开(当前策略不生效)" : "关");
+        var voteActive = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled) &&
+                         _settings.SkipPolicy != DanmakuPermissions.SkipAll;
+        var voteText = _settings.SkipPolicy == DanmakuPermissions.SkipAll
+            ? "无需(所有人可切)"
+            : (voteActive ? _settings.VoteSkipThreshold + " 票" : (_settings.VoteSkipEnabled ? "开(当前策略不生效)" : "关"));
         _permissionMenu.Text = "弹幕权限：点歌 " + DescribeRequestPolicy(_settings.RequestPolicy) +
                                " / 切歌 " + DescribeSkipPolicy(_settings.SkipPolicy) +
                                " / 投票 " + voteText;
@@ -2273,19 +2275,24 @@ internal sealed class TrayApp : ApplicationContext
 
         Action refresh = () =>
         {
-            var effective = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled);
+            var skipAll = _settings.SkipPolicy == DanmakuPermissions.SkipAll;
+            var effective = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled) && !skipAll;
             toggle.Checked = _settings.VoteSkipEnabled;
-            toggle.Text = effective ? "允许非点歌人投票切歌（开启中）"
-                : (_settings.VoteSkipEnabled ? "允许非点歌人投票切歌（当前策略下不生效）" : "允许非点歌人投票切歌（默认关闭）");
-            menu.Text = effective
-                ? "投票切歌：开启（" + _settings.VoteSkipThreshold + " 票，无权限观众可投票）"
-                : (_settings.VoteSkipEnabled ? "投票切歌：已勾选但当前策略不生效" : "投票切歌：关闭（默认非点歌人不能切歌）");
-            hint.Text = effective
-                ? "注意：开启后非点歌人凑够票数可切歌（覆盖仅点歌人限制）"
-                : (_settings.VoteSkipEnabled ? "说明：仅房管/关闭策略下投票不生效" : "说明：仅房管/关闭策略下投票也不生效");
+            toggle.Text = skipAll ? "允许非点歌人投票切歌（当前所有人可直接切歌）"
+                : (effective ? "允许非点歌人投票切歌（开启中）"
+                : (_settings.VoteSkipEnabled ? "允许非点歌人投票切歌（当前策略下不生效）" : "允许非点歌人投票切歌（默认关闭）"));
+            menu.Text = skipAll
+                ? "投票切歌：所有人可直接切歌（投票不触发）"
+                : (effective ? "投票切歌：开启（" + _settings.VoteSkipThreshold + " 票，非点歌人可投票）"
+                : (_settings.VoteSkipEnabled ? "投票切歌：已勾选但当前策略不生效" : "投票切歌：关闭（默认非点歌人不能切歌）"));
+            hint.Text = skipAll
+                ? "说明：「所有人」策略下人人可直切，不会累计投票"
+                : (effective ? "注意：开启后非点歌人凑够票数可切歌（覆盖仅点歌人限制）"
+                : (_settings.VoteSkipEnabled ? "说明：仅房管/关闭策略下投票不生效" : "说明：仅房管/关闭策略下投票也不生效"));
             foreach (ToolStripMenuItem item in threshold.DropDownItems)
                 item.Checked = (int)item.Tag == _settings.VoteSkipThreshold;
         };
+        _refreshVoteSkipMenu = refresh;
         refresh();
         menu.DropDownOpening += (_, _) => refresh();
         return menu;
@@ -2297,6 +2304,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings.Save();
         _voteSkip.Reset();
         UpdatePermissionMenuText();
+        if (_refreshVoteSkipMenu != null) _refreshVoteSkipMenu();
         Logger.Write("vote skip: " + (_settings.VoteSkipEnabled ? "on" : "off"));
     }
 
@@ -2306,6 +2314,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings.Save();
         _voteSkip.Reset();
         UpdatePermissionMenuText();
+        if (_refreshVoteSkipMenu != null) _refreshVoteSkipMenu();
     }
 
     private static string VoteUserKey(DanmakuMessage message)
@@ -2501,6 +2510,8 @@ internal sealed class TrayApp : ApplicationContext
     {
         _settings.MaxPerRequester = Math.Max(0, Math.Min(50, value));
         _queue.MaxPerRequester = _settings.MaxPerRequester;
+        if (_itemMaxPerRequesterMenu != null)
+            _itemMaxPerRequesterMenu.Text = "每人点歌上限：" + (_settings.MaxPerRequester == 0 ? "不限" : _settings.MaxPerRequester + " 首（含正在播放）");
         _settings.Save();
         Logger.Write("max per requester: " + _settings.MaxPerRequester);
     }
@@ -4016,9 +4027,15 @@ internal sealed class TrayApp : ApplicationContext
         if (action == SkipActionKind.Vote)
         {
             if (TryVoteSkip(message)) return true;
-            var reason = DanmakuPermissions.SkipDeniedMessage(policy);
-            if (reason.Length == 0) reason = "当前权限不允许你切歌";
-            ShowOverlayToast(reason);
+            // 兜底：投票者无有效去重 key 时拒绝，同样走 3 秒限流防 toast 刷屏
+            var voteReason = DanmakuPermissions.SkipDeniedMessage(policy);
+            if (voteReason.Length == 0) voteReason = "当前权限不允许你切歌";
+            if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
+            {
+                _lastSkipNoticeUtc = DateTime.UtcNow;
+                _lastRequestResult = "投票切歌未执行（" + voteReason + "）：" + message.UserName;
+                ShowOverlayToast(voteReason);
+            }
             Logger.Write("danmaku skip: vote rejected (no voter key) | " + message.UserName);
             return true;
         }
@@ -5952,6 +5969,7 @@ internal sealed class TrayApp : ApplicationContext
                 if (_player != null && _player.Current != null)
                 {
                     Logger.Write("skip: restart track (no history)");
+                    _voteSkip.Reset();
                     _ = _player.SeekAsync(TimeSpan.Zero);
                     return;
                 }
@@ -6136,6 +6154,9 @@ internal sealed class TrayApp : ApplicationContext
 
     private void RestartOwnPlayback()
     {
+        // 手动重播当前也开启新一轮投票，避免快满票的歌重播后一票即被切掉
+        _voteSkip.Reset();
+
         if (_videoSong != null)
         {
             RestartVideo();
@@ -6155,6 +6176,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_videoBvid.Length == 0 || _videoSong == null) return;
 
+        _voteSkip.Reset();
         _videoNonce++;
         _videoStartedUtc = DateTime.UtcNow;
         PushOwnState(_videoSong, new PlaybackState { Playing = true, Position = TimeSpan.Zero, Duration = _videoDuration });

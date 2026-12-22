@@ -360,9 +360,11 @@ internal static class DanmakuProtocol
         if (isGiftV2)
         {
             byte[] pb;
-            long uid; string userName, giftName; int num;
+            long uid; string userName, giftName; int num; bool switchOn;
+            // 与网页端一致：switch=false 的灰度影子包不当作礼物；缺 gift_name 也不产出兜底空礼物事件
             if (!ProtobufWire.TryGetPbBytes(data, out pb) ||
-                !ProtobufWire.TryParseGiftBroadcast(pb, out uid, out userName, out giftName, out num))
+                !ProtobufWire.TryParseGiftBroadcast(pb, out uid, out userName, out giftName, out num, out switchOn) ||
+                !switchOn || giftName.Length == 0)
             {
                 return null;
             }
@@ -502,9 +504,10 @@ internal static class DanmakuProtocol
             }
             else
             {
-                string giftName; int num;
-                if (!ProtobufWire.TryParseGiftBroadcast(pb, out uid, out userName, out giftName, out num)) return false;
+                string giftName; int num; bool switchOn;
+                if (!ProtobufWire.TryParseGiftBroadcast(pb, out uid, out userName, out giftName, out num, out switchOn)) return false;
                 userName = (userName ?? "").Trim();
+                // 活跃记录只看送礼人身份：即便 switch=false（不展示礼物）也能证明该观众在房间活动过
                 return uid > 0 || userName.Length > 0;
             }
         }
@@ -1166,15 +1169,17 @@ internal sealed class DanmakuClient : IDisposable
     public async Task RefreshLiveStatusAsync()
     {
         var room = RoomId;
+        var generation = Volatile.Read(ref _generation);
         if (room <= 0) return;
 
         try
         {
             var info = await Task.Run(() => BilibiliLive.ResolveRoom(room));
-            if (info == null || info.RoomId <= 0) return;
+            // 防跨房间/跨会话旧响应覆盖：仅当请求返回时仍是同一房间、同一代连接才写入
+            if (info == null || info.RoomId != room || room != RoomId || generation != Volatile.Read(ref _generation)) return;
 
             LiveStatus = info.LiveStatus;
-            ReportStatus("房间 " + RoomId + (info.LiveStatus == 1 ? "（直播中）" : "（未开播，通常收不到弹幕）"));
+            ReportStatus("房间 " + room + (info.LiveStatus == 1 ? "（直播中）" : "（未开播，通常收不到弹幕）"));
         }
         catch (Exception ex)
         {

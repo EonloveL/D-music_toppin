@@ -47,11 +47,8 @@ internal static class ProtobufWire
         var offset = 0;
         while (offset < pb.Length)
         {
-            ulong tag;
-            if (!TryReadVarint(pb, ref offset, out tag)) return false;
-            var field = (int)(tag >> 3);
-            var wire = (int)(tag & 7);
-            if (field <= 0) return false;
+            int field, wire;
+            if (!TryReadTag(pb, ref offset, out field, out wire)) return false;
 
             if (field == 1 && wire == 0)
             {
@@ -68,7 +65,7 @@ internal static class ProtobufWire
             else if (field == 5 && wire == 0)
             {
                 ulong v;
-                if (!TryReadVarint(pb, ref offset, out v)) return false;
+                if (!TryReadVarint(pb, ref offset, out v) || v < 1 || v > 6) return false;
                 msgType = (int)v;
             }
             else if (!SkipValue(wire, pb, ref offset))
@@ -81,23 +78,24 @@ internal static class ProtobufWire
         return uid > 0 && userName.Length > 0 && msgType >= 1 && msgType <= 6;
     }
 
-    /// <summary>SendGiftBroadcast（SEND_GIFT_V2）：uid=1，uname=2，gift_list=10（GiftItem.gift_name=2，num=3）。</summary>
-    public static bool TryParseGiftBroadcast(byte[] pb, out long uid, out string userName, out string giftName, out int num)
+    /// <summary>
+    /// SendGiftBroadcast（SEND_GIFT_V2）：uid=1，uname=2，gift_list=10（GiftItem.gift_name=2，num=3），switch=11。
+    /// 与网页端一致：真实展示礼物 switch=true（field 11 显式为 1）；switch=false 的包由 ParseGift 忽略，避免灰度期重复触发。
+    /// </summary>
+    public static bool TryParseGiftBroadcast(byte[] pb, out long uid, out string userName, out string giftName, out int num, out bool switchOn)
     {
         uid = 0;
         userName = "";
         giftName = "";
         num = 0;
+        switchOn = false;
         if (pb == null || pb.Length == 0) return false;
 
         var offset = 0;
         while (offset < pb.Length)
         {
-            ulong tag;
-            if (!TryReadVarint(pb, ref offset, out tag)) return false;
-            var field = (int)(tag >> 3);
-            var wire = (int)(tag & 7);
-            if (field <= 0) return false;
+            int field, wire;
+            if (!TryReadTag(pb, ref offset, out field, out wire)) return false;
 
             if (field == 1 && wire == 0)
             {
@@ -125,6 +123,12 @@ internal static class ProtobufWire
                     num = itemNum;
                 }
             }
+            else if (field == 11 && wire == 0)
+            {
+                ulong v;
+                if (!TryReadVarint(pb, ref offset, out v)) return false;
+                switchOn = v != 0;
+            }
             else if (!SkipValue(wire, pb, ref offset))
             {
                 return false;
@@ -142,11 +146,8 @@ internal static class ProtobufWire
         num = 0;
         while (offset < end)
         {
-            ulong tag;
-            if (!TryReadVarint(pb, ref offset, out tag)) return false;
-            var field = (int)(tag >> 3);
-            var wire = (int)(tag & 7);
-            if (field <= 0) return false;
+            int field, wire;
+            if (!TryReadTag(pb, ref offset, out field, out wire)) return false;
 
             if (field == 2 && wire == 2)
             {
@@ -166,6 +167,20 @@ internal static class ProtobufWire
             }
         }
         return offset == end;
+    }
+
+    /// <summary>读取 tag 并校验 protobuf 合法字段号范围（1..2^29-1），拒绝 32 位截断回绕成合法字段号的畸形 tag。</summary>
+    private static bool TryReadTag(byte[] pb, ref int offset, out int field, out int wire)
+    {
+        field = 0;
+        wire = 0;
+        ulong tag;
+        if (!TryReadVarint(pb, ref offset, out tag)) return false;
+        var fieldNum = tag >> 3;
+        if (fieldNum == 0 || fieldNum > 0x1FFFFFFFUL) return false;
+        field = (int)fieldNum;
+        wire = (int)(tag & 7);
+        return true;
     }
 
     private static bool ReadSubMessageBounds(byte[] pb, ref int offset, out int end)
