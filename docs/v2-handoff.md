@@ -14,7 +14,7 @@
 | 分支 | `main` 是唯一开发线（V2 + v1.1.1 已合并）；`fix/v1` 保留为 v1.1.1 发布点 |
 | 最新提交 | 见 `git log -1` |
 | 构建 | `powershell -ExecutionPolicy Bypass -File .\build.ps1`（**不需要 .NET SDK**，首次自动下载工具链到 `.cache\nuget`） |
-| 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（529 项，退出码 0 = 全过） |
+| 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（551 项，退出码 0 = 全过） |
 | 产物 | `build\MusicToppin-Setup.exe`（约 1600 KB）、`build\app\`（主程序约 745 KB） |
 | 运行 | 装好后从托盘启动；调试直接跑 `build\app\MusicToppin.exe` |
 
@@ -44,7 +44,7 @@
 | `src/MusicToppin/Json.cs` | 零依赖只读 JSON（对象→Dictionary / 数组→List） |
 | `src/MusicToppin/TrayApp.cs` | 「弹幕点歌」菜单：连接/断开、队列状态、自动播放、放不了就跳下一首 |
 | `src/MusicToppin/Settings.cs` | `LiveRoomId`、`LiveAutoConnect`（记住直播间，启动自动重连） |
-| `tests/` | 529 项单元测试（点歌解析、队列、弹幕协议（含 V2 protobuf）、JSON、网易云/QQ 解析、权限/投票、活跃估算、付费留言、自动路由） |
+| `tests/` | 551 项单元测试（点歌解析、队列、弹幕协议（含 V2 protobuf）、JSON、网易云/QQ 解析、权限/切歌投票规则、活跃估算、付费留言、自动路由） |
 
 行为要点：
 
@@ -53,7 +53,7 @@
 - 断线自动重连：2 秒起翻倍，最长 30 秒；连上超过 60 秒会重置退避
 - 会话刷新默认 300 秒；120 秒收不到任何协议包按半开连接重连
 - 弹幕默认走游客身份；部分房间要求登录，登录后 token 与 uid 自动匹配
-- 点歌 / 切歌权限可在托盘「弹幕权限」随时修改，默认：点歌需粉丝团灯牌或舰长，切歌仅点歌人且房管可切全部
+- 点歌权限与切歌模式互相独立、可在托盘「弹幕权限」随时修改，默认：点歌需粉丝团灯牌或舰长，切歌模式为「仅点歌人」（点歌人直切自己歌、投票关）
 
 协议细节见 **[docs/v2-danmaku.md](v2-danmaku.md)**（含实测数据与排错表）。
 
@@ -125,7 +125,7 @@ QQ 音乐：点歌 qq 起风了
 - **自动选平台**：`点歌 歌名` 只看真正可用的登录态（应用内登录，或 QQ 客户端 uin + 取流 key 导入成功）—— 只登录一个就用它，都登录网易云优先、QQ 兜底；
   `wy` / `qq` 前缀强制指定；`BV` 永远走 B 站（`SongResolvers.AutoOrder` 有单元测试）
 - **单队列播放**：同一时间只放一首（`_playingFromQueue` + 手动点播先 `StopOwnPlayback`）
-- 弹幕切歌/撤回权限：`SkipPolicy`（0 所有人、1 仅点歌人且房管可切全部、2 仅房管、3 关闭）/ `RemovePolicy`（0 所有人、1 仅本人且房管可撤全部（默认）、2 关闭），见 `DanmakuPermissions`，菜单在「弹幕点歌」下；
+- 弹幕切歌/撤回权限：`SkipPolicy`（0 所有人无鉴权直切、1 仅点歌人（默认，直切限房管/当前点歌人、投票关）、2 仅房管（直切限房管/当前点歌人、投票开默认 5 票）、3 关闭（全禁））/ `RemovePolicy`（0 所有人、1 仅本人且房管可撤全部（默认）、2 关闭），见 `DanmakuPermissions`，菜单在「弹幕点歌」下；「切歌 N」移除待播第 N 首（`ExecuteSkipToRemove`，房管任意 N、非房管限本人 N）；
   托盘根菜单另有「弹幕权限（点歌 / 切歌）」快捷入口，可随时切回「所有人」
 - **点歌权限**：`RequestPolicy`（0 所有人、1 粉丝团灯牌或舰长（默认）、2 仅舰长、3 关闭）；粉丝牌必须是本直播间的（`info[3][3]`）；
   `DanmakuMessage` 已解析 `MedalLevel / MedalName / MedalRoomId / GuardLevel`（`info[3]` / `info[7]`）
@@ -236,7 +236,7 @@ MusicToppin.exe --login-test=netease      打开网易云登录窗口（netease|
 - 日志：`%TEMP%\musictoppin.log`（`sources:`、`netease client:`、`netease account:`、`danmaku:`、`song request:`、`resolved:`、`queue play:`、`queue skip:`、`qq:`、`notify:`、`player failed:`、`overlay server started at` 是排错关键词）
 - 设置：`HKCU\Software\MusicToppin`（`Hotkey`、`UpdateUrl`、`LiveRoomId`、`LiveAutoConnect`、`LiveToast`、`NeteaseCookie`、`QQMusicCookie`、`QQMusicUin`、`QQMusicClientDisabled`、`TaskbarLyricsEnabled`、`Overlay`、`CaptureOffscreen`、`CaptureOccluded`、`DefaultPlaylistSource`、`NeteasePlaylistId`、`QQPlaylistId` 等）
 - 安装目录：默认 `%LocalAppData%\Programs\MusicToppin`，可自定义
-- 单元测试：`run-tests.ps1`（529 项，不必联网；已引用 `src\MusicToppin\lib` 下的 brotli 依赖）
+- 单元测试：`run-tests.ps1`（551 项，不必联网；已引用 `src\MusicToppin\lib` 下的 brotli 依赖）
 - 叠加层：托盘开启后日志里有 `overlay server started at http://127.0.0.1:<port>/`，浏览器可直接打开验证
 
 ## 7. 新会话建议的第一次动作
@@ -252,5 +252,5 @@ MusicToppin.exe --login-test=netease      打开网易云登录窗口（netease|
 - `main`：唯一开发线，已用 merge 提交把 **v1.1.1**（叠加层 / 离屏采集 / 遮挡模式）合进来，冲突点都在
   `TrayApp.cs`（菜单项/字段）、`Settings.cs`（注册表项）、`CHANGELOG.md`，处理原则是**两边都保留**。
 - `fix/v1`：停在 v1.1.1 发布点，只做 V1 修复；不要在这里加 V2 功能。
-- **版本号 1.11.5**（`VersionInfo.cs` + `installer/Installer.cs` + `MusicToppin.csproj`）。
+- **版本号 1.11.6**（`VersionInfo.cs` + `installer/Installer.cs` + `MusicToppin.csproj`）。
   发版时确认 GitHub Release 的 tag 与之一致，否则更新器会比对失败。

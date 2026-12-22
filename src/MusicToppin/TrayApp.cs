@@ -895,6 +895,7 @@ internal sealed class TrayApp : ApplicationContext
     private volatile OverlayState _overlaySnapshot;
     private volatile bool _exiting;
     private DateTime _lastSkipCommandUtc;
+    private DateTime _lastSkipRemoveUtc;
     private double _resumeSeekSeconds;
     private DateTime _lastSkipNoticeUtc;
     private DateTime _lastRequestDeniedNoticeUtc;
@@ -1526,7 +1527,20 @@ internal sealed class TrayApp : ApplicationContext
 
     private void PushOwnState(ResolvedSong song, PlaybackState state)
     {
-        if (_service == null || song == null) return;
+        if (song == null) return;
+
+        // 投票播放周期 key 在 _service 判空前维护：换歌（PlayedCount 变）清零，同周期轮询 key 不变不清票
+        var voteRequester = _currentOwnEntry != null && _currentOwnEntry.QueueItem != null
+            ? (_currentOwnEntry.QueueItem.Requester ?? "")
+            : "";
+        var voteSongKey = (song.Title ?? "") + "|" + (song.Artist ?? "") + "|" + voteRequester + "|" + _ownPlayedCount;
+        if (!string.Equals(voteSongKey, _voteSkipSongKey, StringComparison.Ordinal))
+        {
+            _voteSkipSongKey = voteSongKey;
+            _voteSkip.Reset();
+        }
+
+        if (_service == null) return;
 
         // 本应用播放时也把会话历史喂给 HUD/环状，让「上一首」显示真实曲目
         var prevTitles = new string[NowPlaying.HistorySlots];
@@ -1547,16 +1561,7 @@ internal sealed class TrayApp : ApplicationContext
             state.Playing, true,
             prevTitles, prevArtists, prevCount, _ownPlayedCount);
         np.RingReverse = _ringReverseOnce;
-        np.Requester = _currentOwnEntry != null && _currentOwnEntry.QueueItem != null
-            ? _currentOwnEntry.QueueItem.Requester
-            : "";
-
-        var voteSongKey = np.HasSession ? ((np.Title ?? "") + "|" + (np.Artist ?? "") + "|" + (np.Requester ?? "") + "|" + np.PlayedCount) : "";
-        if (!string.Equals(voteSongKey, _voteSkipSongKey, StringComparison.Ordinal))
-        {
-            _voteSkipSongKey = voteSongKey;
-            _voteSkip.Reset();
-        }
+        np.Requester = voteRequester;
 
         // 「下一首」必须先和点歌列表编号对齐：有点歌队列时总是显示/播放队列第 1 首。
         // 只有队列为空、且刚回过上一首时，才把前进栈里的歌作为下一首。
@@ -2274,7 +2279,7 @@ internal sealed class TrayApp : ApplicationContext
             var effective = DanmakuPermissions.IsVoteSkipActive(_settings.SkipPolicy);
             menu.Text = effective
                 ? "投票切歌：开启（" + _settings.VoteSkipThreshold + " 票通过）"
-                : "投票切歌：关闭（仅「仅房管」模式开启）";
+                : "投票切歌：关闭（在「仅房管」模式下开启）";
             hint.Text = effective
                 ? "说明：非点歌人单独发「切歌」计 1 票，满票切当前歌"
                 : (_settings.SkipPolicy == DanmakuPermissions.SkipAll
@@ -3963,11 +3968,22 @@ internal sealed class TrayApp : ApplicationContext
         int targetPosition;
         if (DanmakuPermissions.TryParseSkipToPosition(trimmed, out targetPosition))
         {
+            // 移除防刷用独立时间戳（不与直切/投票共享），3 秒内只删一次并给出限流提示，避免静默吞指令后编号前移误删
+            if ((DateTime.UtcNow - _lastSkipRemoveUtc).TotalSeconds < 3)
+            {
+                if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
+                {
+                    _lastSkipNoticeUtc = DateTime.UtcNow;
+                    _lastRequestResult = "切歌 " + targetPosition + " 未执行：操作太频繁（3 秒防刷）";
+                    ShowOverlayToast("操作太频繁，请稍后再移除");
+                }
+                Logger.Write("danmaku skip-to: throttled | " + message.UserName + " target=" + targetPosition);
+                return true;
+            }
 
-            var targetItem = targetPosition <= _queue.Count ? _queue.Items[targetPosition - 1] : null;
-            var targetOwnerUid = targetItem != null && targetItem.Request != null ? targetItem.Request.RequesterUid : 0;
-            var removeAction = DanmakuPermissions.EvaluateSkipToRemove(policy, message.IsAdmin, message.IsLocalTest,
-                targetOwnerUid, message.Uid, targetPosition, _queue.Count);
+            SkipToRemoveKind removeAction;
+            var removed = DanmakuPermissions.ExecuteSkipToRemove(_queue, targetPosition, policy,
+                message.IsAdmin, message.IsLocalTest, message.Uid, out removeAction);
 
             if (removeAction == SkipToRemoveKind.Disabled)
             {
@@ -3975,7 +3991,7 @@ internal sealed class TrayApp : ApplicationContext
                 return true;
             }
 
-            if (removeAction == SkipToRemoveKind.DenyRange || removeAction == SkipToRemoveKind.DenyPermission)
+            if (removeAction != SkipToRemoveKind.Remove || removed == null)
             {
                 var denyText = removeAction == SkipToRemoveKind.DenyRange
                     ? (_queue.Count == 0 ? "点歌队列是空的，没有第 " + targetPosition + " 首"
@@ -3991,17 +4007,7 @@ internal sealed class TrayApp : ApplicationContext
                 return true;
             }
 
-            // 防刷：3 秒内只执行一次，避免连发删多首
-            if ((DateTime.UtcNow - _lastSkipCommandUtc).TotalSeconds < 3)
-            {
-                Logger.Write("danmaku skip-to: throttled | " + message.UserName);
-                return true;
-            }
-
-            var removed = _queue.RemoveAt(targetPosition); // RemoveAt 为 1 起序号，与待播编号一致
-            if (removed == null) return true;
-
-            _lastSkipCommandUtc = DateTime.UtcNow;
+            _lastSkipRemoveUtc = DateTime.UtcNow;
             var removedName = removed.DisplayName;
             _lastRequestResult = "已移除待播第 " + targetPosition + " 首：" + removedName + "（" + message.UserName + "）";
             Logger.Write("danmaku skip-to remove: #" + targetPosition + " " + removedName +

@@ -674,7 +674,7 @@ internal sealed class WizardForm : Form
             Size = new Size(316, 34)
         };
 
-        var skipLabel = new Label { Text = "切歌权限", ForeColor = BodyInk, AutoSize = true, Location = new Point(14, 88) };
+        var skipLabel = new Label { Text = "切歌模式", ForeColor = BodyInk, AutoSize = true, Location = new Point(14, 88) };
         _skipPolicy = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
@@ -685,7 +685,7 @@ internal sealed class WizardForm : Form
         {
             "所有人可切（无鉴权）",
             "仅点歌人（可切自己的，投票关）",
-            "仅房管（可切自己歌+观众投票开）",
+            "仅房管（房管/点歌人直切，投票开）",
             "关闭（切歌与投票全关）"
         });
         _skipPolicy.SelectedIndex = ClampIndex(_context.Settings != null ? _context.Settings.SkipPolicy : 1, 4);
@@ -750,10 +750,10 @@ internal sealed class WizardForm : Form
 
         switch (_skipPolicy.SelectedIndex)
         {
-            case 1: _skipHint.Text = "房管可切全部；非房管只能直切自己点且正在播的歌，非点歌人不能切也不计票（观众投票关）。"; break;
-            case 2: _skipHint.Text = "房管可切全部，点歌人也能直切自己点的歌；非点歌人单独发「切歌」计票，满设定票数（默认 5）也可切当前歌（含默认歌单）。"; break;
-            case 3: _skipHint.Text = "弹幕切歌完全关闭（房管也不能弹幕切），投票切歌也不开启。"; break;
-            default: _skipHint.Text = "没有切歌鉴权，所有观众都能直接切歌（无需投票）。"; break;
+            case 1: _skipHint.Text = "房管/点歌人可切，观众投票关。"; break;
+            case 2: _skipHint.Text = "房管/点歌人直切，观众投票开。"; break;
+            case 3: _skipHint.Text = "切歌与投票全部关闭。"; break;
+            default: _skipHint.Text = "无切歌鉴权：人人都能直接切。"; break;
         }
     }
 
@@ -774,7 +774,7 @@ internal sealed class WizardForm : Form
         AddRich(box, "切歌", _mono, BodyInk);
         AddRich(box, "切歌 N（如「切歌 2」）：把待播第 N 首从待播列表移除（不打断当前播放）", _mono, BodyInk);
         AddRich(box, "「仅点歌人」（默认）：房管可切全部；非房管只能直切自己点且正在播的歌，非点歌人不能切也不计票（观众投票关）。", _body, BodyInk);
-        AddRich(box, "「仅房管」：房管可切全部、点歌人也能直切自己点的歌；观众投票切歌开启——其他非点歌人发「切歌」计 1 票，同一播放周期满 5 票（可调）也可切当前歌（默认歌单同样逻辑）。", _body, BodyInk);
+        AddRich(box, "「仅房管」：房管可切全部、点歌人也能直切当前正在播自己点的歌；观众投票切歌开启——其他非点歌人发「切歌」计 1 票，同一播放周期满 5 票（可调）也可切当前歌（默认歌单同样逻辑）。", _body, BodyInk);
         AddRich(box, "「所有人」：没有切歌鉴权，人人可直切；「关闭」：弹幕切歌与投票切歌全部关闭。", _body, BodyInk);
         AddRich(box, "「切歌 N」权限：房管可移除任意第 N 首；点歌用户只能移除自己点的第 N 首（受切歌设置限制，「关闭」下不可用）。原「撤回」指令按原撤回权限独立使用。", _body, SubInk);
         AddRich(box, "", _body, BodyInk);
@@ -788,7 +788,7 @@ internal sealed class WizardForm : Form
 
         AddRich(box, "点歌权限说明", _h2, Ink);
         AddRich(box, "粉丝团灯牌必须是本直播间的；舰长 / 提督 / 总督都按「舰长」处理。", _body, BodyInk);
-        AddRich(box, "点歌、切歌、撤回的权限都在托盘「弹幕权限」菜单和本页随时可改，点歌与切歌设置互相独立。", _body, BodyInk);
+        AddRich(box, "点歌与切歌设置互相独立，可在托盘「弹幕权限」菜单和本页随时修改；撤回权限在托盘「弹幕点歌 → 弹幕撤回」修改。", _body, BodyInk);
         ResetScroll(box);
     }
 

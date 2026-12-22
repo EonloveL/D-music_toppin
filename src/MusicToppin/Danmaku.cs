@@ -80,7 +80,7 @@ internal sealed class DanmakuMessage
 /// <summary>
 /// 弹幕点歌 / 切歌的权限判定（纯函数，方便单元测试）。
 /// 点歌：所有人 / 粉丝团灯牌或舰长 / 仅舰长 / 关闭。
-/// 切歌：所有人 / 仅点歌人（房管可切全部）/ 仅房管 / 关闭。
+/// 切歌模式：所有人（无鉴权直切）/ 仅点歌人（房管/点歌人直切，投票关）/ 仅房管（房管/点歌人直切，投票开）/ 关闭（全关）。
 /// </summary>
 internal enum SkipActionKind
 {
@@ -113,7 +113,7 @@ internal static class DanmakuPermissions
     public const int SkipOff = 3;
 
     private static readonly Regex SkipToPositionRegex = new Regex(
-        @"^切歌\s*(?:第\s*)?(\d{1,3})\s*首?$",
+        @"^切歌\s*(?:第\s*(\d{1,3})\s*首|(\d{1,3})\s*首?)$",
         RegexOptions.Compiled);
 
     /// <summary>严格只认单独「切歌」二字（仅去首尾空白，不去标点；「换歌/下一首/跳过/切歌吧/切歌！」都不算）。</summary>
@@ -129,7 +129,8 @@ internal static class DanmakuPermissions
         if (string.IsNullOrWhiteSpace(text)) return false;
         var m = SkipToPositionRegex.Match(text.Trim());
         if (!m.Success) return false;
-        return int.TryParse(m.Groups[1].Value, out targetPosition) && targetPosition > 0;
+        var digits = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+        return int.TryParse(digits, out targetPosition) && targetPosition > 0;
     }
 
     public static bool CanRequest(int policy, bool hasMedal, bool isGuard)
@@ -215,6 +216,27 @@ internal static class DanmakuPermissions
     }
 
     /// <summary>
+    /// 「切歌 N」纯逻辑执行入口：按待播第 N 首取 owner 并做权限判定，仅当决策为 Remove 时才执行 queue.RemoveAt(N)。
+    /// 返回被移除项（未执行移除返回 null，原因写入 kind）。供 TrayApp 与单测共用同一条实现，避免测试与生产分叉。
+    /// </summary>
+    public static QueueItem ExecuteSkipToRemove(RequestQueue queue, int targetPosition, int policy, bool isAdmin,
+        bool isLocalTest, long uid, out SkipToRemoveKind kind)
+    {
+        if (queue == null)
+        {
+            kind = SkipToRemoveKind.Disabled;
+            return null;
+        }
+
+        var pendingCount = queue.Count;
+        var targetItem = targetPosition >= 1 && targetPosition <= pendingCount ? queue.Items[targetPosition - 1] : null;
+        var targetOwnerUid = targetItem != null && targetItem.Request != null ? targetItem.Request.RequesterUid : 0;
+
+        kind = EvaluateSkipToRemove(policy, isAdmin, isLocalTest, targetOwnerUid, uid, targetPosition, pendingCount);
+        return kind == SkipToRemoveKind.Remove ? queue.RemoveAt(targetPosition) : null;
+    }
+
+    /// <summary>
     /// Schema 7 迁移（v1.11.6）：切歌四档（所有人/仅点歌人/仅房管/关闭）与投票开/关绑定规则固定。
     /// 从 Schema&lt;6（v1.11.4 及更早）升级的原「所有人(0)」收紧到默认「仅点歌人(1)」；跑过 v1.11.5（Schema 6）的用户保留当前选择。
     /// </summary>
@@ -228,7 +250,7 @@ internal static class DanmakuPermissions
     {
         switch (policy)
         {
-            case SkipRequester: return "普通观众只能切自己点的歌；房管可以切全部";
+            case SkipRequester: return "普通观众只能切自己点且正在播的歌；房管可以切全部";
             case SkipOff: return "弹幕切歌已关闭";
             default: return "当前切歌模式下你不能直接切这首歌";
         }
