@@ -26,10 +26,10 @@
 ### 任务表（状态随 review 推进）
 | ID | 标题 | 状态 | 负责人 | 验收标准（严格对照上方用户原话） | 涉及文件 | 验证方式 | 备注 |
 |---|---|---|---|---|---|---|---|
-| T-106a | 四档切歌模式与投票开关绑定（与点歌权限解耦） | 待评审（返修后复核中） | 开发侧 | `仅点歌人(1)`=默认，房管/点歌人（当前已起播自己歌）直切、非点歌人拒绝不计票（投票关）；`仅房管(2)`=房管直切、点歌人也能直切自己的歌，其他非点歌人（含默认歌单场景）发「切歌」计票满票切（投票开）；`所有人(0)`=无鉴权人人直切；`关闭(3)`=含房管在内都不能弹幕切、不投票。点歌权限 `RequestPolicy` 不受影响独立组合 | `Danmaku.cs`（`CanSkip`/`IsVoteSkipActive`/`EvaluateSkip`）、`TrayApp.cs`、`Settings.cs`（Schema 7）、`WizardForm.cs` | `run-tests.ps1` 四档矩阵单测 | 取消独立 `VoteSkipEnabled` 开关参与逻辑（保留字段兼容注册表读写）；`IsVoteSkipActive` 仅 `SkipAdmin` 为 true |
-| T-106b | 投票计数与严格「切歌」触发 | 待评审（返修后复核中） | 开发侧 | 只累计单独发送「切歌」（仅去首尾空格，正文严格为「切歌」二字）的用户；同播放周期内去重（1 人 1 票），默认 5 票满票切当前歌；换歌/手动重播新周期清零，未换歌短暂断连保留；切歌触发词不含「换歌/下一首/跳过/切歌吧/切歌！」 | `Danmaku.cs`（`IsPlainSkipCommand`）、`VoteSkipTracker.cs`、`TrayApp.cs`（`TryVoteSkip`/`PushOwnState`/`StopOwnPlayback`） | `run-tests.ps1` | 通过票数默认 5（`Settings.VoteSkipThreshold`），菜单 3/5/8/10 预设（代码夹取 2–20） |
-| T-106c | 「切歌 N」改为移除待播第 N 首（保留原撤回） | 待评审（返修后复核中） | 开发侧 | `切歌 N` 把待播列表第 N 首（与列表待播编号 1..N 一致，不含 ▶ 当前行）用 `RemoveAt(N)` 移除，不打断当前播放（不 Move、不 SkipAsync）；房管可移除任意 N；非房管只能移除自己点的第 N 首（`IsOwner` 非零 UID 匹配），不能移别人的也不计票；`SkipOff` 下禁用；3 秒防刷；原 `TryHandleRemoveCommand`（撤回）逻辑不改 | `Danmaku.cs`（`TryParseSkipToPosition`/`EvaluateSkipToRemove`）、`TrayApp.cs` | `run-tests.ps1` 权限矩阵+真实队列集成 | 「在对应设置下」落实为：`SkipOff` 禁用，其余三档执行「房管任意 N、非房管限本人 N」；原「撤回」仍走 `RemovePolicy` |
-| T-106d | v1.11.6 发布与文档/手册/Release 说明更新 | 待评审（复核通过后执行合并/发版） | 开发侧 | 三次独立 review 通过后 bump 1.11.6、CHANGELOG 定版日期、重出 v1.11.6 PDF/DOCX 手册并替换 v1.11.5 手册文件、同步 README/各 docs 测试数与版本、合并 `main`、打 `v1.11.6` tag、发非 draft/prerelease Latest Release（Setup + `manual-v1.11.6.pdf`），并在 v1.11.5 Release 正文顶部加注说明规则已由 v1.11.6 修正 | 版本文件、`CHANGELOG.md`、`README.md`、`docs/manual/build_manual.py` | `run-tests.ps1` + `build.ps1` + API digest 核对 | 用户已确认发 v1.11.6 并同步手册与 Release 说明；v1.11.5 Release 加勘误注便于已看到描述的人理解 |
+| T-106a | 四档切歌模式与投票开关绑定（与点歌权限解耦） | 已完成 | 开发侧 | `仅点歌人(1)`=默认，房管/点歌人（当前已起播自己歌）直切、非点歌人拒绝不计票（投票关）；`仅房管(2)`=房管直切、点歌人也能直切自己的歌，其他非点歌人（含默认歌单场景）发「切歌」计票满票切（投票开）；`所有人(0)`=无鉴权人人直切；`关闭(3)`=含房管在内都不能弹幕切、不投票。点歌权限 `RequestPolicy` 不受影响独立组合 | `Danmaku.cs`（`CanSkip`/`IsVoteSkipActive`/`EvaluateSkip`）、`TrayApp.cs`、`Settings.cs`（Schema 7）、`WizardForm.cs` | `run-tests.ps1` 四档矩阵单测 | 取消独立 `VoteSkipEnabled` 开关参与逻辑（保留字段兼容注册表读写）；`IsVoteSkipActive` 仅 `SkipAdmin` 为 true |
+| T-106b | 投票计数与严格「切歌」触发 | 已完成 | 开发侧 | 只累计单独发送「切歌」（仅去首尾空格，正文严格为「切歌」二字）的用户；同播放周期内去重（1 人 1 票），默认 5 票满票切当前歌；换歌/手动重播新周期清零，未换歌短暂断连保留；切歌触发词不含「换歌/下一首/跳过/切歌吧/切歌！」 | `Danmaku.cs`（`IsPlainSkipCommand`）、`VoteSkipTracker.cs`、`TrayApp.cs`（`TryVoteSkip`/`PushOwnState`/`StopOwnPlayback`） | `run-tests.ps1` | 通过票数默认 5（`Settings.VoteSkipThreshold`），菜单 3/5/8/10 预设（代码夹取 2–20） |
+| T-106c | 「切歌 N」改为移除待播第 N 首（保留原撤回） | 已完成 | 开发侧 | `切歌 N` 把待播列表第 N 首（与列表待播编号 1..N 一致，不含 ▶ 当前行）用 `RemoveAt(N)` 移除，不打断当前播放（不 Move、不 SkipAsync）；房管可移除任意 N；非房管只能移除自己点的第 N 首（`IsOwner` 非零 UID 匹配），不能移别人的也不计票；`SkipOff` 下禁用；3 秒防刷；原 `TryHandleRemoveCommand`（撤回）逻辑不改 | `Danmaku.cs`（`TryParseSkipToPosition`/`EvaluateSkipToRemove`）、`TrayApp.cs` | `run-tests.ps1` 权限矩阵+真实队列集成 | 「在对应设置下」落实为：`SkipOff` 禁用，其余三档执行「房管任意 N、非房管限本人 N」；原「撤回」仍走 `RemovePolicy` |
+| T-106d | v1.11.6 发布与文档/手册/Release 说明更新 | 已完成 | 开发侧 | 三次独立 review 通过后 bump 1.11.6、CHANGELOG 定版日期、重出 v1.11.6 PDF/DOCX 手册并替换 v1.11.5 手册文件、同步 README/各 docs 测试数与版本、合并 `main`、打 `v1.11.6` tag、发非 draft/prerelease Latest Release（Setup + `manual-v1.11.6.pdf`），并在 v1.11.5 Release 正文顶部加注说明规则已由 v1.11.6 修正 | 版本文件、`CHANGELOG.md`、`README.md`、`docs/manual/build_manual.py` | `run-tests.ps1` + `build.ps1` + API digest 核对 | 用户已确认发 v1.11.6 并同步手册与 Release 说明；v1.11.5 Release 加勘误注便于已看到描述的人理解 |
 
 ### T-106 首轮三方独立 review 与返修记录（2026-12-22，初版对象 `c2e83d0`）
 - **三位独立审查员对运行时代码一致认定无逻辑阻断**：R1（规则/迁移/菜单）与 R2（投票执行链/默认歌单）结论「可发布（非阻断建议）」；R3（移除待播/回归/独立验证）独立编译复跑 **544/0**、720 组 `EvaluateSkipToRemove` 反射组合遍历 0 不一致、确认弹幕分发/撤回/点歌零互穿，但抓出 2 个用户可见文案中项（M1、M2），故综合判「需返修」。
@@ -50,7 +50,14 @@
   - `build.ps1` → 版本一致性 `1.11.6` 与 payload 校验通过；`MusicToppin.exe` `FileVersion=1.11.6.0`、763,392 字节（**745.5 KB**），`MusicToppin-Setup.exe` 1,638,400 字节（**1600.0 KB**）。
   - 手册重出 `docs/直播点歌机使用说明_v1.11.6.docx` + Word COM 导出 PDF（1,022,752 字节，替换并 `git rm` 旧 `v1.11.5` PDF/DOCX）：PyMuPDF 校验 **23 页、无任何 <80 字符空白/孤行页**、新规则关键词齐全、旧规则句（顶上来并切过去/需手动开/覆盖仅点歌人限制）零残留；人工看图确认第 11 页章首与表格排版干净。
   - 当前 Setup SHA256：`A0EF4D98A24425373EF71E15B0F9A43FB2974A29D7040E72D3C1A3BFD0239C4C`；PDF SHA256：`35F5DED5DF99C03DF714AB39288424FA8822383A2D919431201F9F99F9708C88`（最终发布提交若只改 `COLLAB.md` 等不入 payload 的文档，哈希不变；发布前会再核对）。
-  - **待执行**：三位审查员对本返修提交做增量复核 → 全部通过后 T-106 各状态置 `已完成` 并记最终 tag/URL → 合并 `main`、打 `v1.11.6` tag、推送、发 Latest Release 核对 digest、给 v1.11.5 Release 正文顶部加勘误注指向 v1.11.6。
+- **增量复核结果（对象返修提交 `bae62c1`）**：三位原审查员复核结论**全部 `可发布`、无阻断/高/中遗留、无新 bug**：
+  - R1 复核：L1–L6 与手册 8 处全部核验已修复，PDF/DOCX 提取双查旧句 0 命中，对生产 `ExecuteSkipToRemove` 做 **3000 组随机组合反射测试 0 不一致**，正则捕获组反射实测全部正确。
+  - R2 复核：新发现阻断/高/中/低问题 **0/0/0/0**，确认正则双分支互斥、key 前移等价、独立防刷不连切不误删、测试断言真实。
+  - R3 复核（原判需返修者）：M1、M2、L2 全部确认已修复，独立编译复跑 **551/0**，PyMuPDF 实测 PDF 23 页最少 163 字符/页、SHA256 与记录一致、页眉无 v1.11.5 残留。
+- **v1.11.6 发布记录（复核全部通过后执行）**：
+  - 发布内容只追加测试注释/Markdown 对齐（不改 `src/`、不重跑 `build.ps1`），安装包与手册 PDF 哈希保持不变：Setup SHA256 `A0EF4D98A24425373EF71E15B0F9A43FB2974A29D7040E72D3C1A3BFD0239C4C`，`manual-v1.11.6.pdf` SHA256 `35F5DED5DF99C03DF714AB39288424FA8822383A2D919431201F9F99F9708C88`。
+  - tag `v1.11.6`（打在 `main` 发布提交上），Release `https://github.com/EonloveL/D-music_toppin/releases/tag/v1.11.6`（非 draft、非 prerelease、Latest、target `main`，资产 `MusicToppin-Setup.exe` + `manual-v1.11.6.pdf`）；v1.11.5 Release 正文顶部追加勘误说明指向 v1.11.6（保留原正文备查）。
+  - 真机多观众投票 smoke（3 秒内 5 人连发「切歌」第 5 票切当前、点歌人直切、默认歌单计票切下一首）列入真机手测待办（未虚报真机验证）。
 
 ## 评审结论与发布状态（v1.11.5 历史记录，规则已被上方 T-106 取代）
 

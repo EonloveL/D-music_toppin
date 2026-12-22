@@ -202,7 +202,7 @@ namespace MusicToppin.Tests
             TestRun.Check(DanmakuPermissions.EvaluateSkipToRemove(off, false, true, 222, 999, 2, 5) == SkipToRemoveKind.Remove,
                 "切歌 N：本地测试豁免关闭限制");
 
-            // 直接调用生产 ExecuteSkipToRemove 在真实 RequestQueue 上做端到端串联（解析→取 owner→权限→RemoveAt 全在同一方法内）
+            // 直接调用生产 ExecuteSkipToRemove 在真实 RequestQueue 上做端到端串联（取 owner→权限→RemoveAt 全在同一方法内；解析由上方关键字测试覆盖）
             Func<RequestQueue> makeQueue = () =>
             {
                 var queue = new RequestQueue { UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxSize = 20 };
