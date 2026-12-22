@@ -159,8 +159,8 @@ internal sealed class AppSettings
     /// <summary>点歌人不在直播间（按近期互动估算）时，播放前跳过其歌曲。默认开启，未连接/未开播不跳。</summary>
     public bool SkipWhenRequesterAway = true;
 
-    /// <summary>多久没有进场/弹幕/礼物/互动视为离开（分钟，3-120）。默认 60，降低安静听歌观众被误判的概率。</summary>
-    public int RequesterAwayMinutes = 60;
+    /// <summary>多久没有进场/弹幕/礼物/互动视为离开（分钟，3-120）。默认 10（用户指定）。</summary>
+    public int RequesterAwayMinutes = 10;
 
 
     /// <summary>弹幕撤回队列权限：0 = 所有人，1 = 仅本人（默认，房管可撤全部），2 = 关闭。</summary>
@@ -296,7 +296,7 @@ internal sealed class AppSettings
                 s.VoteSkipThreshold = Math.Max(2, Math.Min(20, ReadInt(key, "VoteSkipThreshold", 5)));
                 s.MaxPerRequester = Math.Max(0, Math.Min(50, ReadInt(key, "MaxPerRequester", 3)));
                 s.SkipWhenRequesterAway = ReadInt(key, "SkipWhenRequesterAway", 1) == 1;
-                s.RequesterAwayMinutes = Math.Max(3, Math.Min(120, ReadInt(key, "RequesterAwayMinutes", 60)));
+                s.RequesterAwayMinutes = Math.Max(3, Math.Min(120, ReadInt(key, "RequesterAwayMinutes", 10)));
                 s.DisableMediaKeys = ReadInt(key, "DisableMediaKeys", 0) == 1;
                 s.DefaultPlaylistSource = ReadInt(key, "DefaultPlaylistSource", 0);
                 if (s.DefaultPlaylistSource < 0 || s.DefaultPlaylistSource > 2) s.DefaultPlaylistSource = 0;
