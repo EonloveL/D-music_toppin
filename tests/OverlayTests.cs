@@ -27,6 +27,42 @@ namespace MusicToppin.Tests
             TestRun.Check(page.Contains("applyLyricVisual") && page.Contains("--lyric-scale") && page.Contains("karaoke"), "歌词逐字/滚动与样式变量");
             TestRun.Check(page.Contains("pendingQueueCount") && page.Contains("it.current") && page.Contains("align-items:center"),
                 "点歌列表使用统一行数据与垂直居中");
+            TestRun.Check(page.Contains("sessionStorage.setItem('mt_pv', String(st.pageVersion))") &&
+                          !page.Contains("setItem('mt_pv','13')"),
+                "OW 页面 sessionStorage 版本号统一取 st.pageVersion，不写死字面量");
+            TestRun.Check(page.Contains("JSON.stringify(qSigParts)"),
+                "点歌列表 qSig 使用 JSON 数组序列化，避免分隔符碰撞");
+
+            // 真实序列化结果解析验证（不手拼 builder）：pageVersion / pendingQueueCount / queueList.current 与行配对
+            var stateForJson = new OverlayState
+            {
+                QueueCount = 1, // 默认歌单兜底可能把 queueCount 设为 1
+                PendingQueueCount = 3,
+                QueueListEnabled = true,
+                QueueList = new List<OverlayQueueItem>
+                {
+                    new OverlayQueueItem { Title = "正在播", Requester = "甲", Platform = "QQ音乐", Current = true },
+                    new OverlayQueueItem { Title = "待播一", Requester = "乙", Platform = "网易云", Current = false }
+                }
+            };
+            var parsedState = Json.Parse(stateForJson.ToJson());
+            TestRun.Check(parsedState["pageVersion"].AsInt == OverlayState.PageVersion &&
+                          parsedState["pendingQueueCount"].AsInt == 3 && parsedState["queueCount"].AsInt == 1,
+                "OverlayState.ToJson：pageVersion 与独立 pendingQueueCount 正确输出");
+            TestRun.Check(parsedState["queueList"].Count == 2 &&
+                          parsedState["queueList"][0]["current"].AsBool && parsedState["queueList"][0]["requester"].AsString == "甲" &&
+                          !parsedState["queueList"][1]["current"].AsBool && parsedState["queueList"][1]["requester"].AsString == "乙",
+                "OverlayState.ToJson：当前行/待播行 current 标记与点歌人同行配对");
+
+            var parsedLyricsState = Json.Parse(OverlayServer.BuildLyricsStateJson(stateForJson, new LyricsSnapshot()));
+            TestRun.Check(parsedLyricsState["pageVersion"].AsInt == OverlayState.PageVersion &&
+                          parsedLyricsState["pendingQueueCount"].AsInt == 3 &&
+                          parsedLyricsState["queueList"][0]["current"].AsBool &&
+                          parsedLyricsState["queueList"][0]["title"].AsString == "正在播" &&
+                          parsedLyricsState["queueList"][0]["requester"].AsString == "甲" &&
+                          !parsedLyricsState["queueList"][1]["current"].AsBool &&
+                          parsedLyricsState["queueList"][1]["requester"].AsString == "乙",
+                "BuildLyricsStateJson（/lyrics/state 实际序列化）：队列列表与 current/点歌人字段正确");
 
             var lyricStateJson = new OverlayState
             {

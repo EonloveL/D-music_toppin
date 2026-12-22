@@ -82,6 +82,15 @@ internal sealed class DanmakuMessage
 /// 点歌：所有人 / 粉丝团灯牌或舰长 / 仅舰长 / 关闭。
 /// 切歌：所有人 / 仅点歌人（房管可切全部）/ 仅房管 / 关闭。
 /// </summary>
+internal enum SkipActionKind
+{
+    Disabled,
+    Direct,
+    Vote,
+    Deny,
+    NeedPlayback
+}
+
 internal static class DanmakuPermissions
 {
     public const int RequestAll = 0;
@@ -127,15 +136,50 @@ internal static class DanmakuPermissions
         }
     }
 
-    /// <summary>投票切歌是否接受新票：仅在显式开启且策略不是「仅房管/关闭」时允许。</summary>
+    /// <summary>按非零 UID 精确匹配点歌人（uid=0 或匿名不匹配，防止误认身份）。</summary>
     public static bool IsOwner(long ownerUid, long uid)
     {
         return ownerUid > 0 && uid > 0 && ownerUid == uid;
     }
 
+    /// <summary>投票切歌是否接受新票：仅在显式开启且策略不是「仅房管/关闭」时允许。</summary>
     public static bool CanVoteSkip(int skipPolicy, bool voteEnabled)
     {
         return voteEnabled && skipPolicy != SkipOff && skipPolicy != SkipAdmin;
+    }
+
+    /// <summary>
+    /// 纯函数切歌决策：调用方传入当前播放队列项是否已起播、其点歌人 UID，以及是否有应用内在播。
+    /// 便于离线覆盖「解析过渡期 / UID=0 / 切歌 N 不进投票 / 投票开关」等分支。
+    /// </summary>
+    public static SkipActionKind EvaluateSkip(int policy, bool voteEnabled, bool isAdmin, bool isLocalTest,
+        bool playingQueueStarted, long ownerUid, long uid, int targetPosition, bool hasOwnPlayback)
+    {
+        if (policy == SkipOff && !isLocalTest) return SkipActionKind.Disabled;
+
+        var isRequester = playingQueueStarted && IsOwner(ownerUid, uid);
+        if (isLocalTest || CanSkip(policy, isAdmin, isRequester))
+        {
+            return hasOwnPlayback ? SkipActionKind.Direct : SkipActionKind.NeedPlayback;
+        }
+
+        // 「切歌 N」有明确目标，绝不能被投票偷换成切当前或计票
+        if (targetPosition > 0) return SkipActionKind.Deny;
+
+        if (CanVoteSkip(policy, voteEnabled))
+        {
+            return hasOwnPlayback ? SkipActionKind.Vote : SkipActionKind.NeedPlayback;
+        }
+
+        return SkipActionKind.Deny;
+    }
+
+    /// <summary>Schema 6 迁移：只把「所有人(0)」收紧为「仅点歌人(1)」，保留显式「仅房管(2)/关闭(3)」；关闭旧版自动投票。</summary>
+    public static void MigrateSkipPolicyForSchema6(int schema, ref int skipPolicy, ref bool voteSkipEnabled)
+    {
+        if (schema >= 6) return;
+        if (skipPolicy == SkipAll) skipPolicy = SkipRequester;
+        voteSkipEnabled = false;
     }
 
     public static string SkipDeniedMessage(int policy)
@@ -292,9 +336,13 @@ internal static class DanmakuProtocol
         var cmd = root["cmd"] != null ? root["cmd"].AsString : null;
         if (string.IsNullOrEmpty(cmd)) return null;
 
-        var isGift = cmd.IndexOf("SEND_GIFT", StringComparison.Ordinal) >= 0;
-        var isGuard = cmd.IndexOf("GUARD_BUY", StringComparison.Ordinal) >= 0;
-        if (!isGift && !isGuard) return null;
+        // 精确区分明文与 *_V2：允许协议 ":后缀"，但不能用 IndexOf("SEND_GIFT") 把 SEND_GIFT_V2 当明文解出空礼物
+        var isGift = string.Equals(cmd, "SEND_GIFT", StringComparison.Ordinal) ||
+                     cmd.StartsWith("SEND_GIFT:", StringComparison.Ordinal);
+        var isGuard = string.Equals(cmd, "GUARD_BUY", StringComparison.Ordinal) ||
+                      cmd.StartsWith("GUARD_BUY:", StringComparison.Ordinal);
+        var isGiftV2 = string.Equals(cmd, "SEND_GIFT_V2", StringComparison.Ordinal);
+        if (!isGift && !isGuard && !isGiftV2) return null;
 
         var data = root["data"];
         if (data == null || data.Kind != JsonKind.Object) return null;
@@ -306,6 +354,24 @@ internal static class DanmakuProtocol
                 Kind = "up",
                 UserName = data["username"] != null ? data["username"].AsString : "",
                 GuardLevel = data["guard_level"] != null ? data["guard_level"].AsInt : 0
+            };
+        }
+
+        if (isGiftV2)
+        {
+            byte[] pb;
+            long uid; string userName, giftName; int num;
+            if (!ProtobufWire.TryGetPbBytes(data, out pb) ||
+                !ProtobufWire.TryParseGiftBroadcast(pb, out uid, out userName, out giftName, out num))
+            {
+                return null;
+            }
+            return new DanmakuGift
+            {
+                Kind = "gift",
+                UserName = userName,
+                GiftName = giftName,
+                Count = num > 0 ? num : 1
             };
         }
 
@@ -410,7 +476,8 @@ internal static class DanmakuProtocol
         var cmd = root["cmd"] != null ? (root["cmd"].AsString ?? "") : "";
         if (cmd.Length == 0) return false;
 
-        if (cmd.IndexOf("DANMU_MSG", StringComparison.Ordinal) >= 0)
+        // 精确匹配命令名（允许协议 ":后缀"），避免把 *_V2 的 protobuf 负载误按旧版明文解析
+        if (cmd == "DANMU_MSG" || cmd.StartsWith("DANMU_MSG:", StringComparison.Ordinal))
         {
             var info = root["info"];
             var user = info != null && info.Kind == JsonKind.Array && info.Count > 2 ? info[2] : null;
@@ -420,26 +487,47 @@ internal static class DanmakuProtocol
                 if (user[1] != null) userName = user[1].AsString;
             }
         }
-        else if (cmd.IndexOf("INTERACT_WORD", StringComparison.Ordinal) >= 0 ||
-                 cmd.IndexOf("SEND_GIFT", StringComparison.Ordinal) >= 0 ||
-                 cmd.IndexOf("ENTRY_EFFECT", StringComparison.Ordinal) >= 0)
+        else if (cmd == "INTERACT_WORD_V2" || cmd == "SEND_GIFT_V2")
+        {
+            var data = root["data"];
+            byte[] pb;
+            if (!ProtobufWire.TryGetPbBytes(data, out pb)) return false;
+
+            if (cmd == "INTERACT_WORD_V2")
+            {
+                int msgType;
+                if (!ProtobufWire.TryParseInteractWord(pb, out uid, out userName, out msgType)) return false;
+                userName = (userName ?? "").Trim();
+                return uid > 0 && userName.Length > 0;
+            }
+            else
+            {
+                string giftName; int num;
+                if (!ProtobufWire.TryParseGiftBroadcast(pb, out uid, out userName, out giftName, out num)) return false;
+                userName = (userName ?? "").Trim();
+                return uid > 0 || userName.Length > 0;
+            }
+        }
+        else if (cmd == "INTERACT_WORD" || cmd.StartsWith("INTERACT_WORD:", StringComparison.Ordinal))
         {
             var data = root["data"];
             if (data == null || data.Kind != JsonKind.Object) return false;
-            if (cmd.IndexOf("INTERACT_WORD", StringComparison.Ordinal) >= 0)
-            {
-                // msg_type：1=进场，2=关注，3=分享，4/5=特别关注/互关，6=点赞；未知类型不当作活跃
-                var msgType = data["msg_type"] != null ? data["msg_type"].AsInt : 0;
-                if (msgType < 1 || msgType > 6) return false;
-            }
+            var msgType = data["msg_type"] != null ? data["msg_type"].AsInt : 0;
+            if (msgType < 1 || msgType > 6) return false;
             if (data["uid"] != null) uid = data["uid"].AsLong;
             if (data["uname"] != null) userName = data["uname"].AsString;
             else if (data["username"] != null) userName = data["username"].AsString;
         }
-        else if (cmd.IndexOf("GUARD_BUY", StringComparison.Ordinal) >= 0 ||
-                 cmd.IndexOf("SUPER_CHAT_MESSAGE", StringComparison.Ordinal) >= 0)
+        else if (cmd == "SEND_GIFT" || cmd.StartsWith("SEND_GIFT:", StringComparison.Ordinal) || cmd == "ENTRY_EFFECT")
         {
-            if (cmd.IndexOf("SUPER_CHAT_MESSAGE_DELETE", StringComparison.Ordinal) >= 0) return false;
+            var data = root["data"];
+            if (data == null || data.Kind != JsonKind.Object) return false;
+            if (data["uid"] != null) uid = data["uid"].AsLong;
+            if (data["uname"] != null) userName = data["uname"].AsString;
+            else if (data["username"] != null) userName = data["username"].AsString;
+        }
+        else if (cmd == "GUARD_BUY" || cmd == "SUPER_CHAT_MESSAGE")
+        {
             var data = root["data"];
             if (data == null || data.Kind != JsonKind.Object) return false;
             if (data["uid"] != null) uid = data["uid"].AsLong;
@@ -476,12 +564,13 @@ internal static class DanmakuProtocol
         if (string.IsNullOrWhiteSpace(text)) return null;
 
         var user = info[2];
+        var hasUser = user != null && user.Kind == JsonKind.Array;
         var message = new DanmakuMessage
         {
             Text = text.Trim(),
-            Uid = user != null ? user[0].AsLong : 0,
-            UserName = user != null && user[1] != null ? user[1].AsString : "",
-            IsAdmin = user != null && user[2] != null && user[2].AsBool
+            Uid = hasUser && user.Count > 0 && user[0] != null ? user[0].AsLong : 0,
+            UserName = hasUser && user.Count > 1 && user[1] != null ? (user[1].AsString ?? "") : "",
+            IsAdmin = hasUser && user.Count > 2 && user[2] != null && user[2].AsBool
         };
 
         // 粉丝牌在 info[3]：[等级, 牌子名, 主播名, 房间号, 颜色..., 大航海类型(10)]
@@ -1018,7 +1107,14 @@ internal sealed class DanmakuClient : IDisposable
     public long ShortId { get; private set; }
 
     /// <summary>直播状态：1 = 直播中，0 = 未开播（未开播时通常收不到弹幕）。</summary>
-    public int LiveStatus { get; private set; }
+    private volatile int _liveStatus = -1;
+
+    /// <summary>房间开播状态（1=直播中，0=未开播，-1=未知）；跨 WS 线程写、UI 线程读，用 volatile 保证可见性。</summary>
+    public int LiveStatus
+    {
+        get { return _liveStatus; }
+        private set { _liveStatus = value; }
+    }
 
     /// <summary>最后一条弹幕的时间（UTC），没收到过就是 MinValue。</summary>
     public DateTime LastMessageUtc { get; private set; }
@@ -1539,6 +1635,8 @@ internal sealed class DanmakuClient : IDisposable
 
         Logger.Write("danmaku auth ok: room " + RoomId);
         SetConnected(true);
+        // 重连后顺手刷新一次开播状态，避免下播时漏收 PREPARING 导致 LiveStatus 停留在 1（影响离开跳过保守判断）
+        _ = RefreshLiveStatusAsync();
     }
 
     private void HandlePopularity(byte[] body)
@@ -1576,6 +1674,12 @@ internal sealed class DanmakuClient : IDisposable
             return;
         }
 
+        try { HandleJson(root); }
+        catch (Exception ex) { Logger.Write("danmaku handle json: " + ex.Message); }
+    }
+
+    private void HandleJson(JsonValue root)
+    {
         // 房间生命周期：重开直播后旧连接还在、但弹幕订阅会失效，主动换新连接
         if (HandleRoomLifecycle(root)) return;
 

@@ -2232,9 +2232,13 @@ internal sealed class TrayApp : ApplicationContext
     private void UpdatePermissionMenuText()
     {
         if (_permissionMenu == null) return;
+        var voteActive = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled);
+        var voteText = voteActive
+            ? _settings.VoteSkipThreshold + " 票"
+            : (_settings.VoteSkipEnabled ? "开(当前策略不生效)" : "关");
         _permissionMenu.Text = "弹幕权限：点歌 " + DescribeRequestPolicy(_settings.RequestPolicy) +
                                " / 切歌 " + DescribeSkipPolicy(_settings.SkipPolicy) +
-                               " / 投票 " + (_settings.VoteSkipEnabled ? _settings.VoteSkipThreshold + " 票" : "关");
+                               " / 投票 " + voteText;
     }
 
     private static string DescribeRequestPolicy(int policy)
@@ -2251,7 +2255,7 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem BuildVoteSkipMenu()
     {
         var menu = new ToolStripMenuItem("投票切歌");
-        var toggle = new ToolStripMenuItem("允许非点歌人投票切歌（会覆盖仅点歌人限制）", null, (_, _) => ToggleVoteSkip()) { Checked = _settings.VoteSkipEnabled };
+        var toggle = new ToolStripMenuItem("允许非点歌人投票切歌", null, (_, _) => ToggleVoteSkip());
         var threshold = new ToolStripMenuItem("通过票数");
         foreach (var value in new[] { 3, 5, 8, 10 })
         {
@@ -2259,19 +2263,31 @@ internal sealed class TrayApp : ApplicationContext
             threshold.DropDownItems.Add(new ToolStripMenuItem(v + " 票", null, (_, _) => SetVoteSkipThreshold(v)) { Tag = v });
         }
 
+        var hint = new ToolStripMenuItem("") { Enabled = false };
         menu.DropDownItems.Add(toggle);
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(threshold);
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(new ToolStripMenuItem("同一观众每首只能投一票，换歌清零") { Enabled = false });
+        menu.DropDownItems.Add(hint);
 
-        menu.DropDownOpening += (_, _) =>
+        Action refresh = () =>
         {
+            var effective = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled);
             toggle.Checked = _settings.VoteSkipEnabled;
+            toggle.Text = effective ? "允许非点歌人投票切歌（开启中）"
+                : (_settings.VoteSkipEnabled ? "允许非点歌人投票切歌（当前策略下不生效）" : "允许非点歌人投票切歌（默认关闭）");
+            menu.Text = effective
+                ? "投票切歌：开启（" + _settings.VoteSkipThreshold + " 票，无权限观众可投票）"
+                : (_settings.VoteSkipEnabled ? "投票切歌：已勾选但当前策略不生效" : "投票切歌：关闭（默认非点歌人不能切歌）");
+            hint.Text = effective
+                ? "注意：开启后非点歌人凑够票数可切歌（覆盖仅点歌人限制）"
+                : (_settings.VoteSkipEnabled ? "说明：仅房管/关闭策略下投票不生效" : "说明：仅房管/关闭策略下投票也不生效");
             foreach (ToolStripMenuItem item in threshold.DropDownItems)
                 item.Checked = (int)item.Tag == _settings.VoteSkipThreshold;
-            menu.Text = "投票切歌（覆盖非点歌人限制）：" + (_settings.VoteSkipEnabled ? _settings.VoteSkipThreshold + " 票" : "关闭");
         };
+        refresh();
+        menu.DropDownOpening += (_, _) => refresh();
         return menu;
     }
 
@@ -2306,14 +2322,26 @@ internal sealed class TrayApp : ApplicationContext
         if (!DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled)) return false;
         if (!HasOwnPlayback)
         {
-            ShowOverlayToast("当前不是应用内播放，无法投票切歌");
+            if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
+            {
+                _lastSkipNoticeUtc = DateTime.UtcNow;
+                ShowOverlayToast("当前不是应用内播放，无法投票切歌");
+            }
             return true;
         }
 
         var key = VoteUserKey(message);
         if (key.Length == 0) return false;
-        // 切歌/换歌过渡期（还没有推送新歌）不计票，避免票串到下一首
-        if (_voteSkipSongKey.Length == 0) return true;
+        // 切歌/换歌过渡期（还没有推送新歌）不计票，避免票串到下一首；给出限流提示避免观众疑惑
+        if (_voteSkipSongKey.Length == 0)
+        {
+            if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
+            {
+                _lastSkipNoticeUtc = DateTime.UtcNow;
+                ShowOverlayToast("正在切换歌曲，请稍后再投票");
+            }
+            return true;
+        }
 
         var now = DateTime.UtcNow;
         int count;
@@ -2359,7 +2387,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.DropDownItems.Add(admin);
         menu.DropDownItems.Add(off);
         menu.DropDownItems.Add(new ToolStripSeparator());
-        menu.DropDownItems.Add(new ToolStripMenuItem("默认仅点歌人可切；若显式开启「投票切歌」，非点歌人可通过投票切当前歌") { Enabled = false });
+        menu.DropDownItems.Add(new ToolStripMenuItem("默认仅点歌人可切；显式开启「投票切歌」后非点歌人可凑票切当前歌（仅房管/关闭下投票不生效）") { Enabled = false });
 
         menu.DropDownOpening += (_, _) =>
         {
@@ -2431,7 +2459,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private ToolStripMenuItem BuildMaxPerRequesterMenu()
     {
-        var menu = new ToolStripMenuItem("");
+        var menu = new ToolStripMenuItem("每人点歌上限：" + (_settings.MaxPerRequester == 0 ? "不限" : _settings.MaxPerRequester + " 首（含正在播放）"));
         menu.DropDownOpening += (_, _) =>
         {
             menu.DropDownItems.Clear();
@@ -2477,22 +2505,29 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Write("max per requester: " + _settings.MaxPerRequester);
     }
 
-    private static readonly int[] AwayMinutesPresets = { 5, 10, 15, 30, 60 };
+    private static readonly int[] AwayMinutesPresets = { 15, 30, 60, 90, 120 };
 
     private ToolStripMenuItem BuildAwaySkipMenu()
     {
-        var menu = new ToolStripMenuItem("");
-        menu.DropDownOpening += (_, _) =>
+        var menu = new ToolStripMenuItem("点歌人不在直播间");
+        Action refreshTitle = () =>
         {
-            menu.DropDownItems.Clear();
             menu.Text = "点歌人不在直播间：" + (_settings.SkipWhenRequesterAway
                 ? "播放前跳过（" + _settings.RequesterAwayMinutes + " 分钟无互动）"
                 : "不跳过");
+        };
+        refreshTitle();
+
+        menu.DropDownOpening += (_, _) =>
+        {
+            refreshTitle();
+            menu.DropDownItems.Clear();
 
             menu.DropDownItems.Add(new ToolStripMenuItem("播放前跳过不在直播间的点歌人", null, (_, _) =>
             {
                 _settings.SkipWhenRequesterAway = !_settings.SkipWhenRequesterAway;
                 _settings.Save();
+                refreshTitle();
             }) { Checked = _settings.SkipWhenRequesterAway });
 
             menu.DropDownItems.Add(new ToolStripSeparator());
@@ -2500,7 +2535,8 @@ internal sealed class TrayApp : ApplicationContext
             foreach (var minutes in AwayMinutesPresets)
             {
                 var value = minutes;
-                ttl.DropDownItems.Add(new ToolStripMenuItem(minutes + " 分钟", null, (_, _) => SetRequesterAwayMinutes(value))
+                var label = minutes == 60 ? "60 分钟（默认）" : minutes + " 分钟";
+                ttl.DropDownItems.Add(new ToolStripMenuItem(label, null, (_, _) => { SetRequesterAwayMinutes(value); refreshTitle(); })
                 {
                     Checked = _settings.RequesterAwayMinutes == value
                 });
@@ -2508,7 +2544,7 @@ internal sealed class TrayApp : ApplicationContext
             ttl.DropDownItems.Add(new ToolStripMenuItem("自定义…", null, (_, _) =>
             {
                 string text;
-                using (var dialog = new PromptDialog("判定离开时间", "输入多少分钟没有进场/弹幕/礼物/互动视为不在直播间（3-120）",
+                using (var dialog = new PromptDialog("判定离开时间", "输入多少分钟没有进场/弹幕/礼物/互动视为不在直播间（3-120，默认 60）",
                            _settings.RequesterAwayMinutes.ToString()))
                 {
                     if (dialog.ShowDialog(_hud) != DialogResult.OK) return;
@@ -2522,11 +2558,13 @@ internal sealed class TrayApp : ApplicationContext
                     return;
                 }
                 SetRequesterAwayMinutes(value);
+                refreshTitle();
             }));
             menu.DropDownItems.Add(ttl);
 
             menu.DropDownItems.Add(new ToolStripSeparator());
-            menu.DropDownItems.Add(new ToolStripMenuItem("提示：B 站不推送普通离场事件，按互动估算；未连接直播间不跳过") { Enabled = false });
+            menu.DropDownItems.Add(new ToolStripMenuItem("说明：B 站不推普通离场，按互动估算；未连接/未开播不跳") { Enabled = false });
+            menu.DropDownItems.Add(new ToolStripMenuItem("注意：人在但长时间无互动也会超时被跳；回来互动后不跳") { Enabled = false });
         };
         return menu;
     }
@@ -3407,9 +3445,9 @@ internal sealed class TrayApp : ApplicationContext
         {
             _presenceRoomId = roomId;
             _viewerPresence.Reset();
+            _voteSkip.Reset();
+            _voteSkipSongKey = "";
         }
-        _voteSkip.Reset();
-        _voteSkipSongKey = "";
 
         // 换房间/重连时不残留上一个直播间的 SC（昵称/内容/长时长都不该跨房间）
         if (_superChats.Count > 0)
@@ -3515,11 +3553,7 @@ internal sealed class TrayApp : ApplicationContext
     private void OnLiveConnectionChanged(bool connected)
     {
         if (_danmaku == null) return;
-        if (!connected)
-        {
-            _voteSkip.Reset();
-            _voteSkipSongKey = "";
-        }
+        // 断连/自动重连期间保留投票与歌曲 key：换歌仍由 PushOwnState 的 key 变化清零，避免恢复窗口静默丢票
 
         if (connected)
         {
@@ -3700,10 +3734,12 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        // 付费留言跳过普通权限/冷却/去重；队列满时允许少量溢出，避免付费置顶被拒绝
-        var result = _queue.Enqueue(request, ignoreLimits: true, allowOverflow: true);
+        // 付费留言跳过普通权限/冷却/去重与每人上限；队列满时允许少量溢出，避免付费已扣款却被配额拒绝
+        var result = _queue.Enqueue(request, ignoreLimits: true, allowOverflow: true, ignoreRequesterLimit: true);
         if (!result.Accepted)
         {
+            _lastRequestResult = "付费留言点歌未加入：" + result.Message + "（" + sc.UserName + "）";
+            Logger.Write("superchat request rejected: " + sc.UserName + " uid=" + sc.Uid + " | " + result.Message);
             ShowOverlayToast("付费留言点歌未加入：" + result.Message);
             return;
         }
@@ -3945,45 +3981,57 @@ internal sealed class TrayApp : ApplicationContext
 
         var policy = _settings.SkipPolicy;
 
-        if (policy == DanmakuPermissions.SkipOff && !message.IsLocalTest)
-        {
-            Logger.Write("danmaku skip: disabled | " + message.UserName);
-            return true;
-        }
-
         // 用「已真正起播」的队列项判断点歌人；正在解析的下一首或默认歌单不算点歌人正在播的歌
         var playingQueueItem = _playingFromQueue && _currentOwnEntry != null && _currentOwnEntry.Started
             ? _currentOwnEntry.QueueItem
             : null;
         var ownerUid = playingQueueItem != null && playingQueueItem.Request != null ? playingQueueItem.Request.RequesterUid : 0;
-        var isRequester = DanmakuPermissions.IsOwner(ownerUid, message.Uid);
 
-        // 房管永远可以切全部；普通观众按权限设置判断；本地测试消息不受限制
-        if (!message.IsLocalTest && !DanmakuPermissions.CanSkip(policy, message.IsAdmin, isRequester))
+        var action = DanmakuPermissions.EvaluateSkip(policy, _settings.VoteSkipEnabled, message.IsAdmin, message.IsLocalTest,
+            playingQueueItem != null, ownerUid, message.Uid, targetPosition, HasOwnPlayback);
+
+        if (action == SkipActionKind.Disabled)
         {
-            // 「切歌 5」是明确目标，不能被投票偷换成切当前；直接按权限拒绝
-            if (targetPosition > 0)
-            {
-                var denyReason = DanmakuPermissions.SkipDeniedMessage(policy);
-                _lastRequestResult = "切歌被拒绝（" + denyReason + "）：" + message.UserName;
-                ShowOverlayToast(denyReason);
-                Logger.Write("danmaku skip-to denied (" + denyReason + ") | " + message.UserName + " target=" + targetPosition);
-                return true;
-            }
+            Logger.Write("danmaku skip: disabled | " + message.UserName);
+            return true;
+        }
 
-            // 没有切歌权限的观众：改为投票，票数够了才切
-            if (TryVoteSkip(message)) return true;
-
-            var reason = DanmakuPermissions.SkipDeniedMessage(policy);
+        if (action == SkipActionKind.Deny)
+        {
+            var denyReason = DanmakuPermissions.SkipDeniedMessage(policy);
+            if (denyReason.Length == 0) denyReason = "当前权限不允许你切这首歌";
             if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
             {
                 _lastSkipNoticeUtc = DateTime.UtcNow;
-                _lastRequestResult = "切歌被拒绝（" + reason + "）：" + message.UserName;
-                LiveNotify("切歌被拒绝", reason + "：" + message.UserName, ToolTipIcon.Info);
-                ShowOverlayToast(reason);
+                _lastRequestResult = "切歌被拒绝（" + denyReason + "）：" + message.UserName;
+                ShowOverlayToast(denyReason);
+                if (targetPosition <= 0) LiveNotify("切歌被拒绝", denyReason + "：" + message.UserName, ToolTipIcon.Info);
             }
-            Logger.Write("danmaku skip: denied (" + reason + ") | " + message.UserName + " uid=" + message.Uid +
-                         " admin=" + message.IsAdmin + " owner=" + ownerUid);
+            Logger.Write("danmaku skip denied (" + denyReason + ") | " + message.UserName + " uid=" + message.Uid +
+                         " admin=" + message.IsAdmin + " owner=" + ownerUid + " target=" + targetPosition);
+            return true;
+        }
+
+        // 没有直接切歌权限、但显式开启了投票切歌：累计投票，票数够了才切
+        if (action == SkipActionKind.Vote)
+        {
+            if (TryVoteSkip(message)) return true;
+            var reason = DanmakuPermissions.SkipDeniedMessage(policy);
+            if (reason.Length == 0) reason = "当前权限不允许你切歌";
+            ShowOverlayToast(reason);
+            Logger.Write("danmaku skip: vote rejected (no voter key) | " + message.UserName);
+            return true;
+        }
+
+        if (action == SkipActionKind.NeedPlayback)
+        {
+            if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
+            {
+                _lastSkipNoticeUtc = DateTime.UtcNow;
+                _lastRequestResult = "切歌未执行：当前没有在播放的歌曲";
+                ShowOverlayToast("当前没有在播放的歌曲");
+            }
+            Logger.Write("danmaku skip: nothing playing | " + message.UserName);
             return true;
         }
 
@@ -3991,12 +4039,6 @@ internal sealed class TrayApp : ApplicationContext
         if ((DateTime.UtcNow - _lastSkipCommandUtc).TotalSeconds < 3)
         {
             Logger.Write("danmaku skip: throttled | " + message.UserName);
-            return true;
-        }
-
-        if (!HasOwnPlayback)
-        {
-            Logger.Write("danmaku skip: nothing playing | " + message.UserName);
             return true;
         }
 
@@ -4278,12 +4320,7 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
-        item.Title = song.Title;
-        item.Artist = song.Artist;
-        item.ResolvedUrl = song.AudioUrl;
-        item.Duration = song.Duration;
-        item.SourceLabel = song.SourceLabel;
-        item.Resolved = true;
+        item.ApplyResolved(song);
 
         // 起播前最后确认一次点歌人是否还在直播间：排队期间临时离开、起播前回来了则正常播放不跳过
         if (ShouldSkipForAwayRequester(item))
@@ -4352,14 +4389,12 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>点歌人是否被判定为不在直播间。未连接弹幕/未开播/未观测到点歌人时不跳过，避免误判。</summary>
     private bool ShouldSkipForAwayRequester(QueueItem item)
     {
-        if (!_settings.SkipWhenRequesterAway) return false;
         if (item == null || item.Request == null) return false;
-
         var client = _danmaku;
-        if (client == null || !client.IsConnected || client.LiveStatus != 1) return false;
-
-        var maxAge = TimeSpan.FromMinutes(Math.Max(3, Math.Min(120, _settings.RequesterAwayMinutes)));
-        return !_viewerPresence.IsPresent(item.Request.RequesterUid, item.Request.Requester, DateTime.UtcNow, maxAge);
+        return AwaySkipPolicy.ShouldSkip(_settings.SkipWhenRequesterAway,
+            client != null && client.IsConnected, client != null ? client.LiveStatus : -1,
+            item.Request.RequesterUid, item.Request.Requester, _viewerPresence,
+            DateTime.UtcNow, _settings.RequesterAwayMinutes);
     }
 
     private static string ExtractVideoBvid(QueueItem item, ResolvedSong song)
@@ -4380,16 +4415,17 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (item == null) return;
 
+        string previewTitle = null, previewArtist = null, previewLabel = null;
         if (!item.Resolved)
         {
             try
             {
                 var preview = await Task.Run(() => SongResolvers.Preview(item.Request));
-                if (preview != null && !string.IsNullOrWhiteSpace(preview.Title))
+                if (preview != null)
                 {
-                    item.Title = preview.Title;
-                    item.Artist = preview.Artist;
-                    item.SourceLabel = preview.SourceLabel;
+                    previewTitle = preview.Title;
+                    previewArtist = preview.Artist;
+                    previewLabel = preview.SourceLabel;
                 }
             }
             catch (Exception ex)
@@ -4400,6 +4436,9 @@ internal sealed class TrayApp : ApplicationContext
 
         _ui.Post(_ =>
         {
+            // 与正式解析同在 UI 线程执行：迟到的预览绝不能覆盖已正式解析/正在播放的 QueueItem 元数据
+            item.ApplyPreview(previewTitle, previewArtist, previewLabel);
+
             // 解析出正式歌名后回写 SC 横幅上的「已点歌」
             if (item.SourceSuperChatId != 0)
             {
@@ -6026,6 +6065,7 @@ internal sealed class TrayApp : ApplicationContext
         // 视频跟随模式：直接用原 bvid 让 overlay 重开，不必等音频直链
         if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
         {
+            if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
             entry.Started = true;
             _ownPlayedCount++;
             StartVideoPlayback(entry.Song);
@@ -6049,6 +6089,8 @@ internal sealed class TrayApp : ApplicationContext
 
         if (generation != _playGeneration) return true;
         if (fresh != null) entry.Song = fresh;
+        // 历史回退/前进重解析后同步 QueueItem（跨平台回退时当前行平台/歌名与实际播放保持一致）
+        if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
         _activeSong = entry.Song;
 
         if (entry.Song == null || string.IsNullOrWhiteSpace(entry.Song.AudioUrl))

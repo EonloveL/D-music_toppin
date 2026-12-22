@@ -72,6 +72,28 @@ internal sealed class QueueItem
     {
         get { return Request != null ? Request.Requester : ""; }
     }
+
+    /// <summary>正式解析/历史重解析后回写实际播放元数据；预览结果不得走此方法。</summary>
+    public void ApplyResolved(ResolvedSong song)
+    {
+        if (song == null) return;
+        Title = song.Title ?? "";
+        Artist = song.Artist ?? "";
+        SourceLabel = song.SourceLabel ?? "";
+        ResolvedUrl = song.AudioUrl ?? "";
+        Duration = song.Duration;
+        Resolved = true;
+    }
+
+    /// <summary>仅当尚未正式解析（Resolved=false）时应用预览元数据；返回是否写入。需与正式解析同在 UI 线程执行。</summary>
+    public bool ApplyPreview(string title, string artist, string sourceLabel)
+    {
+        if (Resolved || string.IsNullOrWhiteSpace(title)) return false;
+        Title = title;
+        Artist = artist ?? "";
+        SourceLabel = sourceLabel ?? "";
+        return true;
+    }
 }
 
 /// <summary>
@@ -85,7 +107,10 @@ internal sealed class RequestQueue
     private readonly Dictionary<string, DateTime> _userLastUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
     public int MaxSize { get; set; } = 20;
-    /// <summary>同一观众在待播 + 正在播放里最多占几首；0 = 不限（由 AppSettings 默认设为 3）。</summary>
+    /// <summary>
+    /// 同一观众在待播 + 正在播放里最多占几首；0 = 不限（由 AppSettings 默认设为 3）。
+    /// 豁免由 ignoreRequesterLimit 调用方控制（付费 SC、升级恢复、本地测试）；主播手动「上一首」产生的前进暂存栈不占用本队列统计。
+    /// </summary>
     public int MaxPerRequester { get; set; }
     public TimeSpan UserCooldown { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan SongCooldown { get; set; } = TimeSpan.FromMinutes(5);
@@ -229,10 +254,10 @@ internal sealed class RequestQueue
         return _items.Count > 0 ? _items[0] : null;
     }
 
-    /// <summary>取下一首并出队，成为当前播放项。</summary>
+    /// <summary>取下一首并出队，成为当前播放项；要求先 ClearCurrent()（Current 非空时不覆盖、返回 null）。</summary>
     public QueueItem TakeNext()
     {
-        if (_items.Count == 0) return null;
+        if (_items.Count == 0 || Current != null) return null;
 
         var item = _items[0];
         _items.RemoveAt(0);
@@ -250,12 +275,14 @@ internal sealed class RequestQueue
         RaiseChanged();
     }
 
-    /// <summary>回退到队列里已经播放过的一首：恢复 Current 用于去重，不重新入队。</summary>
-    public void RestoreCurrent(QueueItem item)
+    /// <summary>回退到队列里已经播放过的一首：恢复 Current 用于去重，不重新入队；Current 非空时不覆盖。</summary>
+    public bool RestoreCurrent(QueueItem item)
     {
+        if (item == null || Current != null) return false;
         Current = item;
-        CurrentSinceUtc = item == null ? (DateTime?)null : DateTime.UtcNow;
+        CurrentSinceUtc = DateTime.UtcNow;
         RaiseChanged();
+        return true;
     }
 
     /// <summary>按队列序号（1 起，和托盘列表一致）移除还没轮到的歌；成功返回被移除的项。</summary>

@@ -776,9 +776,14 @@ internal sealed class OverlayServer : IDisposable
         {
             Logger.Write("overlay lyrics state: " + ex.Message);
         }
-        if (state == null) state = new OverlayState();
+        return BuildLyricsStateJson(state ?? new OverlayState(), LyricsService.Snapshot());
+    }
 
-        var snap = LyricsService.Snapshot();
+    /// <summary>歌词轮询状态 JSON（纯序列化，供 CurrentLyricsJson 与离线测试共用）。</summary>
+    internal static string BuildLyricsStateJson(OverlayState state, LyricsSnapshot snap)
+    {
+        if (state == null) state = new OverlayState();
+        if (snap == null) snap = new LyricsSnapshot();
         var builder = new StringBuilder();
         builder.Append('{');
         OverlayState.AppendString(builder, "key", snap.Key);
@@ -1549,7 +1554,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
         }
         return;
       }
-      if(mtPv !== '13'){ try { sessionStorage.setItem('mt_pv','13'); } catch(e) {} }
+      if(mtPv !== String(st.pageVersion)){ try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {} }
     }
     var lf=Number(st && st.lyricFontScale); if(!isFinite(lf) || lf<=0) lf=100;
     document.documentElement.style.setProperty('--lyric-scale',(lf/100).toFixed(3));
@@ -1686,11 +1691,13 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var qTotal = Number(st.pendingQueueCount);
     if(!isFinite(qTotal) || qTotal < pendingRendered) qTotal = pendingRendered;
 
-    var qSig = qVisible + '|' + qCorner + '|' + qScale.toFixed(3) + '|' + qTotal;
+    // 用 JSON 数组序列化做签名，避免歌名/昵称里含 |、~ 等分隔符造成签名碰撞不刷新
+    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal];
     for(var qi=0; qi<queueItems.length; qi++){
-      qSig += '|' + (queueItems[qi].current?'C':'P') + (queueItems[qi].title||'') + '~' + (queueItems[qi].requester||'') +
-              '~' + (queueItems[qi].platform||'') + '~' + (queueItems[qi].pinned?'1':'0');
+      qSigParts.push(queueItems[qi].current?1:0, queueItems[qi].title||'', queueItems[qi].requester||'',
+                     queueItems[qi].platform||'', queueItems[qi].pinned?1:0);
     }
+    var qSig = JSON.stringify(qSigParts);
     if(qSig === owQueueSig) return;
     owQueueSig = qSig;
 

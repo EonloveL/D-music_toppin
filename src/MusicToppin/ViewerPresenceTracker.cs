@@ -20,6 +20,7 @@ internal sealed class ViewerPresenceTracker
         }
     }
 
+    /// <summary>UID 优先：有 UID 只写 UID 表（不受同名观众影响）；无 UID 才写昵称兜底表（比较器忽略大小写）。</summary>
     public void Observe(long uid, string userName, DateTime utcNow)
     {
         var name = (userName ?? "").Trim();
@@ -35,30 +36,27 @@ internal sealed class ViewerPresenceTracker
             }
 
             if (uid > 0) _byUid[uid] = utcNow;
-            if (name.Length > 0) _byName[name.ToLowerInvariant()] = utcNow;
+            else _byName[name] = utcNow;
         }
     }
 
-    /// <summary>未观测过视为「保守在线」；已观测按最近一次观测距 now 是否超过 maxAge 判断。</summary>
+    /// <summary>未观测过视为「保守在线」；有 UID 只按 UID 判定，无 UID 才按昵称兜底；未来时间戳保守按在线。</summary>
     public bool IsPresent(long uid, string userName, DateTime utcNow, TimeSpan maxAge)
     {
         lock (_gate)
         {
-            var hasRecord = false;
+            bool hasRecord;
             var last = DateTime.MinValue;
-            DateTime t;
 
-            if (uid > 0 && _byUid.TryGetValue(uid, out t))
+            if (uid > 0)
             {
-                hasRecord = true;
-                last = t;
+                hasRecord = _byUid.TryGetValue(uid, out last);
             }
-
-            var name = (userName ?? "").Trim();
-            if (name.Length > 0 && _byName.TryGetValue(name.ToLowerInvariant(), out t))
+            else
             {
-                hasRecord = true;
-                if (t > last) last = t;
+                var name = (userName ?? "").Trim();
+                hasRecord = name.Length > 0 && _byName.TryGetValue(name, out last);
+                if (!hasRecord) return true;
             }
 
             if (!hasRecord) return true;
@@ -67,5 +65,19 @@ internal sealed class ViewerPresenceTracker
             var age = utcNow - last;
             return age <= maxAge;
         }
+    }
+}
+
+/// <summary>点歌人离开跳过的纯策略：只有开关开启、弹幕已连接且正在开播、且已观测超过 TTL 才跳过。</summary>
+internal static class AwaySkipPolicy
+{
+    public static bool ShouldSkip(bool settingEnabled, bool isConnected, int liveStatus, long uid, string userName,
+        ViewerPresenceTracker tracker, DateTime utcNow, int ttlMinutes)
+    {
+        if (!settingEnabled || tracker == null) return false;
+        if (!isConnected || liveStatus != 1) return false;
+
+        var minutes = Math.Max(3, Math.Min(120, ttlMinutes));
+        return !tracker.IsPresent(uid, userName, utcNow, TimeSpan.FromMinutes(minutes));
     }
 }

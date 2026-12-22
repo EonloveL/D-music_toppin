@@ -159,8 +159,8 @@ internal sealed class AppSettings
     /// <summary>点歌人不在直播间（按近期互动估算）时，播放前跳过其歌曲。默认开启，未连接/未开播不跳。</summary>
     public bool SkipWhenRequesterAway = true;
 
-    /// <summary>多久没有进场/弹幕/礼物/互动视为离开（分钟，3-120）。</summary>
-    public int RequesterAwayMinutes = 15;
+    /// <summary>多久没有进场/弹幕/礼物/互动视为离开（分钟，3-120）。默认 60，降低安静听歌观众被误判的概率。</summary>
+    public int RequesterAwayMinutes = 60;
 
 
     /// <summary>弹幕撤回队列权限：0 = 所有人，1 = 仅本人（默认，房管可撤全部），2 = 关闭。</summary>
@@ -296,7 +296,7 @@ internal sealed class AppSettings
                 s.VoteSkipThreshold = Math.Max(2, Math.Min(20, ReadInt(key, "VoteSkipThreshold", 5)));
                 s.MaxPerRequester = Math.Max(0, Math.Min(50, ReadInt(key, "MaxPerRequester", 3)));
                 s.SkipWhenRequesterAway = ReadInt(key, "SkipWhenRequesterAway", 1) == 1;
-                s.RequesterAwayMinutes = Math.Max(3, Math.Min(120, ReadInt(key, "RequesterAwayMinutes", 15)));
+                s.RequesterAwayMinutes = Math.Max(3, Math.Min(120, ReadInt(key, "RequesterAwayMinutes", 60)));
                 s.DisableMediaKeys = ReadInt(key, "DisableMediaKeys", 0) == 1;
                 s.DefaultPlaylistSource = ReadInt(key, "DefaultPlaylistSource", 0);
                 if (s.DefaultPlaylistSource < 0 || s.DefaultPlaylistSource > 2) s.DefaultPlaylistSource = 0;
@@ -363,13 +363,9 @@ internal sealed class AppSettings
                 else if (s.SkipPolicy == 0) s.SkipPolicy = 1;
             }
 
-            // v1.11.5：默认严格「非点歌人不能切当前歌」；旧版默认开启的自动投票切歌改为显式开启，
-            // 避免普通观众发「切歌」未直接切歌但触发投票绕过仅点歌人限制。
-            if (s.Schema < 6)
-            {
-                s.SkipPolicy = DanmakuPermissions.SkipRequester;
-                s.VoteSkipEnabled = false;
-            }
+            // v1.11.5：把「所有人」收紧为「仅点歌人」，保留显式「仅房管/关闭」不放宽；
+            // 旧版默认开启的自动投票切歌改为显式开启，避免非点歌人发「切歌」自动触发投票绕过仅点歌人限制。
+            DanmakuPermissions.MigrateSkipPolicyForSchema6(s.Schema, ref s.SkipPolicy, ref s.VoteSkipEnabled);
 
             // v1.4：旧 Compact 已在读取时映射成 Style；这里统一落盘
             Logger.Write("settings migrated: style=" + s.Style + " request=" + s.RequestPolicy +

@@ -151,6 +151,61 @@ namespace MusicToppin.Tests
             limitQ.MaxPerRequester = 0;
             TestRun.Check(limitQ.Enqueue(Parse("点歌 不限", "老板", 501)).Accepted, "每人上限：设为 0 时不限制");
 
+            // 豁免分离：ignoreLimits=true 只跳过冷却/去重，不豁免每人上限（除非显式 ignoreRequesterLimit）
+            var sepQ = new RequestQueue { MaxSize = 30, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxPerRequester = 2 };
+            TestRun.Check(sepQ.Enqueue(Parse("点歌 一", "观众", 601)).Accepted &&
+                          sepQ.Enqueue(Parse("点歌 二", "观众", 601)).Accepted, "豁免分离：上限内两首入队");
+            var onlyIgnoreCooldown = sepQ.Enqueue(Parse("点歌 三", "观众", 601), ignoreLimits: true, allowOverflow: true);
+            TestRun.Check(!onlyIgnoreCooldown.Accepted && onlyIgnoreCooldown.Reason == QueueRejectReason.RequesterLimit,
+                "豁免分离：ignoreLimits=true 但未传 ignoreRequesterLimit 仍受每人上限约束");
+            TestRun.Check(sepQ.Enqueue(Parse("点歌 三", "观众", 601), ignoreLimits: true, allowOverflow: true, ignoreRequesterLimit: true).Accepted,
+                "豁免分离：显式 ignoreRequesterLimit=true（如付费 SC/恢复队列）豁免每人上限");
+
+            // 身份匹配：无 uid 昵称 trim + 忽略大小写合并；同 uid 改名合并；不同 uid 同名分开
+            var idQ = new RequestQueue { MaxSize = 30, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxPerRequester = 2 };
+            TestRun.Check(idQ.Enqueue(Parse("点歌 甲1", "  Alice ", 0)).Accepted &&
+                          idQ.Enqueue(Parse("点歌 甲2", "alice", 0)).Accepted &&
+                          !idQ.Enqueue(Parse("点歌 甲3", "ALICE", 0)).Accepted,
+                "每人上限身份：uid=0 时昵称 trim+忽略大小写合并计数");
+            TestRun.Check(idQ.Enqueue(Parse("点歌 甲4", "Alice", 777)).Accepted &&
+                          idQ.Enqueue(Parse("点歌 甲5", "Alice改昵称", 777)).Accepted &&
+                          !idQ.Enqueue(Parse("点歌 甲6", "Alice再改名", 777)).Accepted,
+                "每人上限身份：有 uid 时按 uid 合并，改名不影响、不受同名 uid=0 记录影响");
+
+            // RemoveAt 释放配额（1 起序号：RemoveAt(2) 移除 _items[1] 的甲2 后，n:alice 只剩甲1 一首，可再点一首）
+            TestRun.Check(idQ.RemoveAt(2) != null &&
+                          idQ.Enqueue(Parse("点歌 甲7", "ALICE", 0)).Accepted,
+                "每人上限：移除待播项后释放配额");
+
+            // RemoveByRequesterUid 释放配额
+            var relQ = new RequestQueue { MaxSize = 30, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxPerRequester = 2 };
+            relQ.Enqueue(Parse("点歌 A1", "某人", 888));
+            relQ.Enqueue(Parse("点歌 A2", "某人", 888));
+            relQ.Enqueue(Parse("点歌 B1", "别人", 889));
+            TestRun.Check(relQ.RemoveByRequesterUid(888) != null &&
+                          relQ.Enqueue(Parse("点歌 A3", "某人", 888)).Accepted,
+                "每人上限：按 uid 撤回待播后释放配额");
+
+            // RestoreCurrent 计入配额
+            var restoreQ = new RequestQueue { MaxSize = 30, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxPerRequester = 1 };
+            var one = restoreQ.Enqueue(Parse("点歌 唯一", "独秀", 999)).Item;
+            restoreQ.TakeNext();
+            restoreQ.ClearCurrent();
+            TestRun.Check(restoreQ.RestoreCurrent(one) && restoreQ.Count == 0 &&
+                          !restoreQ.Enqueue(Parse("点歌 第二首", "独秀", 999)).Accepted,
+                "每人上限：RestoreCurrent 恢复的 Current 同样计入配额");
+
+            // 升级恢复队列模拟：同一观众 5 首全部恢复（豁免上限不被截断），恢复后新点歌仍受上限约束
+            var restoreAll = new RequestQueue { MaxSize = 20, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero, MaxPerRequester = 3 };
+            for (var i = 1; i <= 5; i++)
+            {
+                TestRun.Check(restoreAll.Enqueue(Parse("点歌 旧" + i, "老观众", 606), ignoreLimits: true, ignoreRequesterLimit: true).Accepted,
+                    "升级恢复：第 " + i + " 首旧队列项豁免上限恢复");
+            }
+            restoreAll.TakeNext();
+            TestRun.Check(restoreAll.Count == 4 && !restoreAll.Enqueue(Parse("点歌 新", "老观众", 606)).Accepted,
+                "升级恢复：5 首全部保留不截断，恢复后该观众新增点歌仍受每人 3 首限制");
+
             var loose = new RequestQueue { MaxSize = 5, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.Zero };
             TestRun.Check(loose.Enqueue(Parse("点歌 起风了", "观众A", 4001)).Accepted, "冷却为 0 时可重复点");
             TestRun.Check(loose.Enqueue(Parse("点歌 起风了", "观众A", 4001)).Accepted, "冷却为 0 时同用户可连点");

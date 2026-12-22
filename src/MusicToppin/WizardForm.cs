@@ -774,7 +774,7 @@ internal sealed class WizardForm : Form
         AddRich(box, "切歌 / 换歌 / 下一首 / 跳过", _mono, BodyInk);
         AddRich(box, "权限为「仅点歌人」时：普通观众只能切自己点的歌；房管可以切全部。", _body, BodyInk);
         AddRich(box, "权限为「仅房管」时：只有带房管标识的观众可以切。", _body, BodyInk);
-        AddRich(box, "投票切歌：无切歌权限的观众发「切歌」会累计不同观众，默认 5 票通过（托盘「弹幕权限 → 投票切歌」可调）。", _body, BodyInk);
+        AddRich(box, "投票切歌：功能默认关闭；开启后无切歌权限的观众发「切歌」会累计不同观众，默认 5 票通过（仅房管/关闭策略下不生效；托盘「弹幕权限 → 投票切歌」可调）。", _body, BodyInk);
         AddRich(box, "", _body, BodyInk);
 
         AddRich(box, "撤回还没轮到的歌", _h2, Ink);
