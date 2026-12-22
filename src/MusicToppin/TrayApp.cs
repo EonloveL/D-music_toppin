@@ -2233,11 +2233,9 @@ internal sealed class TrayApp : ApplicationContext
     private void UpdatePermissionMenuText()
     {
         if (_permissionMenu == null) return;
-        var voteActive = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled) &&
-                         _settings.SkipPolicy != DanmakuPermissions.SkipAll;
-        var voteText = _settings.SkipPolicy == DanmakuPermissions.SkipAll
-            ? "无需(所有人可切)"
-            : (voteActive ? _settings.VoteSkipThreshold + " 票" : (_settings.VoteSkipEnabled ? "开(当前策略不生效)" : "关"));
+        var voteText = DanmakuPermissions.IsVoteSkipActive(_settings.SkipPolicy)
+            ? "开(" + _settings.VoteSkipThreshold + " 票)"
+            : "关";
         _permissionMenu.Text = "弹幕权限：点歌 " + DescribeRequestPolicy(_settings.RequestPolicy) +
                                " / 切歌 " + DescribeSkipPolicy(_settings.SkipPolicy) +
                                " / 投票 " + voteText;
@@ -2257,7 +2255,6 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem BuildVoteSkipMenu()
     {
         var menu = new ToolStripMenuItem("投票切歌");
-        var toggle = new ToolStripMenuItem("允许非点歌人投票切歌", null, (_, _) => ToggleVoteSkip());
         var threshold = new ToolStripMenuItem("通过票数");
         foreach (var value in new[] { 3, 5, 8, 10 })
         {
@@ -2266,29 +2263,25 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         var hint = new ToolStripMenuItem("") { Enabled = false };
-        menu.DropDownItems.Add(toggle);
-        menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(threshold);
         menu.DropDownItems.Add(new ToolStripSeparator());
-        menu.DropDownItems.Add(new ToolStripMenuItem("同一观众每首只能投一票，换歌清零") { Enabled = false });
+        menu.DropDownItems.Add(new ToolStripMenuItem("同一观众每播放周期只能投一票，换歌/重播清零") { Enabled = false });
+        menu.DropDownItems.Add(new ToolStripMenuItem("投票随切歌模式开关，无需单独开关") { Enabled = false });
         menu.DropDownItems.Add(hint);
 
         Action refresh = () =>
         {
-            var skipAll = _settings.SkipPolicy == DanmakuPermissions.SkipAll;
-            var effective = DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled) && !skipAll;
-            toggle.Checked = _settings.VoteSkipEnabled;
-            toggle.Text = skipAll ? "允许非点歌人投票切歌（当前所有人可直接切歌）"
-                : (effective ? "允许非点歌人投票切歌（开启中）"
-                : (_settings.VoteSkipEnabled ? "允许非点歌人投票切歌（当前策略下不生效）" : "允许非点歌人投票切歌（默认关闭）"));
-            menu.Text = skipAll
-                ? "投票切歌：所有人可直接切歌（投票不触发）"
-                : (effective ? "投票切歌：开启（" + _settings.VoteSkipThreshold + " 票，非点歌人可投票）"
-                : (_settings.VoteSkipEnabled ? "投票切歌：已勾选但当前策略不生效" : "投票切歌：关闭（默认非点歌人不能切歌）"));
-            hint.Text = skipAll
-                ? "说明：「所有人」策略下人人可直切，不会累计投票"
-                : (effective ? "注意：开启后非点歌人凑够票数可切歌（覆盖仅点歌人限制）"
-                : (_settings.VoteSkipEnabled ? "说明：仅房管/关闭策略下投票不生效" : "说明：仅房管/关闭策略下投票也不生效"));
+            var effective = DanmakuPermissions.IsVoteSkipActive(_settings.SkipPolicy);
+            menu.Text = effective
+                ? "投票切歌：开启（" + _settings.VoteSkipThreshold + " 票通过）"
+                : "投票切歌：关闭（仅「仅房管」模式开启）";
+            hint.Text = effective
+                ? "说明：非点歌人单独发「切歌」计 1 票，满票切当前歌"
+                : (_settings.SkipPolicy == DanmakuPermissions.SkipAll
+                    ? "说明：所有人模式人人可直切，无需投票"
+                    : (_settings.SkipPolicy == DanmakuPermissions.SkipOff
+                        ? "说明：关闭模式下切歌与投票全部关闭"
+                        : "说明：仅点歌人模式下非点歌人不能切也不计票"));
             foreach (ToolStripMenuItem item in threshold.DropDownItems)
                 item.Checked = (int)item.Tag == _settings.VoteSkipThreshold;
         };
@@ -2296,16 +2289,6 @@ internal sealed class TrayApp : ApplicationContext
         refresh();
         menu.DropDownOpening += (_, _) => refresh();
         return menu;
-    }
-
-    private void ToggleVoteSkip()
-    {
-        _settings.VoteSkipEnabled = !_settings.VoteSkipEnabled;
-        _settings.Save();
-        _voteSkip.Reset();
-        UpdatePermissionMenuText();
-        if (_refreshVoteSkipMenu != null) _refreshVoteSkipMenu();
-        Logger.Write("vote skip: " + (_settings.VoteSkipEnabled ? "on" : "off"));
     }
 
     private void SetVoteSkipThreshold(int threshold)
@@ -2325,10 +2308,10 @@ internal sealed class TrayApp : ApplicationContext
         return name.Length == 0 ? "" : "n:" + name;
     }
 
-    /// <summary>没有切歌权限的观众发「切歌」时累计投票；达到阈值就真正切歌。</summary>
+    /// <summary>观众投票开启时（仅「仅房管」模式），无直切权限的观众发「切歌」累计票数；满设定票数切当前歌。</summary>
     private bool TryVoteSkip(DanmakuMessage message)
     {
-        if (!DanmakuPermissions.CanVoteSkip(_settings.SkipPolicy, _settings.VoteSkipEnabled)) return false;
+        if (!DanmakuPermissions.IsVoteSkipActive(_settings.SkipPolicy)) return false;
         if (!HasOwnPlayback)
         {
             if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
@@ -2361,7 +2344,7 @@ internal sealed class TrayApp : ApplicationContext
             return true;
         }
 
-        var threshold = Math.Max(2, _settings.VoteSkipThreshold);
+        var threshold = Math.Max(2, Math.Min(20, _settings.VoteSkipThreshold));
         if (count >= threshold)
         {
             _voteSkip.Reset();
@@ -2386,17 +2369,18 @@ internal sealed class TrayApp : ApplicationContext
     {
         var menu = new ToolStripMenuItem("弹幕切歌");
 
-        var everyone = new ToolStripMenuItem("所有人（普通观众可切任意歌）", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipAll)) { Tag = DanmakuPermissions.SkipAll };
-        var requester = new ToolStripMenuItem("仅点歌人（房管可切全部，推荐）", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipRequester)) { Tag = DanmakuPermissions.SkipRequester };
-        var admin = new ToolStripMenuItem("仅房管", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipAdmin)) { Tag = DanmakuPermissions.SkipAdmin };
-        var off = new ToolStripMenuItem("关闭", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipOff)) { Tag = DanmakuPermissions.SkipOff };
+        var everyone = new ToolStripMenuItem("所有人（无切歌鉴权，人人可直切）", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipAll)) { Tag = DanmakuPermissions.SkipAll };
+        var requester = new ToolStripMenuItem("仅点歌人（房管/点歌人直切，投票关，默认）", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipRequester)) { Tag = DanmakuPermissions.SkipRequester };
+        var admin = new ToolStripMenuItem("仅房管（房管/点歌人直切，开启观众投票）", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipAdmin)) { Tag = DanmakuPermissions.SkipAdmin };
+        var off = new ToolStripMenuItem("关闭（弹幕切歌与投票全关）", null, (_, _) => SetSkipPolicy(DanmakuPermissions.SkipOff)) { Tag = DanmakuPermissions.SkipOff };
 
         menu.DropDownItems.Add(everyone);
         menu.DropDownItems.Add(requester);
         menu.DropDownItems.Add(admin);
         menu.DropDownItems.Add(off);
         menu.DropDownItems.Add(new ToolStripSeparator());
-        menu.DropDownItems.Add(new ToolStripMenuItem("默认仅点歌人可切；显式开启「投票切歌」后非点歌人可凑票切当前歌（仅房管/关闭下投票不生效）") { Enabled = false });
+        menu.DropDownItems.Add(new ToolStripMenuItem("严格只认单独「切歌」二字切歌/计票（换歌/跳过等不触发）") { Enabled = false });
+        menu.DropDownItems.Add(new ToolStripMenuItem("「切歌 N」移除待播第 N 首：房管任意 N，点歌人限自己点的 N") { Enabled = false });
 
         menu.DropDownOpening += (_, _) =>
         {
@@ -2418,6 +2402,7 @@ internal sealed class TrayApp : ApplicationContext
         _voteSkip.Reset();
         Logger.Write("skip policy: " + _settings.SkipPolicy);
         UpdatePermissionMenuText();
+        if (_refreshVoteSkipMenu != null) _refreshVoteSkipMenu();
     }
 
     private static string DescribeSkipPolicy(int policy)
@@ -2427,7 +2412,7 @@ internal sealed class TrayApp : ApplicationContext
             case DanmakuPermissions.SkipAll: return "所有人";
             case DanmakuPermissions.SkipAdmin: return "仅房管";
             case DanmakuPermissions.SkipOff: return "关闭";
-            default: return "仅点歌人（房管可切全部）";
+            default: return "仅点歌人";
         }
     }
 
@@ -3923,16 +3908,6 @@ internal sealed class TrayApp : ApplicationContext
 
     // ---- 弹幕切歌 ----
 
-    private static readonly HashSet<string> SkipCommands = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "切歌", "切歌吧", "换歌", "下一首", "跳过", "跳过这首", "跳过这歌", "切了"
-    };
-
-    /// <summary>「切歌 5」：切到点歌列表第 5 首（1 起，和列表显示序号一致）。</summary>
-    private static readonly Regex SkipToPositionPattern = new Regex(
-        @"^(?:切歌|切歌吧|换歌|下一首|跳过|跳过这首|跳过这歌|切了)\s*(?:第\s*)?(\d{1,3})\s*首?$",
-        RegexOptions.Compiled);
-
     /// <summary>点歌权限：所有人 / 粉丝团灯牌或舰长 / 仅舰长 / 关闭。</summary>
     private bool CanUserRequestSong(DanmakuMessage message)
     {
@@ -3975,22 +3950,69 @@ internal sealed class TrayApp : ApplicationContext
         return message.MedalRoomId == room || (shortId > 0 && message.MedalRoomId == shortId);
     }
 
-    /// <summary>观众发「切歌」切掉当前这首；返回 true 表示这条弹幕已被当作切歌处理。</summary>
+    /// <summary>
+    /// 观众发「切歌」按模式直切或计票；发「切歌 N」移除待播第 N 首。
+    /// 严格只认「切歌」（仅 Trim 首尾空白，不去标点、不认换歌/跳过等别名）。返回 true 表示该弹幕已被切歌逻辑消费。
+    /// </summary>
     private bool TryHandleSkipCommand(DanmakuMessage message)
     {
-        var text = (message.Text ?? "").Trim().TrimEnd('。', '!', '！', '~', '～', ' ');
-        var targetPosition = 0;
-        var numbered = SkipToPositionPattern.Match(text);
-        if (numbered.Success)
+        var trimmed = (message.Text ?? "").Trim();
+        var policy = _settings.SkipPolicy;
+
+        // 1) 指定编号：切歌 N = 从待播列表移除第 N 首（提前切掉待播，不打断当前播放）
+        int targetPosition;
+        if (DanmakuPermissions.TryParseSkipToPosition(trimmed, out targetPosition))
         {
-            if (!int.TryParse(numbered.Groups[1].Value, out targetPosition) || targetPosition <= 0) return false;
-        }
-        else if (!SkipCommands.Contains(text))
-        {
-            return false;
+
+            var targetItem = targetPosition <= _queue.Count ? _queue.Items[targetPosition - 1] : null;
+            var targetOwnerUid = targetItem != null && targetItem.Request != null ? targetItem.Request.RequesterUid : 0;
+            var removeAction = DanmakuPermissions.EvaluateSkipToRemove(policy, message.IsAdmin, message.IsLocalTest,
+                targetOwnerUid, message.Uid, targetPosition, _queue.Count);
+
+            if (removeAction == SkipToRemoveKind.Disabled)
+            {
+                Logger.Write("danmaku skip-to: disabled | " + message.UserName);
+                return true;
+            }
+
+            if (removeAction == SkipToRemoveKind.DenyRange || removeAction == SkipToRemoveKind.DenyPermission)
+            {
+                var denyText = removeAction == SkipToRemoveKind.DenyRange
+                    ? (_queue.Count == 0 ? "点歌队列是空的，没有第 " + targetPosition + " 首"
+                                         : "点歌队列只有 " + _queue.Count + " 首，没有第 " + targetPosition + " 首")
+                    : "只能移除自己点的歌曲；房管可移除任意编号";
+                if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
+                {
+                    _lastSkipNoticeUtc = DateTime.UtcNow;
+                    _lastRequestResult = "切歌 " + targetPosition + " 被拒绝（" + denyText + "）：" + message.UserName;
+                    ShowOverlayToast(denyText);
+                }
+                Logger.Write("danmaku skip-to denied (" + denyText + ") | " + message.UserName + " target=" + targetPosition);
+                return true;
+            }
+
+            // 防刷：3 秒内只执行一次，避免连发删多首
+            if ((DateTime.UtcNow - _lastSkipCommandUtc).TotalSeconds < 3)
+            {
+                Logger.Write("danmaku skip-to: throttled | " + message.UserName);
+                return true;
+            }
+
+            var removed = _queue.RemoveAt(targetPosition); // RemoveAt 为 1 起序号，与待播编号一致
+            if (removed == null) return true;
+
+            _lastSkipCommandUtc = DateTime.UtcNow;
+            var removedName = removed.DisplayName;
+            _lastRequestResult = "已移除待播第 " + targetPosition + " 首：" + removedName + "（" + message.UserName + "）";
+            Logger.Write("danmaku skip-to remove: #" + targetPosition + " " + removedName +
+                         " | " + message.UserName + " (uid " + message.Uid + ")");
+            ShowOverlayToast("已移除待播第 " + targetPosition + " 首：" + removedName);
+            UpdateQueueMenu();
+            return true;
         }
 
-        var policy = _settings.SkipPolicy;
+        // 2) 严格只认单独「切歌」二字
+        if (!DanmakuPermissions.IsPlainSkipCommand(trimmed)) return false;
 
         // 用「已真正起播」的队列项判断点歌人；正在解析的下一首或默认歌单不算点歌人正在播的歌
         var playingQueueItem = _playingFromQueue && _currentOwnEntry != null && _currentOwnEntry.Started
@@ -3998,8 +4020,8 @@ internal sealed class TrayApp : ApplicationContext
             : null;
         var ownerUid = playingQueueItem != null && playingQueueItem.Request != null ? playingQueueItem.Request.RequesterUid : 0;
 
-        var action = DanmakuPermissions.EvaluateSkip(policy, _settings.VoteSkipEnabled, message.IsAdmin, message.IsLocalTest,
-            playingQueueItem != null, ownerUid, message.Uid, targetPosition, HasOwnPlayback);
+        var action = DanmakuPermissions.EvaluateSkip(policy, message.IsAdmin, message.IsLocalTest,
+            playingQueueItem != null, ownerUid, message.Uid, HasOwnPlayback);
 
         if (action == SkipActionKind.Disabled)
         {
@@ -4010,26 +4032,23 @@ internal sealed class TrayApp : ApplicationContext
         if (action == SkipActionKind.Deny)
         {
             var denyReason = DanmakuPermissions.SkipDeniedMessage(policy);
-            if (denyReason.Length == 0) denyReason = "当前权限不允许你切这首歌";
             if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
             {
                 _lastSkipNoticeUtc = DateTime.UtcNow;
                 _lastRequestResult = "切歌被拒绝（" + denyReason + "）：" + message.UserName;
                 ShowOverlayToast(denyReason);
-                if (targetPosition <= 0) LiveNotify("切歌被拒绝", denyReason + "：" + message.UserName, ToolTipIcon.Info);
+                LiveNotify("切歌被拒绝", denyReason + "：" + message.UserName, ToolTipIcon.Info);
             }
             Logger.Write("danmaku skip denied (" + denyReason + ") | " + message.UserName + " uid=" + message.Uid +
-                         " admin=" + message.IsAdmin + " owner=" + ownerUid + " target=" + targetPosition);
+                         " admin=" + message.IsAdmin + " owner=" + ownerUid);
             return true;
         }
 
-        // 没有直接切歌权限、但显式开启了投票切歌：累计投票，票数够了才切
+        // 观众投票开启（仅「仅房管」模式）且本人无直切权限：累计票数，满设定票数切当前歌
         if (action == SkipActionKind.Vote)
         {
             if (TryVoteSkip(message)) return true;
-            // 兜底：投票者无有效去重 key 时拒绝，同样走 3 秒限流防 toast 刷屏
             var voteReason = DanmakuPermissions.SkipDeniedMessage(policy);
-            if (voteReason.Length == 0) voteReason = "当前权限不允许你切歌";
             if ((DateTime.UtcNow - _lastSkipNoticeUtc).TotalSeconds >= 3)
             {
                 _lastSkipNoticeUtc = DateTime.UtcNow;
@@ -4052,41 +4071,10 @@ internal sealed class TrayApp : ApplicationContext
             return true;
         }
 
-        // 防刷：3 秒内只响应一次
+        // Direct：防刷 3 秒，切当前正在播的歌
         if ((DateTime.UtcNow - _lastSkipCommandUtc).TotalSeconds < 3)
         {
             Logger.Write("danmaku skip: throttled | " + message.UserName);
-            return true;
-        }
-
-        if (targetPosition > 0)
-        {
-            if (_queue.Count == 0)
-            {
-                ShowOverlayToast("点歌队列是空的，没有第 " + targetPosition + " 首");
-                return true;
-            }
-            if (targetPosition > _queue.Count)
-            {
-                ShowOverlayToast("点歌队列只有 " + _queue.Count + " 首，没有第 " + targetPosition + " 首");
-                return true;
-            }
-
-            // 把目标挪到队首，再切歌；目标序号按列表显示序号（1 起，不含正在播放的 ▶ 行）
-            if (!_queue.Move(targetPosition - 1, 0))
-            {
-                ShowOverlayToast("切歌失败：队列序号已变化，请重试");
-                return true;
-            }
-
-            var targetItem = _queue.PeekNext();
-            var targetName = targetItem != null ? targetItem.DisplayName : ("第 " + targetPosition + " 首");
-            _lastSkipCommandUtc = DateTime.UtcNow;
-            _lastRequestResult = "切到队列第 " + targetPosition + " 首：" + targetName;
-            Logger.Write("danmaku skip-to: " + targetPosition + " -> " + targetName + " | " + message.UserName);
-            ShowOverlayToast("切到队列第 " + targetPosition + " 首：" + targetName);
-            TriggerPetEvent("skip", message.UserName + " 切到第 " + targetPosition + " 首");
-            _ = SkipAsync(previous: false, allowForward: false);
             return true;
         }
 

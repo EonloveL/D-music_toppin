@@ -246,16 +246,17 @@ namespace MusicToppin.Tests
             TestRun.Check(DanmakuPermissions.CanSkip(DanmakuPermissions.SkipRequester, false, true), "切歌：点歌人可以切自己的");
             TestRun.Check(!DanmakuPermissions.CanSkip(DanmakuPermissions.SkipRequester, false, false), "切歌：普通观众不能切别人的");
             TestRun.Check(DanmakuPermissions.CanSkip(DanmakuPermissions.SkipRequester, true, false), "切歌：房管可以切全部");
-            TestRun.Check(!DanmakuPermissions.CanSkip(DanmakuPermissions.SkipAdmin, false, true), "切歌：仅房管时点歌人也不行");
+            TestRun.Check(DanmakuPermissions.CanSkip(DanmakuPermissions.SkipAdmin, false, true), "切歌：仅房管模式下点歌人也能直切自己点的歌");
             TestRun.Check(DanmakuPermissions.CanSkip(DanmakuPermissions.SkipAdmin, true, false), "切歌：仅房管时房管可以");
-            TestRun.Check(!DanmakuPermissions.CanSkip(DanmakuPermissions.SkipOff, true, true), "切歌：关闭后谁都不行");
+            TestRun.Check(!DanmakuPermissions.CanSkip(DanmakuPermissions.SkipAdmin, false, false), "切歌：仅房管时非点歌人不能直切");
+            TestRun.Check(!DanmakuPermissions.CanSkip(DanmakuPermissions.SkipOff, true, true), "切歌：关闭后谁都不行（含房管）");
             TestRun.Check(DanmakuPermissions.IsOwner(12345, 12345) && !DanmakuPermissions.IsOwner(12345, 54321) &&
                           !DanmakuPermissions.IsOwner(0, 0), "切歌：点歌人按非零 UID 精确匹配");
-            TestRun.Check(!DanmakuPermissions.CanVoteSkip(DanmakuPermissions.SkipRequester, false), "投票切歌：默认关闭时不接受非点歌人投票");
-            TestRun.Check(DanmakuPermissions.CanVoteSkip(DanmakuPermissions.SkipRequester, true), "投票切歌：显式开启后接受投票");
-            TestRun.Check(!DanmakuPermissions.CanVoteSkip(DanmakuPermissions.SkipAdmin, true) &&
-                          !DanmakuPermissions.CanVoteSkip(DanmakuPermissions.SkipOff, true),
-                "投票切歌：仅房管或关闭策略下不接受投票");
+            TestRun.Check(!DanmakuPermissions.IsVoteSkipActive(DanmakuPermissions.SkipRequester), "投票切歌：仅点歌人模式观众投票关闭");
+            TestRun.Check(DanmakuPermissions.IsVoteSkipActive(DanmakuPermissions.SkipAdmin), "投票切歌：仅房管模式观众投票开启");
+            TestRun.Check(!DanmakuPermissions.IsVoteSkipActive(DanmakuPermissions.SkipAll) &&
+                          !DanmakuPermissions.IsVoteSkipActive(DanmakuPermissions.SkipOff),
+                "投票切歌：所有人与关闭模式观众投票均不开启");
 
             TestRun.Check(DanmakuPermissions.RequestDeniedMessage(DanmakuPermissions.RequestFansOrGuard).Contains("灯牌"), "点歌拒绝提示包含灯牌");
             TestRun.Check(DanmakuPermissions.SkipDeniedMessage(DanmakuPermissions.SkipRequester).Contains("房管"), "切歌拒绝提示包含房管");

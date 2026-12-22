@@ -13,7 +13,25 @@
 | T-104 | 点歌人不在直播间播放时跳过，临时离开播放时已回来不跳过 | 已完成 | 开发侧 | `AwaySkipPolicy`：开关开 + `IsConnected` + `LiveStatus==1` 才启用；支持 `DANMU_MSG`、`INTERACT_WORD`、`INTERACT_WORD_V2`(protobuf)、`SEND_GIFT`、`SEND_GIFT_V2`(protobuf)、`GUARD_BUY`、`ENTRY_EFFECT`、SC（排除撤回）；严格 UID 优先；起播前终判；未观测保守不跳；默认 TTL **30 分钟**（用户最终确认，预设 10/15/30/60/90，可调 3–120） | `src/MusicToppin/ProtobufWire.cs`（新增）、`src/MusicToppin/Danmaku.cs`、`src/MusicToppin/ViewerPresenceTracker.cs`、`src/MusicToppin/Settings.cs`、`src/MusicToppin/TrayApp.cs`、`tests/ViewerPresenceTests.cs` | `run-tests.ps1` + 真实/合成 protobuf 单测 + 复审员 10 万次模糊测试 | **平台限制**：B 站不推普通离场、在线榜仅前 100 且离场不剔除；用户已知悉并接受 TTL=30 下安静超时未说话观众会被跳；真机多观众 smoke 列入手测待办 |
 | T-105 | 点歌列表点歌人/歌曲错位与编号一致性 | 已完成 | 开发侧 | 当前行与待播行统一来自 `QueueItem`；待播 1..N 与「切歌 N」一致；垂直居中；`qSig` JSON 序列化防碰撞；迟到 `Preview` 在 UI 线程原子拒绝覆盖已 `ApplyResolved` 项；历史回退重解析同步字段；`PageVersion=13`（v1.11.4 基线为 12，升级自动 reload 一次） | `src/MusicToppin/QueueListSnapshot.cs`、`src/MusicToppin/RequestQueue.cs`、`src/MusicToppin/OverlayServer.cs`、`src/MusicToppin/TrayApp.cs`、`tests/QueueListSnapshotTests.cs`、`tests/OverlayTests.cs` | `run-tests.ps1` + `build.ps1` + Node VM | 复审员 WinForms 200 组线程顺序仿真与 Node VM v12→v13 升级闭环独立验证通过 |
 
-## 评审结论与发布状态
+## 追加批次 T-106（2026-12-22）：按用户澄清修正 T-101/T-102 切歌与投票规则
+
+> 背景：v1.11.5（`7fd724f`）发布后，用户指出 Release 中「切歌权限收紧 / 投票切歌默认关闭」的描述与开发理解有误。经多轮对话澄清，用户最终明确确认了以下规则（**本节为 T-101/T-102 的最新权威验收依据，替代下方旧记录中的规则口径**）。
+
+### 用户确认原话摘录（验收第一手依据）
+1. 「对所有非房管统一就是——当前正在播的歌是自己点的就能切，别人的歌不能切但是可以计票的，对于默认歌单一样的逻辑生效的。你只需要计数有多少用户单独发送了『切歌』，在播放周期内满足设置数量的用户投票就切歌。保留房管/关闭。关闭就是没人允许切歌同样的投票切歌也不开启，仅房管模式其实不影响投票切歌，房管切歌就一定能切，其他用户满足票数也可以切。」
+2. 「错了。房管模式下点歌人自己也能切自己点的歌。」
+3. 「区别应该是开不开启观众投票切歌。另外其实还有全部用户可以随意切歌的切歌模式。切歌模式和点歌权限管理应该分开设置。就是点歌的设置和切歌的设置可以按需求组合（逻辑不冲突的情况下）所有人保留，这个是没有切歌鉴权的情况。严格只认『切歌』，管理员可以指定任意编号提前切歌（移除待播列表），点歌用户只可以指定移除/切歌自己点的歌曲。（在对应设置下）默认5票」
+4. 对开发整理后的最终四档表（仅点歌人=投票关、仅房管=投票开，两档直切规则均为房管+点歌人可直切）与「切歌 N=移除待播第 N 首（非提到马上播）、原撤回保留原规则」的确认：用户回复「1. 是的」「2. 对」，并同意作为 **v1.11.6** 发布并同步手册与 Release 说明。
+
+### 任务表（状态随 review 推进）
+| ID | 标题 | 状态 | 负责人 | 验收标准（严格对照上方用户原话） | 涉及文件 | 验证方式 | 备注 |
+|---|---|---|---|---|---|---|---|
+| T-106a | 四档切歌模式与投票开关绑定（与点歌权限解耦） | 待评审 | 开发侧 | `仅点歌人(1)`=默认，房管/点歌人（当前已起播自己歌）直切、非点歌人拒绝不计票（投票关）；`仅房管(2)`=房管直切、点歌人也能直切自己的歌，其他非点歌人（含默认歌单场景）发「切歌」计票满票切（投票开）；`所有人(0)`=无鉴权人人直切；`关闭(3)`=含房管在内都不能弹幕切、不投票。点歌权限 `RequestPolicy` 不受影响独立组合 | `Danmaku.cs`（`CanSkip`/`IsVoteSkipActive`/`EvaluateSkip`）、`TrayApp.cs`、`Settings.cs`（Schema 7）、`WizardForm.cs` | `run-tests.ps1` 四档矩阵单测 | 取消独立 `VoteSkipEnabled` 开关参与逻辑（保留字段兼容注册表读写）；`IsVoteSkipActive` 仅 `SkipAdmin` 为 true |
+| T-106b | 投票计数与严格「切歌」触发 | 待评审 | 开发侧 | 只累计单独发送「切歌」（仅去首尾空格，正文严格为「切歌」二字）的用户；同播放周期内去重（1 人 1 票），默认 5 票满票切当前歌；换歌/手动重播新周期清零，未换歌短暂断连保留；切歌触发词不含「换歌/下一首/跳过/切歌吧/切歌！」 | `Danmaku.cs`（`IsPlainSkipCommand`）、`VoteSkipTracker.cs`、`TrayApp.cs`（`TryVoteSkip`/`PushOwnState`/`StopOwnPlayback`） | `run-tests.ps1` | 通过票数默认 5（`Settings.VoteSkipThreshold`），菜单 3/5/8/10 预设（代码夹取 2–20） |
+| T-106c | 「切歌 N」改为移除待播第 N 首（保留原撤回） | 待评审 | 开发侧 | `切歌 N` 把待播列表第 N 首（与列表待播编号 1..N 一致，不含 ▶ 当前行）用 `RemoveAt(N)` 移除，不打断当前播放（不 Move、不 SkipAsync）；房管可移除任意 N；非房管只能移除自己点的第 N 首（`IsOwner` 非零 UID 匹配），不能移别人的也不计票；`SkipOff` 下禁用；3 秒防刷；原 `TryHandleRemoveCommand`（撤回）逻辑不改 | `Danmaku.cs`（`TryParseSkipToPosition`/`EvaluateSkipToRemove`）、`TrayApp.cs` | `run-tests.ps1` 权限矩阵+真实队列集成 | 「在对应设置下」落实为：`SkipOff` 禁用，其余三档执行「房管任意 N、非房管限本人 N」；原「撤回」仍走 `RemovePolicy` |
+| T-106d | v1.11.6 发布与文档/手册/Release 说明更新 | 待评审 | 开发侧 | 三次独立 review 通过后 bump 1.11.6、CHANGELOG 定版日期、重出 v1.11.6 PDF/DOCX 手册并替换 v1.11.5 手册文件、同步 README/各 docs 测试数与版本、合并 `main`、打 `v1.11.6` tag、发非 draft/prerelease Latest Release（Setup + `manual-v1.11.6.pdf`），并在 v1.11.5 Release 正文顶部加注说明规则已由 v1.11.6 修正 | 版本文件、`CHANGELOG.md`、`README.md`、`docs/manual/build_manual.py` | `run-tests.ps1` + `build.ps1` + API digest 核对 | 用户已确认发 v1.11.6 并同步手册与 Release 说明；v1.11.5 Release 加勘误注便于已看到描述的人理解 |
+
+## 评审结论与发布状态（v1.11.5 历史记录，规则已被上方 T-106 取代）
 
 - **三轮独立 code review + 返修后三方独立复审均已完成**：初版 `4a26bf1` 抓出 2 个真实阻断（`INTERACT_WORD_V2` protobuf 未解析、迟到 `Preview` 覆盖正式解析），已全部修复并补回归单测；返修后复审对象 `5e9e1fd`，三位复审员均给出 **可发布 / 无阻断无高** 结论。
 - 复审员的非阻断小建议已顺手处理完毕（`RefreshLiveStatusAsync` 房间+代次守卫、`SEND_GIFT_V2` `switch=true`+有效礼物名过滤、protobuf 字段号与 `msgType` 回绕防御、投票空 key 限流与 `SkipAll` 菜单文案/即时刷新/重播清票、`SetMaxPerRequester` 即时刷新标题、`TestMain.cs` 清单与注释修正）。

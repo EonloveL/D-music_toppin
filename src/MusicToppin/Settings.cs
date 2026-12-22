@@ -9,7 +9,7 @@ namespace MusicToppin;
 internal sealed class AppSettings
 {
     private const string KeyPath = @"Software\MusicToppin";
-    private const int CurrentSchema = 6;
+    private const int CurrentSchema = 7;
 
     public int X = -1;
     public int Y = -1;
@@ -144,10 +144,13 @@ internal sealed class AppSettings
     /// <summary>弹幕点歌权限：0 = 所有人，1 = 粉丝团灯牌或舰长（默认），2 = 仅舰长，3 = 关闭。</summary>
     public int RequestPolicy = 1;
 
-    /// <summary>弹幕切歌权限：0 = 所有人，1 = 仅点歌人（房管可切全部），2 = 仅房管，3 = 关闭。</summary>
+    /// <summary>
+    /// 弹幕切歌模式：0 = 所有人（无鉴权直切），1 = 仅点歌人（默认，房管/点歌人直切、观众投票关），
+    /// 2 = 仅房管（房管/点歌人直切、开启观众投票），3 = 关闭（切歌与投票全关）。
+    /// </summary>
     public int SkipPolicy = 1;
 
-    /// <summary>多人投票切歌：显式开启后，没有切歌权限的观众发「切歌」时按票数累计（会覆盖非点歌人限制）。默认关闭。</summary>
+    /// <summary>兼容旧注册表保留字段：v1.11.6 起观众投票是否开启由切歌模式决定（IsVoteSkipActive(SkipPolicy)），不再读取此开关。</summary>
     public bool VoteSkipEnabled;
 
     /// <summary>投票切歌通过票数。</summary>
@@ -292,7 +295,7 @@ internal sealed class AppSettings
                 if (s.SkipPolicy < 0 || s.SkipPolicy > 3) s.SkipPolicy = 1;
                 if (s.RequestPolicy < 0 || s.RequestPolicy > 3) s.RequestPolicy = 1;
                 s.RemovePolicy = ReadInt(key, "RemovePolicy", 1);
-                s.VoteSkipEnabled = ReadInt(key, "VoteSkipEnabled", 0) == 1;
+                s.VoteSkipEnabled = ReadInt(key, "VoteSkipEnabled", 0) == 1; // 仅兼容读取，逻辑不再使用
                 s.VoteSkipThreshold = Math.Max(2, Math.Min(20, ReadInt(key, "VoteSkipThreshold", 5)));
                 s.MaxPerRequester = Math.Max(0, Math.Min(50, ReadInt(key, "MaxPerRequester", 3)));
                 s.SkipWhenRequesterAway = ReadInt(key, "SkipWhenRequesterAway", 1) == 1;
@@ -363,9 +366,9 @@ internal sealed class AppSettings
                 else if (s.SkipPolicy == 0) s.SkipPolicy = 1;
             }
 
-            // v1.11.5：把「所有人」收紧为「仅点歌人」，保留显式「仅房管/关闭」不放宽；
-            // 旧版默认开启的自动投票切歌改为显式开启，避免非点歌人发「切歌」自动触发投票绕过仅点歌人限制。
-            DanmakuPermissions.MigrateSkipPolicyForSchema6(s.Schema, ref s.SkipPolicy, ref s.VoteSkipEnabled);
+            // v1.11.6：切歌四档与投票开关关系按用户确认规则固定（仅房管开投票、仅点歌人关投票、关闭全禁、所有人无鉴权）；
+            // 从 Schema<6 升级的原「所有人」收紧为默认「仅点歌人」，Schema 6 用户保留已选档位。
+            DanmakuPermissions.MigrateSkipPolicyForSchema7(s.Schema, ref s.SkipPolicy);
 
             // v1.4：旧 Compact 已在读取时映射成 Style；这里统一落盘
             Logger.Write("settings migrated: style=" + s.Style + " request=" + s.RequestPolicy +

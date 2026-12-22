@@ -36,19 +36,18 @@ namespace MusicToppin.Tests
             TestRun.Check(!q.RestoreCurrent(q.Items[0]) && ReferenceEquals(q.Current, aItem) && q.Count == 3,
                 "队列保护：Current 未清空时 RestoreCurrent 拒绝覆盖");
 
-            // 「切歌 3」与列表编号一致：当前 A 在播，待播 1=B、2=C、3=D；生产路径先 StopOwnPlayback(ClearCurrent) 再 TakeNext
+            // 「切歌 3」与列表待播编号一致：当前 A 在播，待播 1=B、2=C、3=D；切歌 3 移除待播第 3 首（D），不打断当前 A
             const int position = 3;
             var targetBefore = q.Items[position - 1];
             TestRun.Check(targetBefore.DisplayName == "D歌" && targetBefore.Requester == "丁", "切歌 N：待播序号与列表编号一致");
-            q.Move(position - 1, 0);
-            q.ClearCurrent();
-            q.TakeNext();
+            var removedBySkipN = q.RemoveAt(position); // 与生产「切歌 N」一致：RemoveAt(N)
             rows = QueueListSnapshot.Build(q, 8);
-            TestRun.Check(rows.Count == 3 && rows[0].Current && rows[0].Title == "D歌" && rows[0].Requester == "丁",
-                "切歌 N 后：正在播放的歌与点歌人一致");
+            TestRun.Check(removedBySkipN == targetBefore && rows.Count == 3 &&
+                          rows[0].Current && rows[0].Title == "A歌" && rows[0].Requester == "甲",
+                "切歌 N 后：移除的是待播第 N 首，当前正在播放的歌与点歌人不变");
             TestRun.Check(!rows[1].Current && rows[1].Title == "B歌" && rows[1].Requester == "乙" &&
                           !rows[2].Current && rows[2].Title == "C歌" && rows[2].Requester == "丙",
-                "切歌 N 后：待播行顺序和点歌人不串位");
+                "切歌 N 后：待播剩余行（B、C）顺序和点歌人不串位");
 
             var limited = QueueListSnapshot.Build(q, 1);
             TestRun.Check(limited.Count == 2 && limited[0].Current && !limited[1].Current, "点歌列表：maxPending 只限制待播数量");

@@ -91,6 +91,15 @@ internal enum SkipActionKind
     NeedPlayback
 }
 
+/// <summary>「切歌 N」的决策结果：N 指待播第 N 首（移除待播列表，不打断当前播放）。</summary>
+internal enum SkipToRemoveKind
+{
+    Remove,
+    Disabled,
+    DenyPermission,
+    DenyRange
+}
+
 internal static class DanmakuPermissions
 {
     public const int RequestAll = 0;
@@ -102,6 +111,26 @@ internal static class DanmakuPermissions
     public const int SkipRequester = 1;
     public const int SkipAdmin = 2;
     public const int SkipOff = 3;
+
+    private static readonly Regex SkipToPositionRegex = new Regex(
+        @"^切歌\s*(?:第\s*)?(\d{1,3})\s*首?$",
+        RegexOptions.Compiled);
+
+    /// <summary>严格只认单独「切歌」二字（仅去首尾空白，不去标点；「换歌/下一首/跳过/切歌吧/切歌！」都不算）。</summary>
+    public static bool IsPlainSkipCommand(string text)
+    {
+        return string.Equals(text == null ? "" : text.Trim(), "切歌", StringComparison.Ordinal);
+    }
+
+    /// <summary>解析「切歌 N」「切歌N」「切歌第 N 首」（只认「切歌」开头带数字，「换歌 2」「跳过 3」不算）。</summary>
+    public static bool TryParseSkipToPosition(string text, out int targetPosition)
+    {
+        targetPosition = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var m = SkipToPositionRegex.Match(text.Trim());
+        if (!m.Success) return false;
+        return int.TryParse(m.Groups[1].Value, out targetPosition) && targetPosition > 0;
+    }
 
     public static bool CanRequest(int policy, bool hasMedal, bool isGuard)
     {
@@ -125,15 +154,22 @@ internal static class DanmakuPermissions
         }
     }
 
+    /// <summary>直切权限（发「切歌」是否立即切当前）：所有人=人人直切；仅点歌人/仅房管=房管或当前歌点歌人可直切；关闭=都不行。</summary>
     public static bool CanSkip(int policy, bool isAdmin, bool isRequester)
     {
         switch (policy)
         {
             case SkipAll: return true;
-            case SkipRequester: return isAdmin || isRequester;
-            case SkipAdmin: return isAdmin;
+            case SkipRequester:
+            case SkipAdmin: return isAdmin || isRequester;
             default: return false;
         }
+    }
+
+    /// <summary>观众投票切歌是否开启：只由切歌模式决定——「仅房管」开启，其余模式关闭（「关闭」本就全禁）。</summary>
+    public static bool IsVoteSkipActive(int policy)
+    {
+        return policy == SkipAdmin;
     }
 
     /// <summary>按非零 UID 精确匹配点歌人（uid=0 或匿名不匹配，防止误认身份）。</summary>
@@ -142,18 +178,12 @@ internal static class DanmakuPermissions
         return ownerUid > 0 && uid > 0 && ownerUid == uid;
     }
 
-    /// <summary>投票切歌是否接受新票：仅在显式开启且策略不是「仅房管/关闭」时允许。</summary>
-    public static bool CanVoteSkip(int skipPolicy, bool voteEnabled)
-    {
-        return voteEnabled && skipPolicy != SkipOff && skipPolicy != SkipAdmin;
-    }
-
     /// <summary>
-    /// 纯函数切歌决策：调用方传入当前播放队列项是否已起播、其点歌人 UID，以及是否有应用内在播。
-    /// 便于离线覆盖「解析过渡期 / UID=0 / 切歌 N 不进投票 / 投票开关」等分支。
+    /// 纯「切歌」决策（不含编号指令）：直切优先；不能直切且观众投票开启时计票，否则拒绝。
+    /// playingQueueStarted 必须为「已真正起播的队列项」，解析中/默认歌单不算点歌人正在播的歌（默认歌单非房管走投票逻辑）。
     /// </summary>
-    public static SkipActionKind EvaluateSkip(int policy, bool voteEnabled, bool isAdmin, bool isLocalTest,
-        bool playingQueueStarted, long ownerUid, long uid, int targetPosition, bool hasOwnPlayback)
+    public static SkipActionKind EvaluateSkip(int policy, bool isAdmin, bool isLocalTest,
+        bool playingQueueStarted, long ownerUid, long uid, bool hasOwnPlayback)
     {
         if (policy == SkipOff && !isLocalTest) return SkipActionKind.Disabled;
 
@@ -163,10 +193,7 @@ internal static class DanmakuPermissions
             return hasOwnPlayback ? SkipActionKind.Direct : SkipActionKind.NeedPlayback;
         }
 
-        // 「切歌 N」有明确目标，绝不能被投票偷换成切当前或计票
-        if (targetPosition > 0) return SkipActionKind.Deny;
-
-        if (CanVoteSkip(policy, voteEnabled))
+        if (IsVoteSkipActive(policy))
         {
             return hasOwnPlayback ? SkipActionKind.Vote : SkipActionKind.NeedPlayback;
         }
@@ -174,12 +201,27 @@ internal static class DanmakuPermissions
         return SkipActionKind.Deny;
     }
 
-    /// <summary>Schema 6 迁移：只把「所有人(0)」收紧为「仅点歌人(1)」，保留显式「仅房管(2)/关闭(3)」；关闭旧版自动投票。</summary>
-    public static void MigrateSkipPolicyForSchema6(int schema, ref int skipPolicy, ref bool voteSkipEnabled)
+    /// <summary>
+    /// 「切歌 N」决策：把待播第 N 首从待播列表移除（提前切掉，不打断当前播放）。
+    /// 房管可移除任意 N；点歌用户只能移除自己点的第 N 首；「关闭」模式下禁用。
+    /// </summary>
+    public static SkipToRemoveKind EvaluateSkipToRemove(int policy, bool isAdmin, bool isLocalTest,
+        long targetOwnerUid, long uid, int targetPosition, int pendingCount)
     {
-        if (schema >= 6) return;
-        if (skipPolicy == SkipAll) skipPolicy = SkipRequester;
-        voteSkipEnabled = false;
+        if (policy == SkipOff && !isLocalTest) return SkipToRemoveKind.Disabled;
+        if (targetPosition < 1 || targetPosition > pendingCount) return SkipToRemoveKind.DenyRange;
+        if (isLocalTest || isAdmin || IsOwner(targetOwnerUid, uid)) return SkipToRemoveKind.Remove;
+        return SkipToRemoveKind.DenyPermission;
+    }
+
+    /// <summary>
+    /// Schema 7 迁移（v1.11.6）：切歌四档（所有人/仅点歌人/仅房管/关闭）与投票开/关绑定规则固定。
+    /// 从 Schema&lt;6（v1.11.4 及更早）升级的原「所有人(0)」收紧到默认「仅点歌人(1)」；跑过 v1.11.5（Schema 6）的用户保留当前选择。
+    /// </summary>
+    public static void MigrateSkipPolicyForSchema7(int schema, ref int skipPolicy)
+    {
+        if (schema >= 7) return;
+        if (schema < 6 && skipPolicy == SkipAll) skipPolicy = SkipRequester;
     }
 
     public static string SkipDeniedMessage(int policy)
@@ -187,9 +229,8 @@ internal static class DanmakuPermissions
         switch (policy)
         {
             case SkipRequester: return "普通观众只能切自己点的歌；房管可以切全部";
-            case SkipAdmin: return "现在只有房管可以切歌";
             case SkipOff: return "弹幕切歌已关闭";
-            default: return "";
+            default: return "当前切歌模式下你不能直接切这首歌";
         }
     }
 }
