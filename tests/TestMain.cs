@@ -25,6 +25,7 @@ namespace MusicToppin.Tests
             QueuePersistenceTests.Run();
             KillTests.Run();
             TrayClickStateTests.Run();
+            UiScrollMathTests.Run();
             return TestRun.Summarize();
         }
     }

@@ -5,7 +5,8 @@ internal sealed class QueueManagerForm : Form
 {
     private readonly RequestQueue _queue;
     private readonly Action _onChanged;
-    private readonly ListView _list;
+    private readonly UiListView _list;
+    private readonly UiScrollableListView _listHost;
     private readonly Label _hint;
     private readonly Panel _emptyState;
     private QueueItem _dragItem;
@@ -36,7 +37,7 @@ internal sealed class QueueManagerForm : Form
             Padding = new Padding(18, 0, 0, 0)
         };
 
-        _list = new ListView
+        _list = new UiListView
         {
             Dock = DockStyle.Fill,
             View = View.Details,
@@ -63,12 +64,6 @@ internal sealed class QueueManagerForm : Form
             Padding = new Padding(16, 4, 16, 10),
             BackColor = UiTheme.Bg
         };
-        var listBorder = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(1),
-            BackColor = UiTheme.Border
-        };
         _emptyState = new Panel
         {
             Dock = DockStyle.Fill,
@@ -84,10 +79,8 @@ internal sealed class QueueManagerForm : Form
             TextAlign = ContentAlignment.MiddleCenter
         };
         _emptyState.Controls.Add(emptyInner);
-
-        listBorder.Controls.Add(_emptyState);
-        listBorder.Controls.Add(_list);
-        listWrap.Controls.Add(listBorder);
+        _listHost = new UiScrollableListView(_list, _emptyState);
+        listWrap.Controls.Add(_listHost);
 
         _list.ItemDrag += (_, e) =>
         {
@@ -291,5 +284,7 @@ internal sealed class QueueManagerForm : Form
             : "队列是空的（观众发「点歌 歌名」即可入队）";
         _emptyState.Visible = _queue.Count == 0;
         if (_emptyState.Visible) _emptyState.BringToFront();
+        _listHost?.SyncScrollBar();
+        FitLastColumnWidth();
     }
 }

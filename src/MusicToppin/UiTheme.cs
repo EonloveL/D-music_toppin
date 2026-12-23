@@ -576,6 +576,15 @@ internal static class UiTheme
             }
             // 不重跑 StyleListView（会叠加事件），也不改 ListView 主题类
         }
+        else if (control is UiVScrollBar sb)
+        {
+            sb.Invalidate();
+        }
+        else if (control is UiScrollableListView host)
+        {
+            host.BackColor = Border;
+            host.SyncScrollBar();
+        }
         else if (CanThemeScrollbar(control))
         {
             RefreshScrollbarTheme(control);

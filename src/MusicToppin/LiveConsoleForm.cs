@@ -44,7 +44,8 @@ internal sealed class LiveConsoleForm : Form
     private readonly Label _npSub;
     private readonly TextBox _reqInput;
     private readonly Label _reqFeedback;
-    private readonly ListView _list;
+    private readonly UiListView _list;
+    private readonly UiScrollableListView _listHost;
     private readonly Label _queueHint;
     private QueueItem _dragItem;
 
@@ -216,7 +217,7 @@ internal sealed class LiveConsoleForm : Form
         queueBtns.Controls.Add(MakeQueueButton("移除", UiButtonKind.Danger, RemoveSelected));
         queueBar.Controls.Add(queueBtns);
 
-        _list = new ListView
+        _list = new UiListView
         {
             Dock = DockStyle.Fill,
             View = View.Details,
@@ -247,11 +248,9 @@ internal sealed class LiveConsoleForm : Form
             TextAlign = ContentAlignment.MiddleCenter
         });
 
-        var listBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), BackColor = UiTheme.Border };
-        listBorder.Controls.Add(_queueEmpty);
-        listBorder.Controls.Add(_list);
+        _listHost = new UiScrollableListView(_list, _queueEmpty);
 
-        left.Controls.Add(listBorder);
+        left.Controls.Add(_listHost);
         left.Controls.Add(_queueHint);
         left.Controls.Add(reqPanel);
         left.Controls.Add(npCard);
@@ -750,6 +749,8 @@ internal sealed class LiveConsoleForm : Form
                 : "待播队列（空）· 观众发「点歌 歌名」即可入队";
             _queueEmpty.Visible = _ctx.Queue.Count == 0;
             if (_queueEmpty.Visible) _queueEmpty.BringToFront();
+            _listHost?.SyncScrollBar();
+            QueueFitColumns();
         }
         finally
         {
