@@ -1251,7 +1251,7 @@ internal sealed class OverlayServer : IDisposable
     body.style-vinyl #lyricsGlobal.below-vinyl{top:auto;bottom:6px;transform:translateX(-50%);width:min(var(--lyric-width,480px),94vw);padding:3px 10px;border-radius:10px;}
     body.style-vinyl #lyricsGlobal.below-vinyl .gl-lyric{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     body.style-vinyl #lyricsGlobal.below-vinyl .gl-lyric.next{font-size:10.5px;margin-top:1px;}
-    body.style-vinyl #owQueue{max-height:144px;}
+    body.style-vinyl #owQueue{max-height:122px;}
   }
 </style>
 </head>
@@ -1841,18 +1841,21 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function updateQueueList(st){
     if(!owQueue) return;
     var queueItems = st.queueList || [];
+    // 440×240 等小高度黑胶源：只放前 5 条（1 当前 + 前 4 待播），末行交给「… 还有 N 首」完整展示，避免 9~10 行被 max-height 截半
+    var qSmallVinyl = !!(st && st.style === 4 && window.matchMedia && window.matchMedia('(max-height:260px)').matches);
+    var renderItems = qSmallVinyl ? queueItems.slice(0, 5) : queueItems;
     var qVisible = st.queueListEnabled && !owCompact && queueItems.length > 0;
     var qCorner = st.queueListCorner || 'tr';
     var qScale = Number(st.queueListScale);
     if(!isFinite(qScale) || qScale <= 0) qScale = 1;
 
     var pendingRendered = 0;
-    for(var c=0; c<queueItems.length; c++){ if(!queueItems[c].current) pendingRendered++; }
+    for(var c=0; c<renderItems.length; c++){ if(!renderItems[c].current) pendingRendered++; }
     var qTotal = Number(st.pendingQueueCount);
     if(!isFinite(qTotal) || qTotal < pendingRendered) qTotal = pendingRendered;
 
-    // 用 JSON 数组序列化做签名，避免歌名/昵称里含 |、~ 等分隔符造成签名碰撞不刷新
-    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal];
+    // 用 JSON 数组序列化做签名，避免歌名/昵称里含 |、~ 等分隔符造成签名碰撞不刷新；qSmallVinyl 跨 260px 阈值变化也触发重排
+    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal, qSmallVinyl];
     for(var qi=0; qi<queueItems.length; qi++){
       qSigParts.push(queueItems[qi].current?1:0, queueItems[qi].title||'', queueItems[qi].requester||'',
                      queueItems[qi].platform||'', queueItems[qi].pinned?1:0);
@@ -1879,8 +1882,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
     owQueueRows.textContent = '';
 
     var pendingNo = 1;
-    for(var ri=0; ri<queueItems.length; ri++){
-      var it = queueItems[ri];
+    for(var ri=0; ri<renderItems.length; ri++){
+      var it = renderItems[ri];
       var isCur = !!it.current;
       var row=document.createElement('div');
       row.className = 'q-row' + (isCur ? ' q-current' : '') + (it.pinned ? ' q-pinned' : '');
