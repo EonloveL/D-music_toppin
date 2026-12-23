@@ -32,6 +32,11 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ViewerPresenceTracker _viewerPresence = new ViewerPresenceTracker();
     private long _presenceRoomId;
     private QueueManagerForm _queueManager;
+    private BlacklistForm _blacklistForm;
+    private readonly SongBlacklist _blacklist = new SongBlacklist();
+    private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
+    private ToolStripMenuItem _itemBlacklistMenu;
+    private ToolStripMenuItem _itemBlacklistCurrent;
     private QuickControlPanel _quickPanel;
     private readonly TrayClickState _trayClickState = new TrayClickState();
     private IMessageFilter _trayClickFilter;
@@ -77,6 +82,8 @@ internal sealed class TrayApp : ApplicationContext
         _settings = AppSettings.Load();
         UiTheme.SetThemeMode(_settings.UiThemeMode);
         _queue.MaxPerRequester = _settings.MaxPerRequester;
+        _queue.StrictDedupe = _settings.StrictSongDedupe;
+        _blacklist.LoadFromFile();
 
         Logger.Write("args: " + string.Join(" | ", Environment.GetCommandLineArgs()));
         Logger.Write("version: " + Updater.CurrentVersionText + " (page v" + OverlayState.PageVersion + ")");
@@ -200,6 +207,7 @@ internal sealed class TrayApp : ApplicationContext
             _liveStatus,
             _itemLiveDiag,
             _itemQueueList,
+            _itemBlacklistMenu = BuildBlacklistMenu(),
             _itemRequestPolicy,
             _itemSkipPolicy,
             _itemRemovePolicy,
@@ -3692,6 +3700,231 @@ internal sealed class TrayApp : ApplicationContext
         UpdateLiveStatus("未连接直播间");
     }
 
+    private ToolStripMenuItem BuildBlacklistMenu()
+    {
+        var menu = new ToolStripMenuItem("点歌黑名单");
+        menu.DropDownItems.Add(new ToolStripMenuItem("管理黑名单…", null, (_, _) => ShowBlacklistForm()));
+        _itemBlacklistCurrent = new ToolStripMenuItem("把当前这首歌加入黑名单", null, (_, _) => BlacklistCurrentSong());
+        menu.DropDownItems.Add(_itemBlacklistCurrent);
+        menu.DropDownItems.Add(new ToolStripSeparator());
+
+        var enabledItem = new ToolStripMenuItem("启用点歌黑名单", null);
+        enabledItem.Click += (_, _) =>
+        {
+            _settings.BlacklistEnabled = !_settings.BlacklistEnabled;
+            _settings.Save();
+            ShowToast(_settings.BlacklistEnabled ? "点歌黑名单已启用" : "点歌黑名单已关闭");
+        };
+
+        var scItem = new ToolStripMenuItem("黑名单对付费留言（SC）生效", null);
+        scItem.Click += (_, _) =>
+        {
+            _settings.BlacklistApplyToSuperChat = !_settings.BlacklistApplyToSuperChat;
+            _settings.Save();
+        };
+
+        var localTestItem = new ToolStripMenuItem("黑名单对本地测试点歌生效", null);
+        localTestItem.Click += (_, _) =>
+        {
+            _settings.BlacklistApplyToLocalTest = !_settings.BlacklistApplyToLocalTest;
+            _settings.Save();
+        };
+
+        var hintItem = new ToolStripMenuItem("黑名单拦截时在画面上提示观众", null);
+        hintItem.Click += (_, _) =>
+        {
+            _settings.BlacklistOverlayHint = !_settings.BlacklistOverlayHint;
+            _settings.Save();
+        };
+
+        var strictItem = new ToolStripMenuItem("严格防止重复点同一首歌（跨关键词查重）", null);
+        strictItem.Click += (_, _) =>
+        {
+            _settings.StrictSongDedupe = !_settings.StrictSongDedupe;
+            _queue.StrictDedupe = _settings.StrictSongDedupe;
+            _settings.Save();
+            ShowToast(_settings.StrictSongDedupe ? "已开启严格同曲防重" : "已关闭严格同曲防重");
+        };
+
+        menu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            enabledItem, scItem, localTestItem, hintItem, new ToolStripSeparator(), strictItem
+        });
+        menu.DropDownOpening += (_, _) =>
+        {
+            enabledItem.Checked = _settings.BlacklistEnabled;
+            scItem.Checked = _settings.BlacklistApplyToSuperChat;
+            localTestItem.Checked = _settings.BlacklistApplyToLocalTest;
+            hintItem.Checked = _settings.BlacklistOverlayHint;
+            strictItem.Checked = _settings.StrictSongDedupe;
+
+            var curTitle = CurrentBlacklistCandidateTitle();
+            if (string.IsNullOrWhiteSpace(curTitle))
+            {
+                _itemBlacklistCurrent.Text = "把当前这首歌加入黑名单（暂无播放）";
+                _itemBlacklistCurrent.Enabled = false;
+            }
+            else
+            {
+                var shortTitle = curTitle.Length > 20 ? curTitle.Substring(0, 20) + "…" : curTitle;
+                _itemBlacklistCurrent.Text = "把「" + shortTitle + "」加入黑名单";
+                _itemBlacklistCurrent.Enabled = true;
+            }
+        };
+        return menu;
+    }
+
+    private string CurrentBlacklistCandidateTitle()
+    {
+        if (HasOwnPlayback && _activeSong != null && !string.IsNullOrWhiteSpace(_activeSong.Title))
+            return _activeSong.Title;
+        if (_latest.HasSession && !string.IsNullOrWhiteSpace(_latest.Title))
+            return _latest.Title;
+        return "";
+    }
+
+    private void ShowBlacklistForm()
+    {
+        if (_blacklistForm != null && !_blacklistForm.IsDisposed)
+        {
+            _blacklistForm.WindowState = FormWindowState.Normal;
+            _blacklistForm.Reload();
+            _blacklistForm.BringToFront();
+            _blacklistForm.Activate();
+            return;
+        }
+        _blacklistForm = new BlacklistForm(
+            _blacklist,
+            () => _blacklist.SaveToFile(),
+            CleanBlacklistedQueueItems);
+        _blacklistForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_blacklistForm, sender)) _blacklistForm = null;
+        };
+        _blacklistForm.Show();
+    }
+
+    private bool IsQueueItemBlacklisted(QueueItem item, ResolvedSong resolved)
+    {
+        if (item == null) return false;
+        var req = item.Request;
+        var isLocalTest = req != null && req.RequesterUid == 1 && string.Equals(req.Requester, "本地测试", StringComparison.Ordinal);
+        if (isLocalTest && !_settings.BlacklistApplyToLocalTest) return false;
+        if (item.SourceSuperChatId != 0 && !_settings.BlacklistApplyToSuperChat) return false;
+
+        if (resolved != null)
+        {
+            if (_blacklist.MatchResolved(resolved.Title, resolved.Artist, resolved.SourceLabel, resolved.TrackId) != null)
+                return true;
+        }
+        return _blacklist.MatchResolved(item.Title, item.Artist, item.Platform, item.TrackId) != null ||
+               _blacklist.MatchRequest(req) != null;
+    }
+
+    private int FindPendingPosition(QueueItem target)
+    {
+        var items = _queue.Items;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (ReferenceEquals(items[i], target)) return i + 1;
+        }
+        return -1;
+    }
+
+    private int CleanBlacklistedQueueItems()
+    {
+        var toRemove = new List<int>();
+        var items = _queue.Items;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (IsQueueItemBlacklisted(items[i], null)) toRemove.Add(i + 1);
+        }
+        for (var i = toRemove.Count - 1; i >= 0; i--)
+        {
+            _queue.RemoveAt(toRemove[i]);
+        }
+        if (toRemove.Count > 0) UpdateQueueMenu();
+        return toRemove.Count;
+    }
+
+    private void NotifyBlacklistOverlay(string reason, string user)
+    {
+        if (!_settings.BlacklistOverlayHint) return;
+        if ((DateTime.UtcNow - _lastBlacklistNoticeUtc).TotalSeconds < 3) return;
+        _lastBlacklistNoticeUtc = DateTime.UtcNow;
+        var msg = string.IsNullOrWhiteSpace(user) ? reason : (reason + "：" + user);
+        ShowOverlayToast(msg);
+    }
+
+    private void BlacklistCurrentSong()
+    {
+        if (HasOwnPlayback && _activeSong != null && !string.IsNullOrWhiteSpace(_activeSong.Title))
+        {
+            var platform = SongBlacklist.PlatformFromLabel(_activeSong.SourceLabel);
+            if (!string.IsNullOrWhiteSpace(_activeSong.TrackId) && platform != BlacklistPlatform.Any)
+            {
+                var res = _blacklist.AddRule(BlacklistRuleType.ExactId, platform, _activeSong.TrackId);
+                if (res.Duplicate) { ShowToast("这首歌已在黑名单中"); return; }
+                if (res.Added)
+                {
+                    _blacklist.SaveToFile();
+                    _blacklistForm?.Reload();
+                    ShowToast("已按精确 ID 加入黑名单（不切断当前播放）：" + _activeSong.Title);
+                }
+                return;
+            }
+            AddTitleKeywordWithConfirm(_activeSong.Title);
+            return;
+        }
+
+        if (_latest.HasSession && !string.IsNullOrWhiteSpace(_latest.Title))
+        {
+            AddTitleKeywordWithConfirm(_latest.Title);
+        }
+    }
+
+    private void AddTitleKeywordWithConfirm(string title)
+    {
+        var answer = UiDialog.Show(null,
+            "无法获取当前歌曲的精确平台 ID，将按歌名关键字拉黑：\n\n「" + title + "」\n\n同名歌曲也会受影响；不会自动切断当前正在播放的歌。确定加入吗？",
+            "加入黑名单", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (answer != DialogResult.Yes) return;
+
+        var res = _blacklist.AddRule(BlacklistRuleType.TitleKeyword, BlacklistPlatform.Any, title);
+        if (res.Duplicate) { ShowToast("这首歌已在黑名单中"); return; }
+        if (res.Added)
+        {
+            _blacklist.SaveToFile();
+            _blacklistForm?.Reload();
+            ShowToast("已按歌名加入黑名单（不切断当前播放）：" + title);
+        }
+    }
+
+    private void AddQueueItemToBlacklist(QueueItem item, bool removeFromQueue)
+    {
+        if (item == null) return;
+        BlacklistAddResult res;
+        var platform = SongBlacklist.PlatformFromLabel(item.Platform);
+        if (!string.IsNullOrWhiteSpace(item.TrackId) && platform != BlacklistPlatform.Any)
+            res = _blacklist.AddRule(BlacklistRuleType.ExactId, platform, item.TrackId);
+        else
+            res = _blacklist.AddRule(BlacklistRuleType.TitleKeyword, BlacklistPlatform.Any,
+                !string.IsNullOrWhiteSpace(item.Title) ? item.Title : (item.Request != null ? item.Request.Query : ""));
+
+        if (res.Added)
+        {
+            _blacklist.SaveToFile();
+            _blacklistForm?.Reload();
+        }
+        if (removeFromQueue)
+        {
+            var pos = FindPendingPosition(item);
+            if (pos > 0) _queue.RemoveAt(pos);
+            UpdateQueueMenu();
+        }
+        ShowToast(res.Duplicate ? "已在黑名单中，已从队列移除" : "已加入黑名单并移出待播队列");
+    }
+
     private void ShowLiveStatus()
     {
         using (var form = new LiveStatusForm(BuildLiveSnapshot, () =>
@@ -3911,6 +4144,20 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
 
+        // 黑名单一票否决（默认对 SC 生效，可在菜单关闭）
+        if (_settings.BlacklistEnabled && _settings.BlacklistApplyToSuperChat)
+        {
+            var blHit = _blacklist.MatchRequest(request);
+            if (blHit != null)
+            {
+                var reason = SongBlacklist.FormatRejectMessage(blHit);
+                _lastRequestResult = "付费留言点歌未加入：" + reason + "（" + sc.UserName + "）";
+                Logger.Write("superchat request blacklisted: " + sc.UserName + " | " + request.Query + " | " + blHit.Key);
+                ShowOverlayToast("付费留言点歌未加入：" + reason);
+                return;
+            }
+        }
+
         // 付费留言跳过普通权限/冷却/去重与每人上限；队列满时允许少量溢出，避免付费已扣款却被配额拒绝
         var result = _queue.Enqueue(request, ignoreLimits: true, allowOverflow: true, ignoreRequesterLimit: true);
         if (!result.Accepted)
@@ -4024,6 +4271,20 @@ internal sealed class TrayApp : ApplicationContext
             Logger.Write("song request denied: video off | " + message.UserName + ": " + message.Text);
             ShowOverlayToast("主播已关闭视频点播");
             return;
+        }
+
+        // 第一道防线：入队前黑名单预检（本地测试默认豁免，可单独开关检验规则）
+        if (_settings.BlacklistEnabled && (!message.IsLocalTest || _settings.BlacklistApplyToLocalTest))
+        {
+            var blHit = _blacklist.MatchRequest(request);
+            if (blHit != null)
+            {
+                var reason = SongBlacklist.FormatRejectMessage(blHit);
+                _lastRequestResult = "被拒绝（" + reason + "）：" + request.Query;
+                Logger.Write("song request blacklisted: " + message.UserName + " -> " + request.Query + " | " + blHit.Key);
+                NotifyBlacklistOverlay(reason, message.UserName);
+                return;
+            }
         }
 
         var result = _queue.Enqueue(request, ignoreLimits: message.IsLocalTest, ignoreRequesterLimit: message.IsLocalTest);
@@ -4424,6 +4685,12 @@ internal sealed class TrayApp : ApplicationContext
                     if (_queue.RemoveAt(position) != null) UpdateQueueMenu();
                 }));
 
+                var pendingRef = item;
+                songItem.DropDownItems.Add(new ToolStripMenuItem("加入黑名单", null, (_, _) =>
+                {
+                    AddQueueItemToBlacklist(pendingRef, removeFromQueue: true);
+                }));
+
                 _itemQueueList.DropDownItems.Add(songItem);
                 index++;
             }
@@ -4509,6 +4776,22 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         item.ApplyResolved(song);
+
+        // 第二道防线（起播前终检）：按真实歌名、歌手、平台 ID 再核对一次黑名单
+        if (_settings.BlacklistEnabled && IsQueueItemBlacklisted(item, song))
+        {
+            var blHit = _blacklist.MatchResolved(song.Title, song.Artist, song.SourceLabel, song.TrackId);
+            var reason = SongBlacklist.FormatRejectMessage(blHit);
+            _lastRequestResult = "起播前黑名单跳过：" + reason + " · " + item.DisplayName;
+            Logger.Write("queue skip blacklist: " + item.DisplayName + " | " + (blHit != null ? blHit.Key : ""));
+            NotifyBlacklistOverlay(reason, item.Requester);
+            _resumeSeekSeconds = 0;
+            _queue.ClearCurrent();
+            _playingFromQueue = false;
+            UpdateQueueMenu();
+            ContinuePlayback();
+            return;
+        }
 
         // 起播前最后确认一次点歌人是否还在直播间：排队期间临时离开、起播前回来了则正常播放不跳过
         if (ShouldSkipForAwayRequester(item))
@@ -4603,7 +4886,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (item == null) return;
 
-        string previewTitle = null, previewArtist = null, previewLabel = null;
+        string previewTitle = null, previewArtist = null, previewLabel = null, previewId = "";
         if (!item.Resolved)
         {
             try
@@ -4614,6 +4897,7 @@ internal sealed class TrayApp : ApplicationContext
                     previewTitle = preview.Title;
                     previewArtist = preview.Artist;
                     previewLabel = preview.SourceLabel;
+                    previewId = preview.TrackId ?? "";
                 }
             }
             catch (Exception ex)
@@ -4625,7 +4909,25 @@ internal sealed class TrayApp : ApplicationContext
         _ui.Post(_ =>
         {
             // 与正式解析同在 UI 线程执行：迟到的预览绝不能覆盖已正式解析/正在播放的 QueueItem 元数据
-            var previewApplied = item.ApplyPreview(previewTitle, previewArtist, previewLabel);
+            var previewApplied = item.ApplyPreview(previewTitle, previewArtist, previewLabel, previewId);
+
+            // 第二道防线（预览阶段）：若待播项命中歌手/ID 黑名单，提前从待播队列剔除
+            if (previewApplied && !item.Resolved && _settings.BlacklistEnabled &&
+                !ReferenceEquals(_queue.Current, item) && IsQueueItemBlacklisted(item, null))
+            {
+                var blHit = _blacklist.MatchResolved(item.Title, item.Artist, item.Platform, item.TrackId);
+                var reason = SongBlacklist.FormatRejectMessage(blHit);
+                var pos = FindPendingPosition(item);
+                if (pos > 0)
+                {
+                    _queue.RemoveAt(pos);
+                    _lastRequestResult = "预检黑名单移除：" + reason + " · " + item.DisplayName;
+                    Logger.Write("queue preview blacklist removed: " + item.DisplayName + " | " + (blHit != null ? blHit.Key : ""));
+                    NotifyBlacklistOverlay(reason, item.Requester);
+                    UpdateQueueMenu();
+                    return;
+                }
+            }
 
             // 解析出正式歌名后回写 SC 横幅上的「已点歌」
             if (item.SourceSuperChatId != 0)
@@ -6799,6 +7101,8 @@ internal sealed class TrayApp : ApplicationContext
             var editToolbar = _editToolbar; _editToolbar = null;
             var quickPanel = _quickPanel; _quickPanel = null;
             var liveConsole = _liveConsole; _liveConsole = null;
+            var blacklistForm = _blacklistForm; _blacklistForm = null;
+            try { blacklistForm?.Close(); blacklistForm?.Dispose(); } catch { }
             try { editToolbar?.Close(); editToolbar?.Dispose(); } catch { }
             try { quickPanel?.Close(); quickPanel?.Dispose(); } catch { }
             try { liveConsole?.Close(); liveConsole?.Dispose(); } catch { }

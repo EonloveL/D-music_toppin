@@ -80,6 +80,17 @@ internal sealed class AppSettings
     /// <summary>界面主题模式：0=深色（默认），1=浅色，2=跟随系统。</summary>
     public int UiThemeMode;
 
+    /// <summary>禁歌黑名单开关（默认开启，空名单零影响）。</summary>
+    public bool BlacklistEnabled = true;
+    /// <summary>黑名单是否对付费留言（SC）点歌生效（默认开启）。</summary>
+    public bool BlacklistApplyToSuperChat = true;
+    /// <summary>黑名单是否对本地测试点歌生效（默认关闭，方便测试链路）。</summary>
+    public bool BlacklistApplyToLocalTest;
+    /// <summary>黑名单拦截时是否在浏览器源画面显示温和提示（默认开启，3 秒节流）。</summary>
+    public bool BlacklistOverlayHint = true;
+    /// <summary>严格防重复点同一首歌（跨关键词/跨平台查重，默认关闭）。</summary>
+    public bool StrictSongDedupe;
+
     /// <summary>任务栏歌词条：默认关闭；用户开启后持久化，下次启动继续生效。</summary>
     public bool TaskbarLyricsEnabled;
 
@@ -270,6 +281,11 @@ internal sealed class AppSettings
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
                 s.LyricsEnabled = ReadInt(key, "LyricsEnabled", 1) == 1;
                 s.UiThemeMode = Math.Max(0, Math.Min(2, ReadInt(key, "UiThemeMode", 0)));
+                s.BlacklistEnabled = ReadInt(key, "BlacklistEnabled", 1) == 1;
+                s.BlacklistApplyToSuperChat = ReadInt(key, "BlacklistApplyToSuperChat", 1) == 1;
+                s.BlacklistApplyToLocalTest = ReadInt(key, "BlacklistApplyToLocalTest", 0) == 1;
+                s.BlacklistOverlayHint = ReadInt(key, "BlacklistOverlayHint", 1) == 1;
+                s.StrictSongDedupe = ReadInt(key, "StrictSongDedupe", 0) == 1;
                 s.TaskbarLyricsEnabled = ReadInt(key, "TaskbarLyricsEnabled", 0) == 1;
                 s.TaskbarLyricsMonitor = Math.Max(0, Math.Min(2, ReadInt(key, "TaskbarLyricsMonitor", 0)));
                 s.TaskbarLyricsWidth = Math.Max(0, Math.Min(900, ReadInt(key, "TaskbarLyricsWidth", 0)));
@@ -459,6 +475,11 @@ internal sealed class AppSettings
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
                 WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);
                 WriteInt(key, "UiThemeMode", Math.Max(0, Math.Min(2, UiThemeMode)));
+                WriteInt(key, "BlacklistEnabled", BlacklistEnabled ? 1 : 0);
+                WriteInt(key, "BlacklistApplyToSuperChat", BlacklistApplyToSuperChat ? 1 : 0);
+                WriteInt(key, "BlacklistApplyToLocalTest", BlacklistApplyToLocalTest ? 1 : 0);
+                WriteInt(key, "BlacklistOverlayHint", BlacklistOverlayHint ? 1 : 0);
+                WriteInt(key, "StrictSongDedupe", StrictSongDedupe ? 1 : 0);
                 WriteInt(key, "TaskbarLyricsEnabled", TaskbarLyricsEnabled ? 1 : 0);
                 WriteInt(key, "TaskbarLyricsMonitor", TaskbarLyricsMonitor);
                 WriteInt(key, "TaskbarLyricsWidth", TaskbarLyricsWidth);

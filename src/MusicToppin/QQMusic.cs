@@ -103,7 +103,8 @@ internal static class QQMusic
             AudioUrl = url,
             Duration = duration,
             SourceLabel = "QQ音乐",
-            PageUrl = "https://y.qq.com/n/ryqq/songDetail/" + mid
+            PageUrl = "https://y.qq.com/n/ryqq/songDetail/" + mid,
+            TrackId = mid ?? ""
         };
     }
 

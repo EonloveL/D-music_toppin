@@ -33,6 +33,7 @@ internal sealed class QueueItem
     public string Artist = "";
     public string SourceLabel = "";
     public string ResolvedUrl = "";
+    public string TrackId = "";
     public TimeSpan Duration = TimeSpan.Zero;
     public bool Resolved;
 
@@ -81,17 +82,19 @@ internal sealed class QueueItem
         Artist = song.Artist ?? "";
         SourceLabel = song.SourceLabel ?? "";
         ResolvedUrl = song.AudioUrl ?? "";
+        if (!string.IsNullOrEmpty(song.TrackId)) TrackId = song.TrackId;
         Duration = song.Duration;
         Resolved = true;
     }
 
     /// <summary>仅当尚未正式解析（Resolved=false）时应用预览元数据；返回是否写入。需与正式解析同在 UI 线程执行。</summary>
-    public bool ApplyPreview(string title, string artist, string sourceLabel)
+    public bool ApplyPreview(string title, string artist, string sourceLabel, string trackId = "")
     {
         if (Resolved || string.IsNullOrWhiteSpace(title)) return false;
         Title = title;
         Artist = artist ?? "";
         SourceLabel = sourceLabel ?? "";
+        if (!string.IsNullOrEmpty(trackId)) TrackId = trackId;
         return true;
     }
 }
@@ -114,6 +117,8 @@ internal sealed class RequestQueue
     public int MaxPerRequester { get; set; }
     public TimeSpan UserCooldown { get; set; } = TimeSpan.FromSeconds(30);
     public TimeSpan SongCooldown { get; set; } = TimeSpan.FromMinutes(5);
+    /// <summary>严格防重（跨关键词/跨平台查重）：默认关闭，保持原有 5 分钟同键冷却语义。</summary>
+    public bool StrictDedupe { get; set; }
     public DateTime? CurrentSinceUtc { get; private set; }
 
     public event Action Changed;
@@ -208,6 +213,22 @@ internal sealed class RequestQueue
             }
         }
 
+        // 严格防重（跨关键词/跨平台查重）：只要在播或待播里已有同一首歌就拒绝
+        if (!ignoreLimits && StrictDedupe)
+        {
+            if (Current != null && IsStrictSameSong(request, Current))
+            {
+                return Reject(QueueRejectReason.Duplicate, "这首歌正在播放（严格防重）");
+            }
+            foreach (var existing in _items)
+            {
+                if (IsStrictSameSong(request, existing))
+                {
+                    return Reject(QueueRejectReason.Duplicate, "队列里已经有同一首歌了（严格防重）");
+                }
+            }
+        }
+
         // 每人上限：待播队列 + 当前正在播放都算（按 UID 优先，昵称兜底）
         var requesterKey = RequesterIdentity(request);
         if (!ignoreRequesterLimit && MaxPerRequester > 0 && requesterKey.Length > 0)
@@ -294,6 +315,47 @@ internal sealed class RequestQueue
         _items.RemoveAt(oneBasedPosition - 1);
         RaiseChanged();
         return item;
+    }
+
+    private static string NormalizeSongToken(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return "";
+        return System.Text.RegularExpressions.Regex.Replace(s.Trim(), @"\s+", " ").ToLowerInvariant();
+    }
+
+    private static bool IsStrictSameSong(SongRequest req, QueueItem existing)
+    {
+        if (req == null || existing == null) return false;
+        var normReq = NormalizeSongToken(req.Query);
+        if (normReq.Length == 0) return false;
+
+        // 精确平台 ID 相同
+        if (req.IsId && !string.IsNullOrEmpty(existing.TrackId))
+        {
+            if (string.Equals(normReq, NormalizeSongToken(existing.TrackId), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        if (req.IsVideo && existing.Request != null && existing.Request.IsVideo)
+        {
+            if (string.Equals(normReq, NormalizeSongToken(existing.Request.Query), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        // 跨前缀规范化关键词相同
+        if (existing.Request != null && !req.IsId && !existing.Request.IsId && !req.IsVideo && !existing.Request.IsVideo)
+        {
+            var normExistQ = NormalizeSongToken(existing.Request.Query);
+            if (normExistQ.Length > 0 && string.Equals(normReq, normExistQ, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        // 与已解析/预览出的真实歌名严格匹配
+        if (!string.IsNullOrWhiteSpace(existing.Title) && !req.IsId && !req.IsVideo)
+        {
+            if (string.Equals(normReq, NormalizeSongToken(existing.Title), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>把队列里的一首歌从一个序号挪到另一个序号（0 起）。</summary>

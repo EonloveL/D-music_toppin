@@ -163,7 +163,8 @@ internal static class Bilibili
             AudioUrl = audio[0],
             BackupUrl = audio.Length > 1 ? audio[1] : "",
             Duration = durationSeconds > 0 ? TimeSpan.FromSeconds(durationSeconds) : TimeSpan.Zero,
-            PageUrl = "https://www.bilibili.com/video/" + bvid
+            PageUrl = "https://www.bilibili.com/video/" + bvid,
+            TrackId = bvid ?? ""
         };
     }
 

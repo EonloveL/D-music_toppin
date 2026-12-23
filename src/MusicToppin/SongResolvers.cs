@@ -52,7 +52,8 @@ internal static class SongResolvers
             {
                 Title = candidate.Name,
                 Artist = candidate.Artist,
-                SourceLabel = "网易云"
+                SourceLabel = "网易云",
+                TrackId = candidate.Id > 0 ? candidate.Id.ToString() : id.ToString()
             };
         }
 
@@ -71,7 +72,8 @@ internal static class SongResolvers
                     {
                         Title = candidates[0].Name,
                         Artist = candidates[0].Artist,
-                        SourceLabel = "网易云"
+                        SourceLabel = "网易云",
+                        TrackId = candidates[0].Id > 0 ? candidates[0].Id.ToString() : ""
                     };
                 }
             }
@@ -84,7 +86,8 @@ internal static class SongResolvers
                     {
                         Title = candidates[0].Name,
                         Artist = candidates[0].Artist,
-                        SourceLabel = "QQ音乐"
+                        SourceLabel = "QQ音乐",
+                        TrackId = candidates[0].Mid ?? ""
                     };
                 }
             }

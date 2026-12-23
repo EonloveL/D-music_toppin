@@ -186,7 +186,8 @@ internal static class Netease
             AudioUrl = url,
             Duration = duration > TimeSpan.Zero ? duration : TimeSpan.Zero,
             SourceLabel = "网易云",
-            PageUrl = "https://music.163.com/song?id=" + id
+            PageUrl = "https://music.163.com/song?id=" + id,
+            TrackId = id.ToString()
         };
     }
 

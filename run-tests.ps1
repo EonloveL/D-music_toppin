@@ -33,6 +33,7 @@ $sources = @(
     'TaskbarLyricsModel.cs',
     'TrayClickState.cs',
     'UiScrollMath.cs',
+    'SongBlacklist.cs',
     'Danmaku.cs',
     'SuperChatPolicy.cs',
     'Netease.cs',
