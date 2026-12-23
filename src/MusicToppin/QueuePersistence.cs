@@ -162,7 +162,7 @@ internal static class QueuePersistence
         }
 
         if (string.IsNullOrWhiteSpace(query)) return null;
-        if (source < (int)SongSource.Auto || source > (int)SongSource.Bilibili) return null;
+        if (source < (int)SongSource.Auto || source > (int)SongSource.Local) return null;
 
         return new SongRequest
         {

@@ -8,28 +8,110 @@
 /// </summary>
 internal static class SongResolvers
 {
+    public static LocalLibrary LocalLibrary;
+    public static Func<LocalTrack, string> LocalUrlProvider;
+    /// <summary>0=在线优先失败本地兜底（默认），1=本地优先找不到再走在线，2=仅用本地曲库。</summary>
+    public static int LocalMode;
+    public static bool LocalFallbackExplicitPlatform;
+
+    // 仅供离线单元测试注入模拟在线解析器，生产环境为 null
+    internal static Func<SongRequest, ResolvedSong> OnlineNeteaseResolver;
+    internal static Func<SongRequest, ResolvedSong> OnlineQQResolver;
+
     public static ResolvedSong Resolve(SongRequest request)
     {
         if (request == null) return null;
 
-        switch (request.Source)
+        // BV / B站视频点播永远不受本地曲库模式拦截
+        if (request.Source == SongSource.Bilibili || request.IsVideo)
+            return ResolveBilibili(request.Query);
+
+        // 显式「点歌 local / 点歌 本地」：只查本地曲库
+        if (request.Source == SongSource.Local)
+            return ResolveLocal(request);
+
+        var mode = Math.Max(0, Math.Min(2, LocalMode));
+        var hasLocal = LocalLibrary != null && LocalLibrary.Count > 0 && !request.IsId;
+
+        if (request.Source == SongSource.Auto)
         {
-            case SongSource.Auto:
-                return ResolveAuto(request);
+            if (mode == 2) return ResolveLocal(request);
+            if (mode == 1 && hasLocal)
+            {
+                var localFirst = ResolveLocal(request);
+                if (localFirst != null) return localFirst;
+            }
 
-            case SongSource.Netease:
-                return Netease.Resolve(request);
+            var online = ResolveAuto(request);
+            if (online != null) return online;
 
-            case SongSource.QQ:
-                return QQMusic.Resolve(request);
-
-            case SongSource.Bilibili:
-                return ResolveBilibili(request.Query);
-
-            default:
-                Logger.Write("resolver: unsupported source " + request.SourceLabel + " (" + request.Source + ")");
-                return null;
+            if (mode == 0 && hasLocal) return ResolveLocal(request);
+            return null;
         }
+
+        if (request.Source == SongSource.Netease || request.Source == SongSource.QQ)
+        {
+            if (mode == 2) return ResolveLocal(request);
+
+            var online = request.Source == SongSource.QQ
+                ? InvokeQQ(request)
+                : InvokeNetease(request);
+            if (online != null) return online;
+
+            if (LocalFallbackExplicitPlatform && hasLocal) return ResolveLocal(request);
+            return null;
+        }
+
+        Logger.Write("resolver: unsupported source " + request.SourceLabel + " (" + request.Source + ")");
+        return null;
+    }
+
+    private static ResolvedSong InvokeNetease(SongRequest request)
+    {
+        return OnlineNeteaseResolver != null ? OnlineNeteaseResolver(request) : Netease.Resolve(request);
+    }
+
+    private static ResolvedSong InvokeQQ(SongRequest request)
+    {
+        return OnlineQQResolver != null ? OnlineQQResolver(request) : QQMusic.Resolve(request);
+    }
+
+    private static ResolvedSong ResolveLocal(SongRequest request)
+    {
+        if (request == null || request.IsId || request.IsVideo || LocalLibrary == null) return null;
+        var track = LocalLibrary.FindBestMatch(request.Query);
+        if (track == null) return null;
+
+        var url = LocalUrlProvider != null ? LocalUrlProvider(track) : "";
+        if (string.IsNullOrWhiteSpace(url)) return null;
+
+        request.Source = SongSource.Local;
+        Logger.Write("resolver: local -> " + track.Title);
+        return new ResolvedSong
+        {
+            Title = track.Title,
+            Artist = track.Artist,
+            AudioUrl = url,
+            SourceLabel = "本地",
+            PageUrl = "local://" + track.Id,
+            TrackId = track.Id,
+            LocalPath = track.Path
+        };
+    }
+
+    private static ResolvedSong PreviewLocal(SongRequest request)
+    {
+        if (request == null || request.IsId || request.IsVideo || LocalLibrary == null) return null;
+        var track = LocalLibrary.FindBestMatch(request.Query);
+        if (track == null) return null;
+        return new ResolvedSong
+        {
+            Title = track.Title,
+            Artist = track.Artist,
+            SourceLabel = "本地",
+            TrackId = track.Id,
+            LocalPath = track.Path
+        };
     }
 
     /// <summary>
@@ -39,7 +121,21 @@ internal static class SongResolvers
     public static ResolvedSong Preview(SongRequest request)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
-        if (request.Source == SongSource.Bilibili) return null;
+        if (request.Source == SongSource.Bilibili || request.IsVideo) return null;
+
+        if (request.Source == SongSource.Local)
+            return PreviewLocal(request);
+
+        var mode = Math.Max(0, Math.Min(2, LocalMode));
+        var hasLocal = LocalLibrary != null && LocalLibrary.Count > 0 && !request.IsId;
+        if (mode == 2 && !request.IsId)
+            return PreviewLocal(request);
+
+        if (mode == 1 && request.Source == SongSource.Auto && hasLocal)
+        {
+            var localPreview = PreviewLocal(request);
+            if (localPreview != null) return localPreview;
+        }
 
         // 点歌 id:123 是网易云歌曲 ID，不能当关键词搜索（否则会搜出无关歌曲）
         if (request.IsId)
@@ -92,6 +188,10 @@ internal static class SongResolvers
                 }
             }
         }
+
+        if (hasLocal && (request.Source == SongSource.Auto || LocalFallbackExplicitPlatform))
+            return PreviewLocal(request);
+
         return null;
     }
 
@@ -120,7 +220,7 @@ internal static class SongResolvers
 
         foreach (var source in order)
         {
-            var song = source == SongSource.QQ ? QQMusic.Resolve(request) : Netease.Resolve(request);
+            var song = source == SongSource.QQ ? InvokeQQ(request) : InvokeNetease(request);
             if (song == null) continue;
 
             // 让 HUD / 日志显示真正生效的平台

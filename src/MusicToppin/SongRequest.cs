@@ -8,7 +8,8 @@ internal enum SongSource
     Netease = 1,     // wy
     QQ = 2,          // qq
     AppleMusic = 3,  // am
-    Bilibili = 4     // BV 号 / b23 短链
+    Bilibili = 4,    // BV 号 / b23 短链
+    Local = 5        // 点歌 local / 点歌 本地
 }
 
 /// <summary>一条点歌请求（弹幕解析产物）。</summary>
@@ -41,6 +42,7 @@ internal sealed class SongRequest
                 case SongSource.QQ: return "QQ音乐";
                 case SongSource.AppleMusic: return "Apple Music";
                 case SongSource.Bilibili: return "B站";
+                case SongSource.Local: return "本地";
                 default: return "网易云";
             }
         }
@@ -120,8 +122,8 @@ internal static class SongRequestParser
         SongSource source;
         if (!TryMapPrefix(head.ToLowerInvariant(), out source)) return false;
 
-        // 「am 歌名」会和英文闲聊（am I right?）撞车：只允许「点歌 am …」这种写法
-        if (source == SongSource.AppleMusic) return false;
+        // 「am 歌名」「local 歌名」会和英文闲聊撞车：只允许「点歌 am …」/「点歌 local …」/「点歌 本地 …」这种写法
+        if (source == SongSource.AppleMusic || source == SongSource.Local) return false;
 
         return TryBuild(trimmed, tail, source, requester, uid, out request);
     }
@@ -231,6 +233,11 @@ internal static class SongRequestParser
             case "bilibili":
             case "b站":
                 source = SongSource.Bilibili;
+                return true;
+
+            case "local":
+            case "本地":
+                source = SongSource.Local;
                 return true;
 
             default:

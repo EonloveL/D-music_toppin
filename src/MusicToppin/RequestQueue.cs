@@ -55,6 +55,7 @@ internal sealed class QueueItem
                 case SongSource.Netease: return "网易云";
                 case SongSource.QQ: return "QQ音乐";
                 case SongSource.Bilibili: return "B站";
+                case SongSource.Local: return "本地";
                 default: return "自动";
             }
         }

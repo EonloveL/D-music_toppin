@@ -12,6 +12,66 @@ internal sealed class LyricLine
 /// <summary>LRC 歌词解析：支持一行多个时间戳，纯函数可测。</summary>
 internal static class LyricsParser
 {
+    private static readonly Regex KaraokeTag = new Regex(@"<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>|<\d+,\d+(?:,\d+)?>", RegexOptions.Compiled);
+
+    /// <summary>读取音频同目录同名 .lrc（兼容 UTF-8 / UTF-16 / GBK），并清洗增强型逐字标签。</summary>
+    public static List<LyricLine> LoadLocalLrc(string audioPath)
+    {
+        if (string.IsNullOrWhiteSpace(audioPath)) return new List<LyricLine>();
+        try
+        {
+            var lrcPath = Path.ChangeExtension(audioPath, ".lrc");
+            if (string.IsNullOrEmpty(lrcPath) || !File.Exists(lrcPath)) return new List<LyricLine>();
+
+            var fi = new FileInfo(lrcPath);
+            if (fi.Length <= 0 || fi.Length > 2 * 1024 * 1024) return new List<LyricLine>();
+
+            byte[] bytes;
+            using (var fs = new FileStream(lrcPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                bytes = new byte[fs.Length];
+                var read = 0;
+                while (read < bytes.Length)
+                {
+                    var n = fs.Read(bytes, read, bytes.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+                if (read != bytes.Length) Array.Resize(ref bytes, read);
+            }
+
+            var text = DecodeTextAuto(bytes);
+            return Parse(text);
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("local lrc load: " + ex.Message);
+            return new List<LyricLine>();
+        }
+    }
+
+    public static string DecodeTextAuto(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length == 0) return "";
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+
+        try
+        {
+            var strictUtf8 = new UTF8Encoding(false, true);
+            return strictUtf8.GetString(bytes);
+        }
+        catch
+        {
+            try { return Encoding.GetEncoding(936).GetString(bytes); }
+            catch { return Encoding.Default.GetString(bytes); }
+        }
+    }
+
     public static List<LyricLine> Parse(string lrc)
     {
         var lines = new List<LyricLine>();
@@ -36,7 +96,7 @@ internal static class LyricsParser
                 if (TryParseTime(tag, out t)) times.Add(t);
             }
 
-            var content = text.Trim();
+            var content = KaraokeTag.Replace(text, "").Trim();
             if (content.Length == 0 || times.Count == 0) continue;
 
             foreach (var t in times)
@@ -104,6 +164,36 @@ internal static class LyricsService
         var key = "ext:" + NormalizeSongText(title) + "|" + NormalizeSongText(artist);
         if (key == "ext:|") return;
         SetSongKey(key, title, artist);
+    }
+
+    /// <summary>
+    /// 本地音乐歌词：只读同名 .lrc，不联网查歌词；无 .lrc 时立即清空上一首歌词，
+    /// 并递增代际号作废所有在途在线歌词请求。
+    /// </summary>
+    public static void SetLocalLyrics(string audioPath, string title, string artist)
+    {
+        var key = string.IsNullOrWhiteSpace(audioPath) ? "" : "local:" + audioPath.Trim().ToLowerInvariant();
+        lock (Sync)
+        {
+            if (key.Length > 0 && key == _key && _loading.Count == 0)
+            {
+                _title = title ?? "";
+                _artist = artist ?? "";
+                return;
+            }
+        }
+
+        var lines = string.IsNullOrWhiteSpace(audioPath) ? new List<LyricLine>() : LyricsParser.LoadLocalLrc(audioPath);
+        lock (Sync)
+        {
+            _generation++;
+            _loading.Clear();
+            _key = key;
+            _title = title ?? "";
+            _artist = artist ?? "";
+            _lines = lines ?? new List<LyricLine>();
+            _version++;
+        }
     }
 
     private static void SetSongKey(string key, string title, string artist)

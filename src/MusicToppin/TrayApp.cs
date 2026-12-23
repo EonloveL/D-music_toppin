@@ -37,6 +37,10 @@ internal sealed class TrayApp : ApplicationContext
     private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
     private ToolStripMenuItem _itemBlacklistMenu;
     private ToolStripMenuItem _itemBlacklistCurrent;
+    private readonly LocalLibrary _localLibrary = new LocalLibrary();
+    private LocalAudioServer _localAudioServer;
+    private LocalLibraryForm _localLibraryForm;
+    private ToolStripMenuItem _itemLocalLibraryMenu;
     private QuickControlPanel _quickPanel;
     private readonly TrayClickState _trayClickState = new TrayClickState();
     private IMessageFilter _trayClickFilter;
@@ -84,6 +88,16 @@ internal sealed class TrayApp : ApplicationContext
         _queue.MaxPerRequester = _settings.MaxPerRequester;
         _queue.StrictDedupe = _settings.StrictSongDedupe;
         _blacklist.LoadFromFile();
+        _localLibrary.LoadIndex();
+        _localAudioServer = new LocalAudioServer(_localLibrary);
+        SongResolvers.LocalLibrary = _localLibrary;
+        SongResolvers.LocalUrlProvider = track =>
+        {
+            if (track == null || string.IsNullOrEmpty(track.Path) || !File.Exists(track.Path)) return "";
+            return _localAudioServer != null ? _localAudioServer.UrlForTrack(track.Id) : "";
+        };
+        SongResolvers.LocalMode = _settings.LocalLibraryMode;
+        SongResolvers.LocalFallbackExplicitPlatform = _settings.LocalFallbackExplicitPlatform;
 
         Logger.Write("args: " + string.Join(" | ", Environment.GetCommandLineArgs()));
         Logger.Write("version: " + Updater.CurrentVersionText + " (page v" + OverlayState.PageVersion + ")");
@@ -208,6 +222,7 @@ internal sealed class TrayApp : ApplicationContext
             _itemLiveDiag,
             _itemQueueList,
             _itemBlacklistMenu = BuildBlacklistMenu(),
+            _itemLocalLibraryMenu = BuildLocalLibraryMenu(),
             _itemRequestPolicy,
             _itemSkipPolicy,
             _itemRemovePolicy,
@@ -1778,7 +1793,26 @@ internal sealed class TrayApp : ApplicationContext
 
     private void UpdateLyrics(ResolvedSong song)
     {
-        if (!LyricsWanted || song == null)
+        if (song == null)
+        {
+            LyricsService.Clear();
+            return;
+        }
+
+        if (string.Equals(song.SourceLabel, "本地", StringComparison.Ordinal) || !string.IsNullOrEmpty(song.LocalPath))
+        {
+            var localWanted = _settings.Style == 3 || _settings.TaskbarLyricsEnabled ||
+                              (_settings.LyricsEnabled && _settings.Overlay && _settings.Style != 1);
+            if (!localWanted)
+            {
+                LyricsService.Clear();
+                return;
+            }
+            LyricsService.SetLocalLyrics(song.LocalPath, song.Title, song.Artist);
+            return;
+        }
+
+        if (!LyricsWanted)
         {
             LyricsService.Clear();
             return;
@@ -3804,6 +3838,104 @@ internal sealed class TrayApp : ApplicationContext
         _blacklistForm.Show();
     }
 
+    private ToolStripMenuItem BuildLocalLibraryMenu()
+    {
+        var menu = new ToolStripMenuItem("本地音乐曲库");
+        menu.DropDownItems.Add(new ToolStripMenuItem("本地曲库管理…", null, (_, _) => ShowLocalLibraryForm()));
+        menu.DropDownItems.Add(new ToolStripMenuItem("重新扫描本地曲库", null, async (_, _) => await RescanLocalLibraryFromMenuAsync()));
+        menu.DropDownItems.Add(new ToolStripSeparator());
+
+        var m0 = new ToolStripMenuItem("模式：在线优先，失败本地兜底（默认）", null, (_, _) => SetLocalLibraryMode(0));
+        var m1 = new ToolStripMenuItem("模式：优先本地，找不到再走在线", null, (_, _) => SetLocalLibraryMode(1));
+        var m2 = new ToolStripMenuItem("模式：仅用本地曲库（忽略平台偏好）", null, (_, _) => SetLocalLibraryMode(2));
+        var explicitFb = new ToolStripMenuItem("指定平台（wy/qq）失败时也用本地兜底", null, (_, _) =>
+        {
+            _settings.LocalFallbackExplicitPlatform = !_settings.LocalFallbackExplicitPlatform;
+            SongResolvers.LocalFallbackExplicitPlatform = _settings.LocalFallbackExplicitPlatform;
+            _settings.Save();
+            ShowToast(_settings.LocalFallbackExplicitPlatform ? "已开启：指定平台失败也用本地兜底" : "已关闭：指定平台仅搜该平台");
+        });
+
+        menu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            m0, m1, m2,
+            new ToolStripSeparator(),
+            explicitFb,
+            new ToolStripSeparator(),
+            new ToolStripMenuItem("点本地歌发：点歌 local 歌名 或 点歌 本地 歌名") { Enabled = false }
+        });
+
+        menu.DropDownOpening += (_, _) =>
+        {
+            m0.Checked = _settings.LocalLibraryMode == 0;
+            m1.Checked = _settings.LocalLibraryMode == 1;
+            m2.Checked = _settings.LocalLibraryMode == 2;
+            explicitFb.Checked = _settings.LocalFallbackExplicitPlatform;
+        };
+        return menu;
+    }
+
+    private void SetLocalLibraryMode(int mode)
+    {
+        mode = Math.Max(0, Math.Min(2, mode));
+        _settings.LocalLibraryMode = mode;
+        SongResolvers.LocalMode = mode;
+        _settings.Save();
+        var names = new[] { "在线优先，失败本地兜底", "优先本地，找不到再走在线", "仅用本地曲库" };
+        ShowToast("本地曲库模式：" + names[mode]);
+    }
+
+    private void ShowLocalLibraryForm()
+    {
+        if (_localLibraryForm != null && !_localLibraryForm.IsDisposed)
+        {
+            _localLibraryForm.WindowState = FormWindowState.Normal;
+            _localLibraryForm.ReloadTracks();
+            _localLibraryForm.BringToFront();
+            _localLibraryForm.Activate();
+            return;
+        }
+        _localLibraryForm = new LocalLibraryForm(
+            _localLibrary,
+            _settings.GetLocalLibraryFolders(),
+            () => _settings.LocalLibraryIncludeSubdirs,
+            (folders, includeSubdirs) =>
+            {
+                _settings.SetLocalLibraryFolders(folders);
+                _settings.LocalLibraryIncludeSubdirs = includeSubdirs;
+                _settings.Save();
+            },
+            () => RefreshOverlaySnapshot());
+        _localLibraryForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_localLibraryForm, sender)) _localLibraryForm = null;
+        };
+        _localLibraryForm.Show();
+    }
+
+    private async Task RescanLocalLibraryFromMenuAsync()
+    {
+        var folders = _settings.GetLocalLibraryFolders();
+        if (folders.Count == 0)
+        {
+            ShowLocalLibraryForm();
+            return;
+        }
+        ShowToast("正在后台扫描本地音乐曲库…", 2000);
+        try
+        {
+            var count = await _localLibrary.ScanAsync(folders, _settings.LocalLibraryIncludeSubdirs, System.Threading.CancellationToken.None);
+            _localLibrary.SaveIndex();
+            if (_localLibraryForm != null && !_localLibraryForm.IsDisposed) _localLibraryForm.ReloadTracks();
+            ShowToast("本地曲库扫描完成：共 " + count + " 首");
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("local library rescan: " + ex.Message);
+            ShowToast("本地曲库扫描失败：" + ex.Message, 3000, true);
+        }
+    }
+
     private bool IsQueueItemBlacklisted(QueueItem item, ResolvedSong resolved)
     {
         if (item == null) return false;
@@ -4317,6 +4449,12 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (request == null) return "没有点歌请求";
 
+        if (request.Source == SongSource.Local)
+            return "本地曲库未找到匹配歌曲（或文件已移动/删除）";
+
+        if (SongResolvers.LocalMode == 2 && !request.IsVideo && request.Source != SongSource.Bilibili)
+            return "当前为「仅用本地曲库」模式，本地未找到匹配歌曲";
+
         if (request.Source == SongSource.Auto && Netease.LoginValid == false)
         {
             return QQMusic.IsLoggedIn
@@ -4785,6 +4923,20 @@ internal sealed class TrayApp : ApplicationContext
             _lastRequestResult = "起播前黑名单跳过：" + reason + " · " + item.DisplayName;
             Logger.Write("queue skip blacklist: " + item.DisplayName + " | " + (blHit != null ? blHit.Key : ""));
             NotifyBlacklistOverlay(reason, item.Requester);
+            _resumeSeekSeconds = 0;
+            _queue.ClearCurrent();
+            _playingFromQueue = false;
+            UpdateQueueMenu();
+            ContinuePlayback();
+            return;
+        }
+
+        // 本地文件起播前再确认文件仍存在，避免播放中途删文件导致卡死
+        if (!string.IsNullOrEmpty(song.LocalPath) && !File.Exists(song.LocalPath))
+        {
+            _lastRequestResult = "本地文件不存在，已跳过：" + song.Title;
+            Logger.Write("queue skip missing local: " + song.LocalPath);
+            ShowOverlayToast("本地文件已移动或删除，跳过：" + song.Title);
             _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
             _playingFromQueue = false;
@@ -6365,7 +6517,7 @@ internal sealed class TrayApp : ApplicationContext
             if (style == 3)
             {
                 if (_activeSong != null && HasOwnPlayback)
-                    LyricsService.SetSong(_activeSong.Title, _activeSong.Artist, _activeSong.SourceLabel, _activeSong.PageUrl);
+                    UpdateLyrics(_activeSong);
                 else if (_latest.HasSession && !HasOwnPlayback && !string.IsNullOrWhiteSpace(_latest.Title))
                     LyricsService.SetExternalSong(_latest.Title, _latest.Artist);
             }
@@ -7102,7 +7254,11 @@ internal sealed class TrayApp : ApplicationContext
             var quickPanel = _quickPanel; _quickPanel = null;
             var liveConsole = _liveConsole; _liveConsole = null;
             var blacklistForm = _blacklistForm; _blacklistForm = null;
+            var localLibraryForm = _localLibraryForm; _localLibraryForm = null;
+            try { localLibraryForm?.Close(); localLibraryForm?.Dispose(); } catch { }
             try { blacklistForm?.Close(); blacklistForm?.Dispose(); } catch { }
+            try { _localAudioServer?.Dispose(); } catch { }
+            _localAudioServer = null;
             try { editToolbar?.Close(); editToolbar?.Dispose(); } catch { }
             try { quickPanel?.Close(); quickPanel?.Dispose(); } catch { }
             try { liveConsole?.Close(); liveConsole?.Dispose(); } catch { }

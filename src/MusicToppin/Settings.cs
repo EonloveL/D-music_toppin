@@ -91,6 +91,43 @@ internal sealed class AppSettings
     /// <summary>严格防重复点同一首歌（跨关键词/跨平台查重，默认关闭）。</summary>
     public bool StrictSongDedupe;
 
+    /// <summary>本地曲库模式：0=在线优先失败本地兜底（默认），1=本地优先找不到再走在线，2=仅用本地曲库。</summary>
+    public int LocalLibraryMode;
+    /// <summary>指定平台（wy/qq）失败时也允许本地兜底（默认关闭）。</summary>
+    public bool LocalFallbackExplicitPlatform;
+    /// <summary>扫描本地目录时是否包含子文件夹（默认开启）。</summary>
+    public bool LocalLibraryIncludeSubdirs = true;
+    /// <summary>已添加的本地音乐文件夹（以 '|' 分隔存储）。</summary>
+    public string LocalLibraryFoldersRaw = "";
+
+    public List<string> GetLocalLibraryFolders()
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(LocalLibraryFoldersRaw)) return list;
+        foreach (var part in LocalLibraryFoldersRaw.Split(new[] { '|', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = part.Trim();
+            if (p.Length == 0) continue;
+            if (!list.Exists(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase))) list.Add(p);
+        }
+        return list;
+    }
+
+    public void SetLocalLibraryFolders(IEnumerable<string> folders)
+    {
+        var list = new List<string>();
+        if (folders != null)
+        {
+            foreach (var raw in folders)
+            {
+                var p = (raw ?? "").Trim();
+                if (p.Length == 0) continue;
+                if (!list.Exists(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase))) list.Add(p);
+            }
+        }
+        LocalLibraryFoldersRaw = string.Join("|", list);
+    }
+
     /// <summary>任务栏歌词条：默认关闭；用户开启后持久化，下次启动继续生效。</summary>
     public bool TaskbarLyricsEnabled;
 
@@ -286,6 +323,10 @@ internal sealed class AppSettings
                 s.BlacklistApplyToLocalTest = ReadInt(key, "BlacklistApplyToLocalTest", 0) == 1;
                 s.BlacklistOverlayHint = ReadInt(key, "BlacklistOverlayHint", 1) == 1;
                 s.StrictSongDedupe = ReadInt(key, "StrictSongDedupe", 0) == 1;
+                s.LocalLibraryMode = Math.Max(0, Math.Min(2, ReadInt(key, "LocalLibraryMode", 0)));
+                s.LocalFallbackExplicitPlatform = ReadInt(key, "LocalFallbackExplicitPlatform", 0) == 1;
+                s.LocalLibraryIncludeSubdirs = ReadInt(key, "LocalLibraryIncludeSubdirs", 1) == 1;
+                s.LocalLibraryFoldersRaw = ReadString(key, "LocalLibraryFoldersRaw", "");
                 s.TaskbarLyricsEnabled = ReadInt(key, "TaskbarLyricsEnabled", 0) == 1;
                 s.TaskbarLyricsMonitor = Math.Max(0, Math.Min(2, ReadInt(key, "TaskbarLyricsMonitor", 0)));
                 s.TaskbarLyricsWidth = Math.Max(0, Math.Min(900, ReadInt(key, "TaskbarLyricsWidth", 0)));
@@ -480,6 +521,10 @@ internal sealed class AppSettings
                 WriteInt(key, "BlacklistApplyToLocalTest", BlacklistApplyToLocalTest ? 1 : 0);
                 WriteInt(key, "BlacklistOverlayHint", BlacklistOverlayHint ? 1 : 0);
                 WriteInt(key, "StrictSongDedupe", StrictSongDedupe ? 1 : 0);
+                WriteInt(key, "LocalLibraryMode", Math.Max(0, Math.Min(2, LocalLibraryMode)));
+                WriteInt(key, "LocalFallbackExplicitPlatform", LocalFallbackExplicitPlatform ? 1 : 0);
+                WriteInt(key, "LocalLibraryIncludeSubdirs", LocalLibraryIncludeSubdirs ? 1 : 0);
+                WriteString(key, "LocalLibraryFoldersRaw", LocalLibraryFoldersRaw ?? "");
                 WriteInt(key, "TaskbarLyricsEnabled", TaskbarLyricsEnabled ? 1 : 0);
                 WriteInt(key, "TaskbarLyricsMonitor", TaskbarLyricsMonitor);
                 WriteInt(key, "TaskbarLyricsWidth", TaskbarLyricsWidth);
