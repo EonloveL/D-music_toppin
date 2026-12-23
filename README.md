@@ -2,9 +2,9 @@
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
-纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.11.9**。
+纯显示模式不需要登录账号，也不需要配置播放器：装上就自动读当前在放什么。**V2 已加入 B 站弹幕点歌**；点歌按平台登录情况取流，登录是可选的，只影响能放哪些歌。当前版本 **1.12.0**。
 
-图文使用说明：[docs/直播点歌机使用说明_v1.11.9.pdf](docs/直播点歌机使用说明_v1.11.9.pdf)（GitHub Release 固定附带 `manual-v{版本}.pdf` 图文手册、`manual-v{版本}.docx` 可编辑手册、`MusicToppin-Docs-v{版本}.zip` 离线文档包与安装包；离线包由 `docs/manual/build_release_docs.ps1` 生成）。
+图文使用说明：[docs/直播点歌机使用说明_v1.12.0.pdf](docs/直播点歌机使用说明_v1.12.0.pdf)（GitHub Release 固定附带 `manual-v{版本}.pdf` 图文手册、`manual-v{版本}.docx` 可编辑手册、`MusicToppin-Docs-v{版本}.zip` 离线文档包与安装包；离线包由 `docs/manual/build_release_docs.ps1` 生成）。
 
 ![击杀播报浮窗](docs/screenshots/hud-stack.png)
 
@@ -69,7 +69,7 @@
 - 打游戏不吞鼠标：默认鼠标穿透；`快捷键`解锁编辑态，12 秒无操作自动回锁
 - 上屏向导（深色界面）：四个标签页「快速上屏 / 弹幕点歌 / 全部功能 / 常见问题」，选开播软件后一键应用推荐配置（OBS 浏览器源 / 窗口采集 / 绿幕 / 离屏）；应用成功后按钮短暂变为「✓ 已应用推荐配置」且状态行变绿
 - **快捷控制台（v1.11.8+）**：左键单击托盘图标打开快捷面板（失焦自动关闭，支持键盘 Tab / 回车 / 空格与悬停提示，按 DPI 自适应缩放），可切歌/重播、调音量与透明度、切换显示/锁定/OBS/任务栏歌词/绿幕、快选五种样式与 5 套配色，并直达直播点歌台/上屏向导/完整菜单；**双击托盘图标**恢复为快速显示/隐藏桌面浮窗
-- **界面主题与统一轻反馈**：托盘「颜色 → 界面主题」支持 **深色（默认）/ 浅色 / 跟随系统** 切换——托盘菜单和已打开的非模态窗口（快捷面板/直播点歌台/队列/编辑工具条等）即时换肤；「跟随系统」监听系统主题消息自动跟随深浅变化；模态对话框打开期间需先关闭该对话框再切换。确认框统一为自绘 `UiDialog`（主程序）；新打开的更新窗说明、滑块/进度条/菜单随当前主题；ListBox 与富文本滚动条跟随主题（ListView 保留原生滚动条以保护自绘选中行）。安装器/卸载器主界面与确认框同步深色外观；常用操作轻反馈改用右下角不抢焦点、鼠标点击可穿透的 `UiToast`
+- **界面主题与统一轻反馈**：托盘「颜色 → 界面主题」支持 **深色（默认）/ 浅色 / 跟随系统** 切换——托盘菜单和已打开的非模态窗口（快捷面板/直播点歌台/队列/编辑工具条等）即时换肤；「跟随系统」监听系统主题消息自动跟随深浅变化；模态对话框打开期间需先关闭该对话框再切换。确认框统一为自绘 `UiDialog`（主程序）；新打开的更新窗说明、滑块/进度条/菜单随当前主题；ListBox、富文本与列表（`ListView` 自绘主题滚动条，保留自绘选中行与强调竖条）滚动条均跟随主题。安装器/卸载器主界面与确认框同步深色外观；常用操作轻反馈改用右下角不抢焦点、鼠标点击可穿透的 `UiToast`
 - **直播点歌台（v1.11.8+）**：托盘右键「直播点歌台…」或快捷控制台进入；双栏管理当前播放、本地点歌测试、可拖动待播队列（带空状态引导）、直播间状态、实时弹幕与点歌/切歌权限
 - **编辑工具条与拖拽吸附（v1.11.8+）**：解锁浮窗后浮窗上方出现迷你工具条（回锁/样式/透明度/居中，不抢焦点，带悬停提示）；拖动浮窗靠近屏幕边缘或水平中线自动吸附
 - **轻量自绘主题引擎**：托盘菜单、向导、弹窗、滑块、进度条、确认框与下拉框统一使用自绘主题（`UiTheme.cs`），强调色与文字对比度自动适配 WCAG 可读性；纯 WinForms + GDI+、零外部依赖、无新增后台常驻计时器，不改变任务栏歌词穿透/透明度与 HUD 绿幕/透明/点击穿透行为
@@ -108,6 +108,7 @@
 | 仅 QQ 音乐 | **QQ 音乐**（客户端登录也算；取不到流时兜底网易云） | 网易云（游客曲库） | QQ 音乐 |
 | 两个都登录 | **网易云优先**，失败兜底 QQ | 网易云 | QQ 音乐 |
 - **写前缀**：`点歌 wy …` / `点歌 qq …` 强制指定平台；`点歌 BV…` 走 B 站视频
+- **本地音乐曲库前缀（v1.12.0+）**：`点歌 local 歌名` 或 `点歌 本地 歌名` 只点主播本地音乐文件夹里的歌（支持 `点歌 local：歌名` / `点歌 LOCAL:歌名` 冒号写法）；为避免英文闲聊误触，**不支持裸 `local 歌名`**（必须带「点歌」）。添加目录在托盘「弹幕点歌 → 本地音乐曲库 → 本地曲库管理…」
 - 酷狗按需求先移除（后续要加时再看 [docs/v2-sources.md](docs/v2-sources.md)）
 
 ### 曲源登录（开箱即用）
@@ -229,6 +230,22 @@ Uninstall.exe /S                                      静默卸载
 
 > 穿透只影响鼠标，不影响直播软件的窗口采集。
 > 踩过的坑：`TopMost` 变化会触发 `UpdateStyles()`，把单独用 `SetWindowLong` 设的穿透位冲掉。所以穿透位写进 `CreateParams`，切换状态只调 `SetWindowLong`，不触发样式重建（否则会闪一帧）。
+
+## v1.12.0 新功能与变更
+
+![全新应用图标](docs/screenshots/app-icon-new.png)
+
+- **点歌黑名单与严格同曲防重**：托盘「弹幕点歌 → 点歌黑名单」可管理**歌名关键字 / 歌手关键字 / 精确歌曲 ID**（网易云 ID、QQ songmid、BV，粘贴链接自动识别且保留原始大小写）。默认对普通弹幕和 SC 生效（SC 可单独关闭），本地测试默认豁免（可开关检验规则）；拉黑不自动切当前播放的歌，两道防线确保歌手/ID 黑名单在起播前也绝不播放，SC 被拒自动清掉画面置顶横幅。支持 txt 导入导出（UTF-8/GBK 不乱码、合并去重）和一键清理待播命中项。另有默认关闭的「严格防止重复点同一首歌（跨关键词查重）」开关，开启后跨平台前缀/关键词查重，不误伤同名近似歌。
+- **本地音乐曲库点歌与在线无版权兜底**：托盘「弹幕点歌 → 本地音乐曲库」添加本地音乐文件夹（MP3 / FLAC / WAV / M4A，后台扫描不加载 WebView2、不动原文件），观众发 `点歌 local 歌名` 或 `点歌 本地 歌名` 点本地歌（禁止裸 `local` 防闲聊误触）。默认「在线优先，失败自动本地兜底」（在线无版权/试听/未登录/失败时才用本地匹配），也可切「优先本地」或「仅用本地」；匹配宁缺毋滥，不把《晴天 (伴奏)》当《晴天》播。本地播放支持真实进度、时长与进度拖动，与 OBS 叠加层开关无关不会断流；支持同名 `.lrc`（含 GBK 编码）同步显示歌词。
+- **黑胶卡片封面与斜探构图（仅黑胶样式）**：有封面时变为「正立方形封面封套在前 + 黑胶唱片斜探出半张在后（像从封套抽出）」，封面不转、盘面转，文字在独立面板里清晰可读。托盘「样式 → 黑胶探出方向（仅黑胶卡片）」可选自动（按浮窗在屏幕左上/右上/左下/右下区域自动选探出角）或手动四个方向，贴屏幕边缘不裁圆盘、切换不跳动。外部 SMTC 与内置网易云/QQ 点歌和默认歌单均有封面；无封面/加载中/加载失败回退原经典黑胶圆盘。浏览器源保持 `440×240` 尺寸，页面版本升至 v14 自动刷新，支持 `?vinylDir=tl|tr|bl|br` URL 指定方向。
+- **列表滚动条跟随深浅主题**：队列管理、直播点歌台、黑名单、本地曲库列表统一使用深浅主题自绘滚动条（告别深色界面里的白色原生滚动条轨道），自绘选中行高亮与主题色竖条保持不变；最小窗口下列宽弹性收口不裁列、不露白横条。
+- **全新 Liquid Glass 应用图标**：主程序、托盘、安装包和卸载器统一换装深色玻璃圆环新图标。
+- **质量与验证**：Antigravity 开发、OpenCode 三路独立 review + debug 返修 + 增量复核；单元测试 559 → **__TEST_COUNT__ 项**全过；主程序约 **__EXE_KB__ KB**、安装包约 **__SETUP_KB__ KB**。卸载会清理安装目录、注册表设置及 `%LocalAppData%\MusicToppin` 数据目录（含黑名单与曲库索引）。
+
+![黑胶封面四方向斜探构图](docs/screenshots/vinyl-cover-peek-4dirs.png)
+![黑名单管理窗口](docs/screenshots/blacklist-form.png)
+![本地音乐曲库管理窗口](docs/screenshots/local-library-form.png)
+![队列管理深色主题滚动条](docs/screenshots/queue-dark-scrollbar.png)
 
 ## v1.11.9 新功能与变更
 
@@ -429,8 +446,8 @@ Uninstall.exe /S                                      静默卸载
 
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
-| 安装包 | **约 1652 KB** |
-| 主程序 | **约 858.5 KB**（.NET Framework 4.8，系统自带运行时） |
+| 安装包 | **约 __SETUP_KB__ KB** |
+| 主程序 | **约 __EXE_KB__ KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB；打开设备选择时会短暂加载，取消后释放） |
 | 内存（含共享） | 56 MB |
 | CPU | 空闲 **≈0 %**（500ms 轮询 + 2 秒缓存；点歌播放时由 WebView2 占用；守望先锋模式仅在开启击杀互动/音乐律动时运行 220ms 截屏 / 60ms 音频峰值采样） |
@@ -447,8 +464,7 @@ Uninstall.exe /S                                      静默卸载
 首次克隆后直接跑 `build.ps1` 即可：脚本会自动下载 Roslyn 编译器与 .NET Framework 引用程序集（约 45 MB，仅首次）。
 ## 从源码构建
 
-不需要 .NET SDK，工具链缓存在 `.cache
-uget`。
+不需要 .NET SDK，工具链缓存在 `.cache\nuget`。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
@@ -457,9 +473,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```
-build\app\MusicToppin.exe        约 858.5 KB
+build\app\MusicToppin.exe        约 __EXE_KB__ KB
 build\app\Uninstall.exe          约 25 KB
-build\MusicToppin-Setup.exe      约 1652 KB
+build\MusicToppin-Setup.exe      约 __SETUP_KB__ KB
 ```
 
 构建链路：`toolchain.ps1` 定位 Roslyn `csc`（`Microsoft.Net.Compilers.Toolset`）、.NET Framework 4.8 引用程序集、WinRT 元数据（`Microsoft.Windows.SDK.Contracts`）→ 编译主程序（引用 `Windows.Media.winmd` 调 SMTC）→ 编译卸载器 → 打包 payload → 嵌入安装器。
@@ -479,6 +495,8 @@ src/MusicToppin/
   HudRenderer.cs        GDI+ 绘制（主卡 / 灰卡堆叠 / 文字换行 / 进度条）
   HudTheme.cs           配色与透明度
   UiTheme.cs            深色自绘 UI 主题与控件（圆角按钮/卡片、滑块、下拉框、深色菜单）
+  UiScrollMath.cs       自绘滚动条纯逻辑计算（滑块比例/轨道翻页/行滚动收口）
+  UiScrollList.cs       ListView 自绘主题滚动条宿主（隐藏原生横竖条、保留自绘选中行）
   QuickControlPanel.cs  托盘左键快捷控制台（开关/音量/透明度/样式/配色）
   LiveConsoleForm.cs    直播点歌台（当前播放/队列/状态/权限/实时弹幕）
   HudEditToolbar.cs     解锁编辑态迷你工具条（回锁/样式/透明度/居中）
@@ -490,8 +508,16 @@ src/MusicToppin/
   TrackHistory.cs       曲目历史（注册表）
   NowPlaying.cs         状态结构
   Logger.cs             日志（%TEMP%\musictoppin.log）
-  SongRequest.cs        点歌指令解析（V2 S1）
-  RequestQueue.cs       点歌队列：去重/冷却/上限/顶歌/撤回（V2 S1）
+  SongRequest.cs        点歌指令解析（V2 S1，含 local 本地前缀）
+  RequestQueue.cs       点歌队列：去重/冷却/上限/顶歌/撤回/严格防重（V2 S1）
+  SongBlacklist.cs      点歌黑名单规则、匹配、导入导出与原子持久化
+  BlacklistForm.cs      点歌黑名单管理窗口
+  LocalLibrary.cs       本地音乐曲库扫描、索引与防错配匹配
+  LocalAudioTags.cs     本地音频标签与文件名解析
+  LocalAudioServer.cs   本地音频回环 HTTP 流服务（支持 Range，独立于叠加层）
+  LocalLibraryForm.cs   本地音乐曲库管理窗口
+  VinylCover.cs         黑胶封面斜探几何、方向象限与回退判定
+  VinylCoverBitmap.cs   封面位图缓存与异步加载解码
   Danmaku.cs            B 站直播弹幕客户端 + 弹幕协议（V2 S2）
   SongResolvers.cs      按来源分派取流器（加平台只加一个 case）
   Netease.cs            网易云取流：搜索 / id → player/url 320k → outer 兜底（V2 S3）
@@ -508,7 +534,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（559 项：解析/队列/协议/JSON/曲源/权限/投票/活跃估算/付费留言/路由/托盘状态机）
+tests/                  单元测试（__TEST_COUNT__ 项：解析/队列/协议/JSON/曲源/权限/投票/黑名单/本地曲库/黑胶构图/托盘状态机等）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -543,7 +569,9 @@ Uninstall.exe /S                              静默卸载
 - 播放判断依赖该进程的音频会话；输出到独占模式/WASAPI exclusive 时可能查不到状态，会退回端点峰值
 - 播放器窗口标题格式被改过（foobar2000 自定义 title format）时可能解析错，可在 `WindowPlayers.cs` 按进程调整
 - 独占全屏游戏会盖住任何置顶窗口 → 用无边框窗口化
-- 弹幕点歌目前支持 **网易云**（关键词 / `id:`）、**QQ 音乐**（`qq` 前缀）、**B 站 BV**；Apple Music 还没接
+- 弹幕点歌目前支持 **网易云**（关键词 / `id:`）、**QQ 音乐**（`qq` 前缀）、**B 站 BV**、**本地音乐曲库**（`点歌 local` / `点歌 本地`，MP3/FLAC/WAV/M4A，不支持 APE/WMA；默认歌单轮播暂不接本地曲源）；Apple Music 还没接
+- **黑胶封面斜探**仅作用于「黑胶卡片」样式，其他四种样式与叠加层完全不变；无封面或封面加载失败时回退原经典黑胶圆盘布局
+- **卸载清理**：卸载器会清理安装目录、`HKCU\Software\MusicToppin` 设置与 `%LocalAppData%\MusicToppin` 本地数据目录（含黑名单 `blacklist.txt`、曲库索引 `local-library.tsv` 与 WebView2 缓存数据，删除为尽力清理）
 - 网易云 / QQ 音乐的**版权曲需要登录**：网易云可自动同步官方客户端登录；QQ 音乐客户端已登录时会自动导入客户端会话（uin + 取流 key），失败再在「曲源（登录）」扫码
 - 网易云在两种身份下能放的歌不同：游客只有免费曲，会员曲靠登录后的账号权限；拿不到直链会提示并跳过，不会卡住
 - 弹幕压缩 **zlib / brotli 都支持**；优先 `getDanmuInfo`（wbi + 2245），失败回退旧 `getConf`
@@ -573,13 +601,13 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.11.4 任务栏歌词增强 / 歌词样式 / 队列管理**：副屏/竖排任务栏、点击穿透/位置/宽度/透明度；歌词字号/宽度/圆角 + 淡入/滚动/逐字高亮；队列管理窗口拖动排序；SMTC 无时间轴播放器估算进度并同步歌词
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **559 项单元测试**覆盖解析、队列、弹幕协议（含 V2 protobuf）、JSON、曲源、歌单、权限、投票切歌、观众活跃估算、付费留言、自动路由和托盘单击/双击状态机；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **__TEST_COUNT__ 项单元测试**覆盖解析、队列、弹幕协议（含 V2 protobuf）、JSON、曲源、歌单、权限、投票切歌、观众活跃估算、付费留言、自动路由、黑名单与严格防重、本地曲库匹配与流安全、黑胶斜探构图/绿幕 alpha 和托盘单击/双击状态机；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 
 > 弹幕「连上了但收不到」的完整复盘与排查方法：[docs/postmortem-danmaku.md](docs/postmortem-danmaku.md)
 
-播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 858.5 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
+播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 __EXE_KB__ KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
 - **最新功能排期与用户拍板规划**：[docs/roadmap.md](docs/roadmap.md)（下一批次组合：列表深色滚动条、禁歌黑名单、本地曲库点歌；抖音弹幕获取往后搁置）
