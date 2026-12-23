@@ -2,9 +2,9 @@
 """Build the user-facing Music Toppin manual."""
 import os
 
-VERSION = "1.11.8"
+VERSION = "1.11.9"
 DATE_DISPLAY = "2026 年 12 月"
-DATE_ISO = "2026-12-22"
+DATE_ISO = "2026-12-23"
 from docx import Document
 from docx.shared import Cm, Pt, RGBColor, Emu
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
@@ -21,13 +21,14 @@ os.makedirs(MANUAL_ASSETS, exist_ok=True)
 try:
     from PIL import Image
     src = Image.open(os.path.join(SHOTS, "installer.png")).convert("RGB")
-    src.crop((0, 0, src.width, max(1, src.height - 35))).save(os.path.join(MANUAL_ASSETS, "installer-crop.png"))
+    src.save(os.path.join(MANUAL_ASSETS, "installer-crop.png"))  # 新深色安装器整窗干净截图，不裁底部按钮区
     src = Image.open(os.path.join(SHOTS, "hud-green.png")).convert("RGB")
     src.crop((25, 24, src.width - 25, max(1, src.height - 30))).save(os.path.join(MANUAL_ASSETS, "hud-green-crop.png"))
     src = Image.open(os.path.join(SHOTS, "hud-killfeed.png")).convert("RGB")
-    src.crop((25, 18, src.width - 25, 255)).save(os.path.join(MANUAL_ASSETS, "hud-killfeed-crop.png"))
+    # 精确裁到卡片外沿（避开左侧/顶部网页文字与右侧白边），含当前卡与完整上一首灰卡
+    src.crop((32, 20, 436, 270)).save(os.path.join(MANUAL_ASSETS, "hud-killfeed-crop.png"))
     src = Image.open(os.path.join(SHOTS, "hud-neon.png")).convert("RGB")
-    src.crop((20, 20, src.width - 20, 205)).save(os.path.join(MANUAL_ASSETS, "hud-neon-crop.png"))
+    src.crop((21, 20, 425, 201)).save(os.path.join(MANUAL_ASSETS, "hud-neon-crop.png"))
 except Exception:
     pass
 OUT_DOCX = os.path.join(ROOT, "docs", "直播点歌机使用说明_v" + VERSION + ".docx")
@@ -63,23 +64,25 @@ normal = styles["Normal"]
 normal.font.name = FONT_EN
 normal.font.size = Pt(10.5)
 normal.font.color.rgb = BODY
-normal.paragraph_format.line_spacing = 1.5
-normal.paragraph_format.space_after = Pt(5)
+normal.paragraph_format.line_spacing = 1.42
+normal.paragraph_format.space_after = Pt(4)
 normal._element.rPr.rFonts.set(qn("w:eastAsia"), FONT_CN)
 
 for name, size, color, before, after in [
-    ("Heading 1", 20, NAVY, 10, 8),
-    ("Heading 2", 14, TEAL, 16, 6),
-    ("Heading 3", 11.5, NAVY, 12, 4),
+    ("Heading 1", 20, NAVY, 4, 6),
+    ("Heading 2", 14, TEAL, 12, 5),
+    ("Heading 3", 11.5, NAVY, 10, 4),
 ]:
     st = styles[name]
     st.font.name = FONT_EN
     st.font.size = Pt(size)
     st.font.bold = True
     st.font.color.rgb = color
-    st.paragraph_format.space_before = Pt(before)
+    st.paragraph_format.space_before = Pt(4 if name == "Heading 1" else before)
     st.paragraph_format.space_after = Pt(after)
     st.paragraph_format.keep_with_next = True
+    if name == "Heading 1":
+        st.paragraph_format.page_break_before = True  # 每章固定另起一页（page_break() 为空实现，避免双重分页）
     st._element.rPr.rFonts.set(qn("w:eastAsia"), FONT_CN)
 
 for name in ["List Bullet", "List Number"]:
@@ -87,8 +90,8 @@ for name in ["List Bullet", "List Number"]:
     st.font.name = FONT_EN
     st.font.size = Pt(10.5)
     st.font.color.rgb = BODY
-    st.paragraph_format.line_spacing = 1.45
-    st.paragraph_format.space_after = Pt(4)
+    st.paragraph_format.line_spacing = 1.38
+    st.paragraph_format.space_after = Pt(3.5)
     st._element.rPr.rFonts.set(qn("w:eastAsia"), FONT_CN)
 
 # ---------- helpers ----------
@@ -174,16 +177,30 @@ def no_borders(table):
         borders.append(el)
     tblPr.append(borders)
 
+def spacer(points=6):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(0)
+    p.paragraph_format.line_spacing = Pt(points)  # Length 触发 exact 行距，避免空段落默认占一整行 24pt
+    return p
+
+def prevent_row_split(table):
+    for row in table.rows:
+        trPr = row._tr.get_or_add_trPr()
+        if trPr.find(qn("w:cantSplit")) is None:
+            trPr.append(OxmlElement("w:cantSplit"))
+
 def callout(title, lines, fill="EAF4F2", bar="2A6F6B", title_color=TEAL):
     t = doc.add_table(rows=1, cols=1)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
     t.columns[0].width = Cm(16.6)
     no_borders(t)
+    prevent_row_split(t)  # 提示框整体不跨页拆断
     cell = t.cell(0, 0)
     cell.width = Cm(16.6)
     shade(cell, fill)
-    cell_margins(cell, top=180, bottom=180, left=240, right=220)
+    cell_margins(cell, top=130, bottom=130, left=220, right=200)
     # left accent bar
     tcPr = cell._tc.get_or_add_tcPr()
     b = OxmlElement("w:tcBorders")
@@ -193,13 +210,13 @@ def callout(title, lines, fill="EAF4F2", bar="2A6F6B", title_color=TEAL):
     b.append(left)
     tcPr.append(b)
     p = cell.paragraphs[0]
-    p.paragraph_format.space_after = Pt(3)
+    p.paragraph_format.space_after = Pt(2)
     r = p.add_run(title)
     set_run(r, size=10, bold=True, color=title_color)
     for line in lines:
         q = cell.add_paragraph()
-        q.paragraph_format.space_after = Pt(2)
-        q.paragraph_format.line_spacing = 1.4
+        q.paragraph_format.space_after = Pt(1.5)
+        q.paragraph_format.line_spacing = 1.3
         for item in line:
             if isinstance(item, str):
                 text, bold, color = item, False, BODY
@@ -208,7 +225,7 @@ def callout(title, lines, fill="EAF4F2", bar="2A6F6B", title_color=TEAL):
                 color = item[2] if len(item) > 2 else BODY
             rr = q.add_run(text)
             set_run(rr, size=9.5, bold=bold, color=color)
-    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+    spacer(6)
 
 def bullet(text, bold_prefix=None, style="List Bullet"):
     p = doc.add_paragraph(style=style)
@@ -223,8 +240,8 @@ def numbered(text, bold_prefix=None):
     p = doc.add_paragraph()
     p.paragraph_format.left_indent = Cm(0.85)
     p.paragraph_format.first_line_indent = Cm(-0.85)
-    p.paragraph_format.space_after = Pt(5)
-    p.paragraph_format.line_spacing = 1.45
+    p.paragraph_format.space_after = Pt(3.5)
+    p.paragraph_format.line_spacing = 1.35
     r = p.add_run(str(_num_counter[0]) + ".  ")
     set_run(r, size=10.5, bold=True, color=TEAL)
     if bold_prefix:
@@ -238,6 +255,8 @@ def image(name, width_cm=12, caption=None):
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(6)
     p.paragraph_format.space_after = Pt(2)
+    if caption:
+        p.paragraph_format.keep_with_next = True  # 图与图注不跨页分离
     p.add_run().add_picture(os.path.join(MANUAL_ASSETS if os.path.exists(os.path.join(MANUAL_ASSETS, name)) else SHOTS, name), width=Cm(width_cm))
     if caption:
         c = doc.add_paragraph()
@@ -268,7 +287,7 @@ def data_table(headers, rows, widths=None, font=9.5):
         c = hdr.cells[i]
         if widths: c.width = Cm(widths[i])
         shade(c, "14213D")
-        cell_margins(c, top=100, bottom=100)
+        cell_margins(c, top=85, bottom=85)
         p = c.paragraphs[0]
         p.paragraph_format.space_after = Pt(0)
         r = p.add_run(h)
@@ -279,22 +298,30 @@ def data_table(headers, rows, widths=None, font=9.5):
             c = cells[i]
             if widths: c.width = Cm(widths[i])
             if ri % 2 == 1: shade(c, "F5F8F7")
-            cell_margins(c, top=90, bottom=90)
+            cell_margins(c, top=75, bottom=75)
             p = c.paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
-            p.paragraph_format.line_spacing = 1.3
+            p.paragraph_format.line_spacing = 1.25
             r = p.add_run(str(val))
             set_run(r, size=font, bold=(i == 0 and len(headers) > 2 and False))
-    # 尽量让表格行在同一页，避免只剩表头/半行
-    for row in t.rows:
-        trPr = row._tr.get_or_add_trPr()
-        cant = OxmlElement("w:cantSplit")
-        trPr.append(cant)
-    for row in t.rows[:-1]:
+    # 单行不拆断；长表仅表头与首行保持同页（跨页重复表头），短表（≤4 行）整表保持同页避免拆成两行孤零零一页
+    prevent_row_split(t)
+    hdrPr = t.rows[0]._tr.get_or_add_trPr()
+    hdrPr.append(OxmlElement("w:tblHeader"))
+    rows_to_keep = t.rows if len(t.rows) <= 4 else t.rows[:1]
+    for row in rows_to_keep:
         for cell in row.cells:
             for p in cell.paragraphs:
                 p.paragraph_format.keep_with_next = True
-    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+    if len(t.rows) <= 4:
+        # 连同紧邻的前导说明段/标题一起保持（跳过中间 spacer 段落）
+        body_children = list(doc.element.body)
+        for idx in range(len(body_children) - 2, max(-1, len(body_children) - 5), -1):
+            el = body_children[idx]
+            if el.tag == qn("w:p"):
+                from docx.text.paragraph import Paragraph
+                Paragraph(el, doc._body).paragraph_format.keep_with_next = True
+    spacer(6)
     return t
 
 # header / footer
@@ -406,7 +433,8 @@ for i, (title, desc) in enumerate(steps, 1):
     r = p.add_run(title); set_run(r, size=10.5, bold=True, color=NAVY)
     q = right.add_paragraph(); q.paragraph_format.space_after = Pt(0); q.paragraph_format.line_spacing = 1.35
     r = q.add_run(desc); set_run(r, size=9.5, color=BODY)
-    doc.add_paragraph().paragraph_format.space_after = Pt(1)
+    prevent_row_split(t)
+    spacer(6)
 
 callout("第一次启动时", [
     [("Windows 可能弹出 SmartScreen 提示：点「更多信息」→「仍要运行」。这是新软件常见的系统提示。", False)],
@@ -495,11 +523,11 @@ for term, meaning in [
 page_break()
 H("02  安装与第一次启动", level=1)
 H("下载与安装", level=2)
-numbered("打开 GitHub Releases 页面，下载最新版的 MusicToppin-Setup.exe。")
+numbered("打开 GitHub Releases 页面，下载最新版的 MusicToppin-Setup.exe。（同一 Release 页面还附带图文使用手册 PDF / DOCX 和离线文档包 MusicToppin-Docs 压缩包，内含 README、CHANGELOG 与 docs 使用文档及截图，方便离线查阅。）")
 numbered("双击安装包。安装位置可以自己改，默认装在当前用户目录，不需要管理员权限。")
 numbered("如果选到 Program Files、Windows 这类系统目录，安装器会拒绝；换一个普通目录即可，比如 D:\\MusicToppin。")
 numbered("安装完成后，勾选启动，或者从开始菜单打开 Music Toppin。")
-image("installer-crop.png", 10.5, "安装界面：可以点「浏览…」换安装位置")
+image("installer-crop.png", 10.5, "深色安装界面：可以点「浏览…」换安装位置；安装过程与确认提示也统一深色显示")
 callout("关于杀毒软件 / SmartScreen", [
     [("应用没有购买商业签名证书，Windows 可能提示“未知发布者”。点「更多信息」→「仍要运行」即可。", False)],
     [("如果杀毒软件误报，请把安装目录加入信任；应用不会注入游戏，也不需要管理员权限。", False)],
@@ -528,7 +556,7 @@ numbered("在 OBS 的「来源」面板点 + →「浏览器」。")
 numbered("名称随便写，比如 Music Toppin；在 URL 里粘贴刚才复制的地址（通常是 http://127.0.0.1:4681/）。")
 numbered("普通样式把宽高设为 400 × 320；守望先锋样式设为 1920 × 1080。背景是透明的，直接叠在画面上。")
 numbered("把「显示浮窗」关掉，主播桌面就干净了，观众端照常显示。")
-image("overlay.png", 8.5, "OBS 浏览器源里的叠加层（普通样式）")
+image("overlay.png", 7.2, "OBS 浏览器源里的叠加层（普通样式）")
 callout("如果你用的是守望先锋样式", [
     [("它只走浏览器源，而且必须用 1920 × 1080 的源，否则整个画面会被缩得很小。", False)],
     [("对不齐游戏 HUD 时，用托盘「样式 → 守望先锋对位微调」上下移动或放大缩小，改完即生效。", False)],
@@ -547,7 +575,7 @@ numbered("让桌面浮窗保持显示。托盘右键 →「显示浮窗」。")
 numbered("直播姬/直播伴侣里添加「窗口捕获」，选择窗口 Music Toppin。")
 numbered("如果软件不支持透明窗口，勾选托盘里的「绿幕模式」：浮窗会变成绿底卡片。")
 numbered("给窗口源加「色度键 / 绿幕抠图」：抠色选 #00FF00；OBS 参考值：相似度 400、平滑 80、键色溢出 100。")
-image("hud-green-crop.png", 10.5, "绿幕模式：四周留一圈纯绿，方便抠像")
+image("hud-green-crop.png", 9.2, "绿幕模式：四周留一圈纯绿，方便抠像")
 
 H("不想让浮窗挡到自己？", level=2)
 para("用托盘里的「离屏采集」或「遮挡模式」：")
@@ -565,7 +593,7 @@ data_table(
 # =====================================================================
 page_break()
 H("04  日常操作", level=1)
-para("托盘菜单、上屏向导、弹窗、滑块和下拉框都使用统一的深色界面，强调色跟随 HUD 主题色（在托盘「颜色」里改），换主题色后这些窗口也会同步变色。")
+para("界面默认是深色电竞风，也可以在托盘「颜色 → 界面主题」切换为浅色或跟随系统；强调色跟随 HUD 主题色（在托盘「颜色」里改），换主题色后菜单、面板和按钮也会同步变色。确认提示统一为自绘弹窗，常用操作反馈用右下角轻提示条显示——不抢焦点、鼠标可以直接穿透点击，几秒后自动消失。")
 H("锁定与拖动", level=2)
 para("浮窗默认是锁定的：鼠标会直接穿透，不会挡住你打游戏。想挪位置时，按托盘菜单第一行显示的快捷键解锁。")
 para("解锁后卡片会变成红色描边，并显示「编辑中」。这时可以拖动；12 秒没有操作会自动锁回去。")
@@ -573,29 +601,35 @@ bullet("解锁 / 回锁：快捷键（实际键位显示在托盘菜单第一行
 bullet("改位置：拖动卡片，或托盘「位置」里直接选左上 / 右上 / 屏幕居中")
 bullet("颜色：托盘「颜色」可以改主题色（红点 / 正在播放 / 进度条 / 强调竖条）、歌名色、歌手色，也有 5 套预设")
 bullet("透明度：托盘「颜色 → 背景透明度」选 40%~100% 预设，或「自定义…」拖动滑块，随时可改")
+bullet("界面主题：托盘「颜色 → 界面主题」选「深色（默认）/ 浅色 / 跟随系统」。托盘菜单和已打开的面板会立即换色；「跟随系统」会随 Windows 应用深浅色设置自动切换。如果正有设置/确认对话框开着，先关掉它再切换。")
 callout("浮窗不见了？", [
     [("先在托盘点「显示浮窗」；如果还看不到，检查是否开了「离屏采集」或「遮挡模式」，再点一次即可恢复。", False)],
 ])
 
 H("快捷控制台、直播点歌台与编辑工具条", level=2)
-bullet("快捷控制台：左键单击任务栏托盘图标打开（失焦自动关闭）。可上一首 / 重播 / 下一首、调音量与背景透明度、切换显示浮窗 / 锁定穿透 / OBS 叠加层 / 任务栏歌词 / 绿幕、快选五种样式与 5 套配色，底部直达直播点歌台、上屏向导或完整托盘菜单。")
+bullet("快捷控制台：左键单击任务栏托盘图标打开（失焦自动关闭；双击托盘图标则直接显示/隐藏桌面浮窗）。可上一首 / 重播 / 下一首、调音量与背景透明度、切换显示浮窗 / 锁定穿透 / OBS 叠加层 / 任务栏歌词 / 绿幕、快选五种样式与 5 套配色，底部直达直播点歌台、上屏向导或完整托盘菜单。按钮有悬停说明，也支持 Tab 切换焦点、空格或回车确认。")
 bullet("直播点歌台：托盘右键 →「直播点歌台…」，或从快捷控制台底部进入。左栏管理当前播放、快速本地点歌测试与待播队列（拖动 / 上移 / 下移 / 置顶 / 移除）；右栏查看直播间状态、实时弹幕并切换点歌 / 切歌权限。本地测试会绕过点歌权限、冷却与每人上限。")
 bullet("编辑工具条：解锁浮窗后自动出现在浮窗上方（回锁 / 样式 / 透明度 − + / 居中）；回锁、隐藏浮窗、进入离屏采集或遮挡模式时会自动收起。拖动浮窗靠近屏幕左右边缘、水平中线或上下边缘会自动吸附。")
 _ui_shot = doc.add_table(rows=1, cols=2)
 no_borders(_ui_shot)
 _ui_shot.autofit = False
-for _i, (_img, _cap, _w) in enumerate([
-    ("quick-panel.png", "快捷控制台：常用开关、调音与配色", 5.2),
-    ("live-console.png", "直播点歌台：当前播放 / 待播队列 / 状态 / 权限 / 实时弹幕", 10.0),
+prevent_row_split(_ui_shot)
+# 同步设置 tblGrid 列宽与单元格宽度（否则 Word 按等宽 tblGrid 排导致图片/图注错位）
+_ui_shot.columns[0].width = Cm(5.6)
+_ui_shot.columns[1].width = Cm(11.4)
+for _i, (_img, _cap, _w, _cw) in enumerate([
+    ("quick-panel.png", "快捷控制台：常用开关、调音与配色", 4.9, 5.6),
+    ("live-console.png", "直播点歌台：当前播放 / 待播队列 / 状态 / 权限 / 实时弹幕", 10.8, 11.4),
 ]):
     _cell = _ui_shot.cell(0, _i)
-    _cell.width = Cm(6.0 if _i == 0 else 10.6)
-    cell_margins(_cell, top=30, bottom=30, left=30, right=30)
+    _cell.width = Cm(_cw)
+    cell_margins(_cell, top=30, bottom=30, left=40, right=40)
     _p = _cell.paragraphs[0]; _p.alignment = WD_ALIGN_PARAGRAPH.CENTER; _p.paragraph_format.space_after = Pt(2)
+    _p.paragraph_format.keep_with_next = True
     _p.add_run().add_picture(os.path.join(SHOTS, _img), width=Cm(_w))
     _q = _cell.add_paragraph(); _q.alignment = WD_ALIGN_PARAGRAPH.CENTER; _q.paragraph_format.space_after = Pt(0)
     _r = _q.add_run(_cap); set_run(_r, size=8.2, color=LIGHT_GRAY)
-doc.add_paragraph().paragraph_format.space_after = Pt(1)
+spacer(8)
 
 H("五种样式", level=2)
 data_table(
@@ -627,15 +661,19 @@ doc.add_heading("风格速览", level=3)
 g = doc.add_table(rows=1, cols=2)
 no_borders(g)
 g.autofit = False
+prevent_row_split(g)
+g.columns[0].width = Cm(8.5)
+g.columns[1].width = Cm(8.5)
 for i, (img, cap) in enumerate([("hud-killfeed-crop.png", "击杀播报：信息清晰"), ("hud-neon-crop.png", "霓虹/毛玻璃：氛围感更强")]):
     cell = g.cell(0, i)
-    cell.width = Cm(8.1)
-    cell_margins(cell, top=40, bottom=40, left=40, right=40)
+    cell.width = Cm(8.5)
+    cell_margins(cell, top=40, bottom=40, left=60, right=60)
     p = cell.paragraphs[0]; p.alignment = WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after = Pt(2)
-    p.add_run().add_picture(os.path.join(MANUAL_ASSETS, img), width=Cm(7.2))
+    p.paragraph_format.keep_with_next = True
+    p.add_run().add_picture(os.path.join(MANUAL_ASSETS, img), width=Cm(7.6))
     q = cell.add_paragraph(); q.alignment = WD_ALIGN_PARAGRAPH.CENTER; q.paragraph_format.space_after = Pt(0)
     r = q.add_run(cap); set_run(r, size=8.5, color=LIGHT_GRAY)
-doc.add_paragraph().paragraph_format.space_after = Pt(1)
+spacer(6)
 
 # =====================================================================
 # 05 弹幕点歌
@@ -723,6 +761,7 @@ image("live-status.png", 8.5, "直播间状态（深色诊断窗）：适合排�
 # 06 默认歌单 / 视频
 # =====================================================================
 page_break()
+_ch06_start = len(doc.paragraphs)
 H("06  默认歌单与视频点歌", level=1)
 H("没人点歌时放什么：默认歌单", level=2)
 para("如果你不想冷场，可以设置一个默认歌单。点歌队列空了，它会自动继续放。")
@@ -740,16 +779,26 @@ numbered("OBS 里再添加一个浏览器源，地址用托盘「复制视频小
 numbered("建议宽 480、高 270，放在画面角落。")
 numbered("声音默认走应用播放器，和音乐共用一个音量滑块；这样 OBS 里一定有声音。")
 numbered("视频放完或下一首是音乐时，小窗会自动消失。")
-image("v2-bv-play.png", 10.5, "BV 视频点播的小窗效果")
+image("v2-bv-play.png", 7.4, "BV 视频点播的小窗效果")
 callout("视频没声音？", [
     [("先看托盘「播放控制 → 视频声音」是否设成「走应用播放器」；这是默认值，也是最稳的。", False)],
     [("如果确认 OBS 允许带声自动播放，可以改成「跟随视频」获得音画同源。", False)],
 ])
+# 本章局部紧凑排版，保证第 06 章完整收在一页内不溢出孤立提示框
+for _p in doc.paragraphs[_ch06_start:]:
+    if not _p.text.strip():
+        continue  # 跳过 spacer 空段落，保留其精确行高
+    if _p.style.name == "Heading 2":
+        _p.paragraph_format.space_before = Pt(9)
+    else:
+        _p.paragraph_format.space_after = Pt(2.5)
+        _p.paragraph_format.line_spacing = 1.32
 
 # =====================================================================
 # 07 更新 / 断点恢复
 # =====================================================================
 page_break()
+_ch07_start = len(doc.paragraphs)
 H("07  更新与断点恢复", level=1)
 H("检查更新", level=2)
 para("托盘「检查更新…」会读取 GitHub 最新版本。有新版本时会弹出更新说明；点「立即更新」即可。")
@@ -779,6 +828,15 @@ para("升级或页面版本更新后，旧的浏览器源会自动刷新一次�
 numbered("在 OBS 里删除旧的浏览器源，重新添加，粘贴托盘复制的地址。")
 numbered("确认守望先锋样式的源是 1920 × 1080，普通样式是 400 × 320。")
 numbered("打开 %TEMP%\\musictoppin.log，搜索「ow page: loaded」；没有这一行说明页面还没加载。")
+# 本章局部紧凑排版，避免末尾最后一行被挤到单独一页
+for _p in doc.paragraphs[_ch07_start:]:
+    if not _p.text.strip():
+        continue
+    if _p.style.name == "Heading 2":
+        _p.paragraph_format.space_before = Pt(8)
+    else:
+        _p.paragraph_format.space_after = Pt(2.5)
+        _p.paragraph_format.line_spacing = 1.3
 
 # =====================================================================
 # 08 快捷键
@@ -898,8 +956,8 @@ para("以下为本机 Windows 11 实测，仅供感觉一下量级；不同系�
 data_table(
     ["项目", "纯显示模式", "点歌 / 视频播放时"],
     [
-        ("安装包", "约 1626 KB", "同左"),
-        ("主程序", "约 809.5 KB", "同左"),
+        ("安装包", "约 1652 KB", "同左"),
+        ("主程序", "约 858.5 KB", "同左"),
         ("私有内存", "约 25–33 MB", "额外加载 WebView2，约 +160 MB"),
         ("空闲 CPU", "接近 0%", "由播放器占用"),
         ("GPU", "0（GDI+ 绘制）", "WebView2 播放时使用"),
@@ -915,8 +973,7 @@ bullet("更新前的临时队列：%LOCALAPPDATA%\\MusicToppin\\pending-queue.tx
 bullet("登录信息只保存在本机并加密；应用不注入游戏、不读游戏内存、不要求管理员权限。")
 
 H("卸载", level=2)
-para("Windows「设置 → 应用」里找到 Music Toppin，点卸载；或运行安装目录里的 Uninstall.exe。")
-para("卸载会同时清除 HKCU\\Software\\MusicToppin 里的颜色、位置等设置。", color=GRAY)
+para("Windows「设置 → 应用」里找到 Music Toppin，点卸载；或运行安装目录里的 Uninstall.exe。卸载确认窗口为深色自绘界面，初始焦点在「取消」，直接按回车不会误卸。卸载会同时清除 HKCU\\Software\\MusicToppin 里的颜色、位置等设置。")
 callout("重装前的小提醒", [
     [("如果只是想升级，不需要卸载：直接运行新版安装包即可，设置会保留。", False)],
     [("只有想彻底清空颜色/位置/登录等本地设置时，才需要卸载。", False)],
@@ -945,19 +1002,9 @@ data_table(
         ("画面空白", "删源重加 → 检查尺寸 → 日志搜 ow page: loaded"),
         ("找不到托盘", "点任务栏 ^ 展开，把图标拖出来"),
     ],
-    widths=[5.0, 11.2],
+    widths=[4.6, 12.0],
+    font=9.0,
 )
-
-H("写在最后", level=2)
-para("Music Toppin 的目标不是做一个复杂的点歌台，而是让“直播间有人点歌”这件事变得轻松一点：观众发一条弹幕，你继续打游戏，歌就排上了。")
-para("如果你在使用中遇到问题，或者有想要的功能，欢迎到 GitHub Issues 留言。带上日志和截图，会更容易定位。")
-p = doc.add_paragraph()
-p.paragraph_format.space_before = Pt(18)
-r = p.add_run("项目主页  https://github.com/EonloveL/D-music_toppin")
-set_run(r, size=9.5, color=TEAL)
-p = doc.add_paragraph()
-r = p.add_run("版本 v" + VERSION + "  ·  手册最后更新 " + DATE_ISO)
-set_run(r, size=9, color=LIGHT_GRAY)
 
 H("几个使用小习惯", level=2)
 for tip in [
@@ -967,6 +1014,20 @@ for tip in [
     "遇到问题先看 %TEMP%\\musictoppin.log 的最后 100 行，比盲目重装更快。",
 ]:
     bullet(tip)
+
+H("写在最后", level=2)
+_p_end1 = para("Music Toppin 的目标不是做一个复杂的点歌台，而是让“直播间有人点歌”这件事变得轻松一点：观众发一条弹幕，你继续打游戏，歌就排上了。")
+_p_end1.paragraph_format.keep_with_next = True
+_p_end2 = para("如果你在使用中遇到问题，或者有想要的功能，欢迎到 GitHub Issues 留言。带上日志和截图，会更容易定位。")
+_p_end2.paragraph_format.keep_with_next = True
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(10)
+p.paragraph_format.keep_with_next = True
+r = p.add_run("项目主页  https://github.com/EonloveL/D-music_toppin")
+set_run(r, size=9.5, color=TEAL)
+p = doc.add_paragraph()
+r = p.add_run("版本 v" + VERSION + "  ·  手册最后更新 " + DATE_ISO)
+set_run(r, size=9, color=LIGHT_GRAY)
 
 doc.save(OUT_DOCX)
 print("saved", OUT_DOCX)

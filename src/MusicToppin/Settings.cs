@@ -77,6 +77,9 @@ internal sealed class AppSettings
     /// <summary>是否在浏览器源叠层显示歌词（Style 1 极简除外）。默认开启。</summary>
     public bool LyricsEnabled = true;
 
+    /// <summary>界面主题模式：0=深色（默认），1=浅色，2=跟随系统。</summary>
+    public int UiThemeMode;
+
     /// <summary>任务栏歌词条：默认关闭；用户开启后持久化，下次启动继续生效。</summary>
     public bool TaskbarLyricsEnabled;
 
@@ -266,6 +269,7 @@ internal sealed class AppSettings
                 legacyLyrics = ReadInt(key, "LyricsOverlayEnabled", -1);
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
                 s.LyricsEnabled = ReadInt(key, "LyricsEnabled", 1) == 1;
+                s.UiThemeMode = Math.Max(0, Math.Min(2, ReadInt(key, "UiThemeMode", 0)));
                 s.TaskbarLyricsEnabled = ReadInt(key, "TaskbarLyricsEnabled", 0) == 1;
                 s.TaskbarLyricsMonitor = Math.Max(0, Math.Min(2, ReadInt(key, "TaskbarLyricsMonitor", 0)));
                 s.TaskbarLyricsWidth = Math.Max(0, Math.Min(900, ReadInt(key, "TaskbarLyricsWidth", 0)));
@@ -454,6 +458,7 @@ internal sealed class AppSettings
                 WriteInt(key, "VideoRequestEnabled", VideoRequestEnabled ? 1 : 0);
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
                 WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);
+                WriteInt(key, "UiThemeMode", Math.Max(0, Math.Min(2, UiThemeMode)));
                 WriteInt(key, "TaskbarLyricsEnabled", TaskbarLyricsEnabled ? 1 : 0);
                 WriteInt(key, "TaskbarLyricsMonitor", TaskbarLyricsMonitor);
                 WriteInt(key, "TaskbarLyricsWidth", TaskbarLyricsWidth);

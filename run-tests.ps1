@@ -31,6 +31,7 @@ $sources = @(
     'NowPlaying.cs',
     'SmtcTimeline.cs',
     'TaskbarLyricsModel.cs',
+    'TrayClickState.cs',
     'Danmaku.cs',
     'SuperChatPolicy.cs',
     'Netease.cs',

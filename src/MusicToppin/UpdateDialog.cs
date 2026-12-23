@@ -10,7 +10,8 @@ internal sealed class UpdateDialog : Form
     public Action BeforeInstall;
     private volatile bool _closed;
     private readonly Label _status;
-    private readonly ProgressBar _bar;
+    private readonly UiProgressBar _bar;
+    private readonly WebBrowser _notesBrowser;
     private readonly Button _primary;
     private readonly Button _secondary;
     private bool _busy;
@@ -55,8 +56,9 @@ internal sealed class UpdateDialog : Form
         };
         notesBrowser.DocumentText = BuildNotesHtml(info.Notes);
         browserWrap.Controls.Add(notesBrowser);
+        _notesBrowser = notesBrowser;
 
-        _bar = new ProgressBar
+        _bar = new UiProgressBar
         {
             Location = new Point(20, 268),
             Size = new Size(500, 10),
@@ -85,6 +87,19 @@ internal sealed class UpdateDialog : Form
         FormClosing += (_, _) => _closed = true;
     }
 
+    /// <summary>界面主题切换时重绘窗口并重新加载当前主题的更新说明 HTML。</summary>
+    public void ApplyUiTheme()
+    {
+        if (IsDisposed || _notesBrowser == null || _notesBrowser.IsDisposed) return;
+        try
+        {
+            UiTheme.RefreshWindowChrome(this);
+            _notesBrowser.DocumentText = BuildNotesHtml(_info.Notes);
+        }
+        catch { }
+        Invalidate(true);
+    }
+
     private void StartInstall()
     {
         if (_busy) return;
@@ -95,16 +110,20 @@ internal sealed class UpdateDialog : Form
         _bar.Visible = true;
         _status.Text = "正在下载…";
 
+        // 在 UI 线程构造 Progress，确保 ProgressChanged 回到 UI 线程更新进度条
+        var progress = new Progress<int>(percent =>
+        {
+            Post(() =>
+            {
+                if (IsDisposed || _bar == null || _bar.IsDisposed) return;
+                _bar.Value = Math.Max(0, Math.Min(100, percent));
+            });
+        });
+
         var thread = new Thread(() =>
         {
             try
             {
-                var progress = new Progress<int>(percent =>
-                {
-                    if (IsDisposed || !IsHandleCreated) return;
-                    try { _bar.Value = Math.Max(0, Math.Min(100, percent)); } catch { }
-                });
-
                 var path = Updater.Download(_info, progress);
 
                 if (_closed)
@@ -204,18 +223,16 @@ internal sealed class UpdateDialog : Form
         catch { }
     }
 
-    /// <summary>把 Markdown 更新说明包进深色主题 HTML 页。</summary>
+    /// <summary>把 Markdown 更新说明包进跟随深浅主题的 HTML 页。</summary>
     private static string BuildNotesHtml(string markdown)
     {
+        var dark = UiTheme.IsDark;
+        var emptyColor = dark ? "#8a94a6" : "#6a7282";
         var body = string.IsNullOrWhiteSpace(markdown)
-            ? "<p style=\"color:#707a8c;\">（此版本没有提供更新说明）</p>"
+            ? "<p style=\"color:" + emptyColor + ";\">（此版本没有提供更新说明）</p>"
             : MarkdownToHtml(markdown);
-        return @"<!DOCTYPE html>
-<html>
-<head>
-<meta charset=""utf-8"">
-<style>
-body{margin:0;padding:12px 14px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px;line-height:1.65;color:#d6dce8;background:#171a23;}
+        var css = dark
+            ? @"body{margin:0;padding:12px 14px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px;line-height:1.65;color:#d6dce8;background:#171a23;}
 h1{font-size:16px;margin:0 0 10px;color:#f2f5fa;border-bottom:1px solid #2e3544;padding-bottom:6px;}
 h2{font-size:14.5px;margin:14px 0 8px;color:#f2f5fa;}
 h3{font-size:13.5px;margin:10px 0 6px;color:#e2e8f4;}
@@ -229,11 +246,23 @@ pre{background:#1e2230;padding:8px 10px;border-radius:6px;overflow:auto;margin:6
 pre code{background:transparent;padding:0;}
 strong{font-weight:700;color:#ffffff;}
 hr{border:0;border-top:1px solid #2e3544;margin:12px 0;}
-blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #ff3b30;background:#1e2230;color:#a4adbe;border-radius:0 4px 4px 0;}
-</style>
-</head>
-<body>" + body + @"</body>
-</html>";
+blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #ff3b30;background:#1e2230;color:#b0b9ca;border-radius:0 4px 4px 0;}"
+            : @"body{margin:0;padding:12px 14px;font-family:'Microsoft YaHei UI',sans-serif;font-size:13px;line-height:1.65;color:#2c3340;background:#ffffff;}
+h1{font-size:16px;margin:0 0 10px;color:#161a22;border-bottom:1px solid #d4dae5;padding-bottom:6px;}
+h2{font-size:14.5px;margin:14px 0 8px;color:#161a22;}
+h3{font-size:13.5px;margin:10px 0 6px;color:#2c3340;}
+p{margin:0 0 8px;}
+ul,ol{margin:6px 0 10px 18px;padding:0;}
+li{margin:3px 0;}
+a{color:#d93025;text-decoration:none;}
+a:hover{text-decoration:underline;}
+code{font-family:Consolas,monospace;background:#eef1f7;color:#161a22;padding:1px 5px;border-radius:3px;font-size:12px;}
+pre{background:#f4f6fa;padding:8px 10px;border-radius:6px;overflow:auto;margin:6px 0;border:1px solid #d4dae5;}
+pre code{background:transparent;padding:0;}
+strong{font-weight:700;color:#161a22;}
+hr{border:0;border-top:1px solid #d4dae5;margin:12px 0;}
+blockquote{margin:8px 0;padding:8px 12px;border-left:3px solid #ff3b30;background:#f4f6fa;color:#4a5262;border-radius:0 4px 4px 0;}";
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>" + css + "</style></head><body>" + body + "</body></html>";
     }
 
     /// <summary>极简 Markdown → HTML：标题、列表、粗体、斜体、链接、代码块、分隔线。</summary>

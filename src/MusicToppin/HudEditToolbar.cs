@@ -20,6 +20,7 @@ internal sealed class HudEditToolbar : Form
     private readonly Action _onInteract;
     private readonly Label _opacityLabel;
     private readonly List<Font> _ownedFonts = new List<Font>();
+    private readonly ToolTip _tip;
 
     public HudEditToolbar(
         Func<int> getOpacity,
@@ -46,18 +47,22 @@ internal sealed class HudEditToolbar : Form
         BackColor = UiTheme.Surface;
         ForeColor = UiTheme.TextPrimary;
         ClientSize = new Size(304, 38);
+        _tip = UiTheme.CreateToolTip();
 
         var lockBtn = UiTheme.MakeButton("🔒 回锁", UiButtonKind.Primary, new Size(68, 26), new Point(9, 6));
         SetButtonFont(lockBtn, 8.2f);
         lockBtn.Click += (_, _) => { Touch(); _lockHud?.Invoke(); };
+        _tip.SetToolTip(lockBtn, "锁定浮窗并恢复鼠标穿透");
 
         var styleBtn = UiTheme.MakeButton("样式", UiButtonKind.Secondary, new Size(52, 26), new Point(83, 6));
         SetButtonFont(styleBtn, 8.2f);
         styleBtn.Click += (_, _) => { Touch(); _cycleStyle?.Invoke(); };
+        _tip.SetToolTip(styleBtn, "切换下一种浮窗样式");
 
         var minusBtn = UiTheme.MakeButton("−", UiButtonKind.Secondary, new Size(28, 26), new Point(141, 6));
         SetButtonFont(minusBtn, 9.5f, FontStyle.Bold);
         minusBtn.Click += (_, _) => AdjustOpacity(-10);
+        _tip.SetToolTip(minusBtn, "背景透明度 −10%");
 
         _opacityLabel = new Label
         {
@@ -73,10 +78,12 @@ internal sealed class HudEditToolbar : Form
         var plusBtn = UiTheme.MakeButton("+", UiButtonKind.Secondary, new Size(28, 26), new Point(211, 6));
         SetButtonFont(plusBtn, 9.5f, FontStyle.Bold);
         plusBtn.Click += (_, _) => AdjustOpacity(10);
+        _tip.SetToolTip(plusBtn, "背景透明度 +10%");
 
         var centerBtn = UiTheme.MakeButton("居中", UiButtonKind.Secondary, new Size(50, 26), new Point(245, 6));
         SetButtonFont(centerBtn, 8.2f);
         centerBtn.Click += (_, _) => { Touch(); _centerHud?.Invoke(); };
+        _tip.SetToolTip(centerBtn, "将浮窗移至屏幕居中");
 
         Controls.AddRange(new Control[] { lockBtn, styleBtn, minusBtn, _opacityLabel, plusBtn, centerBtn });
         foreach (Control c in Controls)
@@ -112,6 +119,7 @@ internal sealed class HudEditToolbar : Form
         base.Dispose(disposing);
         if (disposing)
         {
+            try { _tip?.Dispose(); } catch { }
             foreach (var f in _ownedFonts)
             {
                 try { f.Dispose(); } catch { }
@@ -144,8 +152,9 @@ internal sealed class HudEditToolbar : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(UiTheme.Surface);
 
+        var stripeW = Math.Max(3f, 3f * DeviceDpi / 96f);
         using var accent = new SolidBrush(UiTheme.Accent);
-        g.FillRectangle(accent, 0, 0, 3, Height);
+        g.FillRectangle(accent, 0, 0, stripeW, Height);
 
         using var border = new Pen(UiTheme.Border, 1f);
         g.DrawRectangle(border, 0.5f, 0.5f, Width - 1f, Height - 1f);

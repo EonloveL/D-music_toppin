@@ -58,6 +58,10 @@ internal sealed class LiveConsoleForm : Form
     private readonly UiComboBox _requestPolicy;
     private readonly UiComboBox _skipPolicy;
     private readonly ListBox _recent;
+    private readonly Panel _queueEmpty;
+    private readonly Panel _danmakuEmpty;
+    private readonly Label _danmakuEmptyLabel;
+    private readonly UiButton _danmakuEmptyBtn;
     private readonly List<Font> _ownedFonts = new List<Font>();
     private int _lastRecentVersion = -1;
     private bool _syncingPolicy;
@@ -233,7 +237,18 @@ internal sealed class LiveConsoleForm : Form
         _list.Resize += (_, _) => QueueFitColumns();
         WireDragDrop();
 
+        _queueEmpty = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Surface, Visible = false };
+        _queueEmpty.Controls.Add(new Label
+        {
+            Text = "待播队列为空\n\n观众发「点歌 歌名」自动入队\n也可在上方输入框回车本地点歌",
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter
+        });
+
         var listBorder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), BackColor = UiTheme.Border };
+        listBorder.Controls.Add(_queueEmpty);
         listBorder.Controls.Add(_list);
 
         left.Controls.Add(listBorder);
@@ -338,7 +353,40 @@ internal sealed class LiveConsoleForm : Form
         _recent.HandleCreated += (_, _) => { if (_recentNeedsBottom) ScrollRecentToBottom(); };
         _recent.Resize += (_, _) => ScrollRecentToBottom();
 
-        right.Controls.Add(_recent);
+        _danmakuEmpty = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Surface, Visible = true };
+        var dmEmptyLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.Transparent
+        };
+        dmEmptyLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+        dmEmptyLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        dmEmptyLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        dmEmptyLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
+        _danmakuEmptyLabel = new Label
+        {
+            Text = "暂未收到弹幕\n连接已开播的 B 站直播间后，弹幕会实时显示在这里",
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            AutoSize = true,
+            Anchor = AnchorStyles.None,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(12, 0, 12, 10)
+        };
+        _danmakuEmptyBtn = UiTheme.MakeButton("连接直播间…", UiButtonKind.Secondary, new Size(112, 30));
+        _danmakuEmptyBtn.Anchor = AnchorStyles.None;
+        _danmakuEmptyBtn.Click += (_, _) => { _ctx.ConnectRoom?.Invoke(); RefreshAll(); };
+        dmEmptyLayout.Controls.Add(_danmakuEmptyLabel, 0, 1);
+        dmEmptyLayout.Controls.Add(_danmakuEmptyBtn, 0, 2);
+        _danmakuEmpty.Controls.Add(dmEmptyLayout);
+
+        var recentWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), BackColor = UiTheme.Border };
+        recentWrap.Controls.Add(_danmakuEmpty);
+        recentWrap.Controls.Add(_recent);
+
+        right.Controls.Add(recentWrap);
         right.Controls.Add(recentHeader);
         right.Controls.Add(policyWrap);
         right.Controls.Add(liveCard);
@@ -700,6 +748,8 @@ internal sealed class LiveConsoleForm : Form
             _queueHint.Text = _ctx.Queue.Count > 0
                 ? "待播队列（" + _ctx.Queue.Count + " 首）· 拖动行可排序"
                 : "待播队列（空）· 观众发「点歌 歌名」即可入队";
+            _queueEmpty.Visible = _ctx.Queue.Count == 0;
+            if (_queueEmpty.Visible) _queueEmpty.BringToFront();
         }
         finally
         {
@@ -760,6 +810,29 @@ internal sealed class LiveConsoleForm : Form
                 _recentNeedsBottom = true;
                 // 按整行数滚到底：只显示完整行，避免最后一条半裁切；句柄未创建时等 OnShown 再滚
                 ScrollRecentToBottom();
+            }
+            _danmakuEmpty.Visible = _recent.Items.Count == 0;
+            if (_danmakuEmpty.Visible)
+            {
+                var canConnect = !s.Connected && !s.Running;
+                _danmakuEmptyBtn.Visible = canConnect;
+                if (canConnect)
+                {
+                    _danmakuEmptyLabel.Text = "暂未收到弹幕\n连接已开播的 B 站直播间后，弹幕会实时显示在这里";
+                }
+                else if (s.Running && !s.Connected)
+                {
+                    _danmakuEmptyLabel.Text = "正在连接弹幕服务器…\n连接成功后会在这里显示实时弹幕";
+                }
+                else if (s.Connected && s.LiveStatus == 0)
+                {
+                    _danmakuEmptyLabel.Text = "当前直播间未开播\n未开播时 B 站不会推送弹幕";
+                }
+                else
+                {
+                    _danmakuEmptyLabel.Text = "已连接直播间，暂未收到弹幕\n有新弹幕发言时会实时显示在这里";
+                }
+                _danmakuEmpty.BringToFront();
             }
         }
 

@@ -7,6 +7,7 @@ internal sealed class QueueManagerForm : Form
     private readonly Action _onChanged;
     private readonly ListView _list;
     private readonly Label _hint;
+    private readonly Panel _emptyState;
     private QueueItem _dragItem;
 
     public QueueManagerForm(RequestQueue queue, Action onChanged)
@@ -68,6 +69,23 @@ internal sealed class QueueManagerForm : Form
             Padding = new Padding(1),
             BackColor = UiTheme.Border
         };
+        _emptyState = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = UiTheme.Surface,
+            Visible = false
+        };
+        var emptyInner = new Label
+        {
+            Text = "暂无待播歌曲\n\n观众在直播间发「点歌 歌名」即可自动入队\n入队后支持拖动行调整播放顺序",
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+        _emptyState.Controls.Add(emptyInner);
+
+        listBorder.Controls.Add(_emptyState);
         listBorder.Controls.Add(_list);
         listWrap.Controls.Add(listBorder);
 
@@ -271,5 +289,7 @@ internal sealed class QueueManagerForm : Form
         _hint.Text = _queue.Count > 0
             ? "共 " + _queue.Count + " 首待播；拖动行或使用下方按钮调整顺序"
             : "队列是空的（观众发「点歌 歌名」即可入队）";
+        _emptyState.Visible = _queue.Count == 0;
+        if (_emptyState.Visible) _emptyState.BringToFront();
     }
 }

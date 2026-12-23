@@ -1,11 +1,266 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 internal static class UninstallProgram
 {
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string subAppName, string subIdList);
+
+    private sealed class DarkButton : Button
+    {
+        private readonly bool _primary;
+        private readonly Font _font;
+        private bool _hover;
+        private bool _pressed;
+
+        public DarkButton(string text, bool primary)
+        {
+            _primary = primary;
+            Text = text;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            _font = new Font("Microsoft YaHei UI", 9f, primary ? FontStyle.Bold : FontStyle.Regular);
+            Font = _font;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { try { _font.Dispose(); } catch { } }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null && Parent.BackColor.A == 255 ? Parent.BackColor : Color.FromArgb(15, 17, 23));
+            Color fill, border, text;
+            if (!Enabled)
+            {
+                fill = Color.FromArgb(23, 26, 35);
+                border = Color.FromArgb(46, 53, 68);
+                text = Color.FromArgb(138, 148, 166);
+            }
+            else if (_primary)
+            {
+                fill = _pressed ? Color.FromArgb(240, 55, 45) : (_hover ? Color.FromArgb(255, 82, 72) : Color.FromArgb(255, 59, 48));
+                border = fill;
+                text = Color.FromArgb(15, 17, 23);
+            }
+            else
+            {
+                fill = _pressed ? Color.FromArgb(20, 23, 31) : (_hover ? Color.FromArgb(40, 46, 61) : Color.FromArgb(30, 34, 46));
+                border = _hover ? Color.FromArgb(72, 82, 104) : Color.FromArgb(46, 53, 68);
+                text = Color.FromArgb(242, 245, 250);
+            }
+
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var path = RoundPath(r, 6f))
+            {
+                using (var fb = new SolidBrush(fill)) g.FillPath(fb, path);
+                if (!_primary || !Enabled)
+                {
+                    using (var pen = new Pen(border, 1f)) g.DrawPath(pen, path);
+                }
+                if (Focused && Enabled)
+                {
+                    var fr = new RectangleF(2f, 2f, Width - 4.5f, Height - 4.5f);
+                    using (var fp = RoundPath(fr, 4.5f))
+                    using (var pen = new Pen(_primary ? Color.FromArgb(170, 15, 17, 23) : Color.FromArgb(180, 242, 245, 250), 1f))
+                        g.DrawPath(pen, fp);
+                }
+            }
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    private static GraphicsPath RoundPath(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        var d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    private static DialogResult ShowUninstallDialog(string message, string title, string confirmText, bool yesNo, MessageBoxIcon icon)
+    {
+        var bg = Color.FromArgb(15, 17, 23);
+        var surface = Color.FromArgb(23, 26, 35);
+        var border = Color.FromArgb(46, 53, 68);
+        var accent = icon == MessageBoxIcon.Warning ? Color.FromArgb(251, 191, 36)
+            : icon == MessageBoxIcon.Error ? Color.FromArgb(248, 113, 113)
+            : Color.FromArgb(255, 59, 48);
+        var font = new Font("Microsoft YaHei UI", 9f);
+        var headerFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
+
+        using (var form = new Form
+        {
+            Text = title ?? (AppName + " 卸载"),
+            AutoScaleMode = AutoScaleMode.Dpi,
+            AutoScaleDimensions = new SizeF(96F, 96F),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterScreen,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = bg,
+            ForeColor = Color.FromArgb(242, 245, 250),
+            Font = font,
+            ClientSize = new Size(440, 200)
+        })
+        {
+            form.HandleCreated += delegate
+            {
+                try
+                {
+                    var dark = 1;
+                    if (DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int)) != 0)
+                        DwmSetWindowAttribute(form.Handle, 19, ref dark, sizeof(int));
+                    var corner = 2;
+                    DwmSetWindowAttribute(form.Handle, 33, ref corner, sizeof(int));
+                    var caption = 15 | (17 << 8) | (23 << 16);
+                    DwmSetWindowAttribute(form.Handle, 35, ref caption, sizeof(int));
+                    var bdr = 46 | (53 << 8) | (68 << 16);
+                    DwmSetWindowAttribute(form.Handle, 34, ref bdr, sizeof(int));
+                }
+                catch { }
+            };
+
+            var header = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = surface };
+            header.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var ab = new SolidBrush(accent)) e.Graphics.FillRectangle(ab, 0, 0, 4, header.Height);
+                using (var pen = new Pen(border, 1f)) e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+            };
+            header.Controls.Add(new Label
+            {
+                Text = title ?? (AppName + " 卸载"),
+                Font = headerFont,
+                ForeColor = Color.FromArgb(242, 245, 250),
+                AutoSize = true,
+                Location = new Point(20, 14),
+                BackColor = Color.Transparent
+            });
+
+            var msgText = message ?? "";
+            // 短消息用 Label 精确排版（默认卸载确认必须完整显示、无滚动条）；超长才用深色滚动条 RichTextBox
+            var label = new Label
+            {
+                Text = msgText,
+                Font = font,
+                ForeColor = Color.FromArgb(176, 185, 202),
+                BackColor = Color.Transparent,
+                AutoSize = false,
+                Location = new Point(22, 66)
+            };
+            var pref = label.GetPreferredSize(new Size(396, 0));
+            var maxTextH = Math.Max(80, Math.Min(240, Screen.FromPoint(Cursor.Position).WorkingArea.Height - 260));
+            Control msgBox;
+            int textAreaHeight;
+            if (pref.Height + 6 <= maxTextH)
+            {
+                textAreaHeight = Math.Max(30, pref.Height + 6);
+                label.Size = new Size(396, textAreaHeight);
+                msgBox = label;
+            }
+            else
+            {
+                textAreaHeight = maxTextH;
+                var rtb = new RichTextBox
+                {
+                    Location = new Point(22, 66),
+                    Size = new Size(396, textAreaHeight),
+                    ReadOnly = true,
+                    TabStop = false,
+                    BorderStyle = BorderStyle.None,
+                    BackColor = bg,
+                    ForeColor = Color.FromArgb(176, 185, 202),
+                    Font = font,
+                    ScrollBars = RichTextBoxScrollBars.Vertical,
+                    WordWrap = true,
+                    Text = msgText
+                };
+                rtb.HandleCreated += delegate
+                {
+                    try { SetWindowTheme(rtb.Handle, "DarkMode_Explorer", null); } catch { }
+                };
+                msgBox = rtb;
+            }
+            var footerY = 66 + textAreaHeight + 14;
+            form.ClientSize = new Size(440, footerY + 54);
+
+            if (yesNo)
+            {
+                var yes = new DarkButton(confirmText ?? "是", true)
+                {
+                    DialogResult = DialogResult.Yes,
+                    Location = new Point(232, footerY + 10),
+                    Size = new Size(96, 32)
+                };
+                var cancel = new DarkButton("取消", false)
+                {
+                    DialogResult = DialogResult.No,
+                    Location = new Point(336, footerY + 10),
+                    Size = new Size(84, 32)
+                };
+                // 初始焦点在取消：默认直接按 Enter 返回取消避免误触卸载；Tab 切到确认后回车仍可执行
+                form.AcceptButton = yes;
+                form.CancelButton = cancel;
+                form.Shown += delegate { try { cancel.Focus(); } catch { } };
+                form.Controls.AddRange(new Control[] { msgBox, cancel, yes, header });
+            }
+            else
+            {
+                var ok = new DarkButton(confirmText ?? "确定", true)
+                {
+                    DialogResult = DialogResult.OK,
+                    Location = new Point(328, footerY + 10),
+                    Size = new Size(92, 32)
+                };
+                form.AcceptButton = ok;
+                form.CancelButton = ok;
+                form.Shown += delegate { try { ok.Focus(); } catch { } };
+                form.Controls.AddRange(new Control[] { msgBox, ok, header });
+            }
+
+            form.Disposed += delegate
+            {
+                try { font.Dispose(); } catch { }
+                try { headerFont.Dispose(); } catch { }
+            };
+            return form.ShowDialog();
+        }
+    }
+
+    private static bool ConfirmUninstallDark()
+    {
+        return ShowUninstallDialog(
+            "确定要卸载 " + AppName + " 吗？\n\nHKCU\\Software\\MusicToppin 中的颜色、位置等设置也会一并清除。",
+            "卸载 " + AppName,
+            "确认卸载",
+            true,
+            MessageBoxIcon.Question) == DialogResult.Yes;
+    }
     private const string AppName = "Music Toppin";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicToppin";
 
@@ -17,12 +272,7 @@ internal static class UninstallProgram
 
         if (!silent)
         {
-            var answer = MessageBox.Show(
-                "确定要卸载 " + AppName + " 吗？\n\n（%HKCU%\\Software\\MusicToppin 里的颜色/位置等设置也会一并清除）",
-                AppName + " 卸载",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-            if (answer != DialogResult.Yes) return 0;
+            if (!ConfirmUninstallDark()) return 0;
         }
 
         try
@@ -34,7 +284,7 @@ internal static class UninstallProgram
 
                 const string permissionMessage = "没有权限删除安装目录，请右键卸载程序选择「以管理员身份运行」。";
                 WriteLog(permissionMessage);
-                if (!silent) MessageBox.Show(permissionMessage, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!silent) ShowUninstallDialog(permissionMessage, AppName, "确定", false, MessageBoxIcon.Warning);
                 return 1;
             }
 
@@ -51,13 +301,13 @@ internal static class UninstallProgram
 
             const string message = "没有权限删除安装目录，请右键卸载程序选择「以管理员身份运行」。";
             WriteLog(message);
-            if (!silent) MessageBox.Show(message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!silent) ShowUninstallDialog(message, AppName, "确定", false, MessageBoxIcon.Warning);
             return 1;
         }
         catch (Exception ex)
         {
             WriteLog(ex.ToString());
-            if (!silent) MessageBox.Show("卸载失败：" + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!silent) ShowUninstallDialog("卸载失败：" + ex.Message, AppName, "确定", false, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -73,8 +323,8 @@ internal static class UninstallProgram
             WriteLog("拒绝卸载：不是 Music Toppin 安装目录：" + dir);
             if (!silent)
             {
-                MessageBox.Show("这个目录不是 Music Toppin 的安装目录，已停止卸载。", AppName,
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ShowUninstallDialog("这个目录不是 Music Toppin 的安装目录，已停止卸载。", AppName,
+                    "确定", false, MessageBoxIcon.Warning);
             }
             return;
         }
@@ -135,7 +385,7 @@ internal static class UninstallProgram
 
         if (!silent)
         {
-            MessageBox.Show("已卸载。", AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ShowUninstallDialog("已卸载。", AppName, "确定", false, MessageBoxIcon.Information);
         }
 
         // 自删除：cmd 等本进程退出后清目录（提权运行时 cmd 也继承管理员权限）

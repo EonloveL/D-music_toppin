@@ -115,7 +115,7 @@ internal sealed class WebLoginForm : Form
         catch (Exception ex)
         {
             Logger.Write("login form init: " + ex.Message);
-            MessageBox.Show(this,
+            UiDialog.Show(this,
                 "打不开登录页：需要 WebView2 运行时（Windows 11 自带；Windows 10 请装 Edge WebView2 Runtime）。\n" + ex.Message,
                 "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             DialogResult = DialogResult.Cancel;

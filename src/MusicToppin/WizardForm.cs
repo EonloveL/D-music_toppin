@@ -37,12 +37,12 @@ internal sealed class WizardContext
 /// </summary>
 internal sealed class WizardForm : Form
 {
-    private static readonly Color Ink = UiTheme.TextPrimary;
-    private static readonly Color BodyInk = UiTheme.TextSecondary;
-    private static readonly Color SubInk = UiTheme.TextMuted;
+    private static Color Ink => UiTheme.TextPrimary;
+    private static Color BodyInk => UiTheme.TextSecondary;
+    private static Color SubInk => UiTheme.TextMuted;
     private static Color Accent => UiTheme.Accent;
-    private static readonly Color CardBg = UiTheme.Surface;
-    private static readonly Color PageBg = UiTheme.Bg;
+    private static Color CardBg => UiTheme.Surface;
+    private static Color PageBg => UiTheme.Bg;
 
     private readonly WizardContext _context;
     private readonly Panel[] _pages;
@@ -568,7 +568,7 @@ internal sealed class WizardForm : Form
                 _context.SetGreen?.Invoke(false);
                 if (_context.Offscreen != null && _context.Offscreen()) _context.SetOffscreen?.Invoke(false);
                 _context.SetHudVisible?.Invoke(false);
-                MessageBox.Show(this,
+                UiDialog.Show(this,
                     "当前样式是「守望先锋模式（显示歌词）」，只能使用浏览器源：\n\n" +
                     "OBS → 来源 → 浏览器，宽 1920 高 1080。\n" +
                     "桌面浮窗在该样式下自动隐藏。想用窗口采集/绿幕，请先切回其它样式。",
@@ -613,7 +613,7 @@ internal sealed class WizardForm : Form
         catch (Exception ex)
         {
             Logger.Write("wizard apply: " + ex.Message);
-            MessageBox.Show(this, "应用配置失败：" + ex.Message, "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiDialog.Show(this, "应用配置失败：" + ex.Message, "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -1178,7 +1178,7 @@ internal sealed class WizardForm : Form
 
     private static RichTextBox MakeRichBox(Point location, Size size)
     {
-        return new RichTextBox
+        var box = new RichTextBox
         {
             Location = location,
             Size = size,
@@ -1191,6 +1191,8 @@ internal sealed class WizardForm : Form
             WordWrap = true,
             Font = new Font("Microsoft YaHei UI", 9.5f)
         };
+        UiTheme.ApplyScrollbarTheme(box);
+        return box;
     }
 
     private static void AddRich(RichTextBox box, string text, Font font, Color color)

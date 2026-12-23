@@ -3,6 +3,46 @@
 > 约定：任务状态只用 `待评审 / 待开发 / 开发中 / 待验证 / 已完成 / 阻塞`。
 > 开发侧负责实现与本地验证；评审侧负责方案确认、独立 code review 与验收复核。
 
+## 批次 T-109（2026-12-23）：界面主题（深色/浅色/跟随系统）、自绘确认框与轻提示、快捷键盘交互与安装/卸载深色化的 review、返修与 v1.11.9 发布
+
+| ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |
+|---|---|---|---|---|---|---|---|
+| T-109a | T-109 界面主题与交互改动独立 code review + debug 返修 | 已完成 | 开发侧 | 不破坏 v1.11.6 切歌/投票/权限/队列/离开跳过 TTL 30 分钟、安装 `/S` 静默与回滚、卸载安全目录判定、HUD 绿幕/透明/穿透、任务栏歌词穿透与低占用无新增常驻计时器约定；无阻断/高/中残留缺陷 | `src/MusicToppin/{UiTheme,TrayApp,TrayClickState,QuickControlPanel,LiveConsoleForm,WizardForm,QueueManagerForm,PlayerDeviceForm,PlayerCheckForm,UpdateDialog,WebLoginForm,HudEditToolbar,Settings}.cs`、`installer/{Installer,Uninstall}.cs`、`build.ps1`、`run-tests.ps1`、`tests/{TestMain,TrayClickStateTests}.cs` | 三轮独立 code review + 三轮增量/专项复核 + WinForms 离屏渲染/真实键盘与托盘消息断言 + `run-tests.ps1`（559/0）+ `build.ps1` | 首轮 1 阻断及多项高/中；增量复核 R3 另抓出 1 弹窗消息区中项，均已返修并复验通过 |
+| T-109b | v1.11.9 发布与文档/手册/离线文档包同步（固定 4 资产） | 已完成 | 开发侧 | 版本严格递增到 1.11.9；`dev` 提交后 ff-only 合入 `main` 并打 `v1.11.9` tag 推送；Release 为 Latest、非 draft/prerelease、target `main`；固定上传 Setup、PDF、DOCX、离线文档 ZIP 4 个资产并核对 API digest | 版本文件、`CHANGELOG.md`、`README.md`、`docs/{distribution,v2-architecture,v2-handoff}.md`、`docs/manual/{build_manual.py,build_release_docs.ps1}`、`docs/screenshots/{installer,wizard,quick-panel-light}.png`、`docs/直播点歌机使用说明_v1.11.9.{pdf,docx}` | PyMuPDF 页数/填充率/关键词校验 + ZIP 内容核查 + `gh release view` 与 API `digest` 核对 | 后续版本固定附带手册 PDF/DOCX 与离线文档包（`docs/distribution.md` checklist 第 8/9 项） |
+
+### T-109 首轮三方独立 code review 结论
+- **R1（主题/色板/Toast 专项）**：H1 非模态窗口只改顶层 Form 背景导致 `UiCard` 标题、直播间数值、`HudEditToolbar` 透明度在浅色底上对比度跌至 1.00–1.6:1；H2 `UiToast` 快速连发时旧实例 `Dispose` 清空静态引用引发 NRE 被吞、第二条提示丢失；H3 普通非分层窗口仅设 `WS_EX_TRANSPARENT` 不能穿透鼠标；H4 `UiToast` 构造期 `TopMost=true` 抢焦点导致快捷面板 `Deactivate` 误关。另含 `UiToast` 无 UI 线程封送/像素字体与测量 flags 不一致/长 URL 截断、`UiDialog` 缺限高滚动区与 `TopMost` 遮挡、`ApplyMenu` 字体重复分配等中低项。
+- **R2（主题切换/托盘/列表专项）**：B1 非模态热换肤跨定时器后颜色混搭/文字不可读；H1 浅色语义色（Success/Warning/Danger）与 `TextMuted`、Primary 按钮阈值附近色、菜单圆点/选中竖条对比度不足 4.5；H2 对 `ListView` 本体 `SetWindowTheme` 破坏自绘选中行（变系统蓝/Explorer 浅蓝、强调竖条被染）；H3 托盘单击硬编码 220ms 延迟小于系统默认 500ms 双击时间，慢双击先弹面板再关并切浮窗，且「按下失焦先关→抬起误重开」竞态；M 模态框开着切主题导致半深半浅、Esc/右键菜单与延迟 timer 冲突、`Settings.Save` 未夹取 `UiThemeMode` 等。
+- **R3（快捷键盘/安装卸载/弹窗专项）**：M1 快捷面板自定义开关/样式卡/色板 `WndProc` 未过滤长按自动重复（长按空格连翻十几次锁定/OBS 状态），Space KeyDown 触发与默认 Click 叠加；M2 未显式 `TabIndex` 导致 Tab 先跳底部样式卡再跳回顶部；M3 安装/卸载 10 处原生浅色 `MessageBox` 未换深色自绘、安装/卸载 `DarkButton` 红底白字对比度不足且缺焦点框、卸载器未嵌 manifest 高 DPI 模糊；M4/M5 弹窗与按钮焦点/对比度/`UiDialog` 按钮枚举与默认焦点不一致（`PlayerDevice` 回车误改设备风险）；低项含 `LiveConsole` 空弹幕提示未按未连接/连接中/未开播/等弹幕分支区分、更新进度条跨线程更新、紧凑源复制提示含长 URL 撑爆 Toast 且丢了 `&align=1` 对位提示等。
+
+### T-109 返修与增量复核结论（三位审查员全部「可发布」）
+1. **主题与色板（`UiTheme.cs`/`TrayApp.cs`）**：新增 `CapturePalette` 旧色板快照 → 非模态窗按旧色→新色映射递归刷新容器/文字/列表行与置顶 `Warning` 行/DWM 标题栏/滚动条，不重绑 `StyleListView`/`StyleListBox` 事件；浅色语义色与 `TextMuted` 全底色 ≥4.5，Primary 三态经 `EnsureFillContrast` 各自保证 ≥4.5，浅色 `Danger` 改浅粉底深红字；模态对话框开着时拦截手动与系统换肤（还原菜单勾选 + Toast 提示先关闭对话框）；新增顶层 `ThemeBroadcastWindow` 监听 `WM_SETTINGCHANGE`/`WM_THEMECHANGED` 实现「跟随系统」，模态期间错过的系统主题记 `_pendingSystemThemeSync` 由既有 2s `_idleTimer` 与菜单 `Opening` 补刷（不新增计时器）；`ListView` 本体不再 `SetWindowTheme`（保护自绘选中行，原生滚动条保留为已知取舍），`ListBox`/`RichTextBox` 滚动条立即跟随主题翻转且 `TrackedScrollbarControls` 随 `Disposed` 清理；`Settings.Save` 夹取 `UiThemeMode` 0..2。
+2. **`UiToast` / `UiDialog`**：`UiToast` 改 `ShowMessage` 静态入口（UI 线程封送、无消息循环裸线程只记日志不建窗）、`OnHandleCreated` 用 `SetWindowPos` + `SWP_NOACTIVATE` 置顶不抢焦点、`WM_NCHITTEST→HTTRANSPARENT` 真物理点击穿透、目标屏像素字体与统一 `TextFormatFlags.NoPrefix`、外宽按工作区夹取与避让快捷面板；紧凑源提示改短两行并恢复 `&align=1` 提示、补剪贴板失败提示。`UiDialog` 去强制 `TopMost`、位置夹取工作区、支持 OK/OKCancel/YesNo（非法枚举抛 `ArgumentOutOfRangeException`）、YesNo 统一「是/否」、`defaultCancel` 参数（`PlayerDeviceForm` 传 `true` 使默认焦点与 `AcceptButton` 同落「否」）；**短消息改用 `Label` 按 `GetPreferredSize` 精确排版**（永不出现滚动条、不裁字），仅超长异常文本用限高只读 `RichTextBox` 并调 `ApplyScrollbarTheme`（修复 R3 增量复核发现的卸载确认末行挤出、安装提权第 5 行裁切与 `PlayerDevice` 旁 17px 白条滚动条轨道）。
+3. **快捷面板键盘与对比度（`QuickControlPanel.cs`）**：自定义开关/样式卡/色板过滤 `WM_KEYDOWN` bit30 长按重复，Space 改 `KeyUp` 单次触发并 `SuppressKeyPress`；显式 `TabIndex` 按视觉顺序排列；非激活开关焦点环改 `EnsureContrast(..., 3.0)`；`ClosedByDeactivate` 区分关闭原因、释放 ToolTip。
+4. **托盘单击/双击状态机（新增 `TrayClickState.cs` + 8 个单测）**：延迟对齐 `SystemInformation.DoubleClickTime` 替代 220ms 墙钟防抖，结合 `MouseDown` 按下标记、失焦关闭时间戳与延迟期取消解决慢双击闪开、「失焦先关又重开」竞态；延迟窗口内 Esc 取消且不吞键、右键点击/菜单 `Opening` 取消延迟且不顶右键菜单；菜单字体改静态共享 `SharedMenuFont`。
+5. **安装/卸载深色化（`installer/Installer.cs`、`Uninstall.cs`、`build.ps1`）**：10 处原生 `MessageBox` 全部替换为独立文件内深色自绘弹窗（`ShowDarkMessage`/`ShowUninstallDialog`），短文本 `Label` + 超长 `RichTextBox` 配 `DarkMode_Explorer` 滚动条，`/S` 静默、提权 `runas` 与目录安全校验逻辑未动；`DarkButton` 深字对 Primary 三态对比度 ≥4.75、补焦点框与字体释放；卸载器编译补 `/win32manifest`（`asInvoker` + PerMonitorV2，不改变代码内 `RelaunchElevated` 与 `/S` 路径）。
+6. **增量复核结论**：R1 增量复核 **可发布**（原 H/M/L 全 PASS，复跑 559/0）；R2 增量复核 **可发布**（非模态跨 1s 定时器热换肤最低对比度 4.90、模态拦截与菜单勾选恢复、Toast 不抢焦点不误关面板、6 条真实 `NotifyIcon` 消息序列全过且 `ThreadException=0`、复跑 559/0）；R3 首轮增量复核仅余弹窗消息区「中 1」（其余键盘长按/Tab、托盘状态机、卸载器 manifest 安全、按钮对比度 7020 组全过），修复后短范围只读复验判 **可发布**（默认卸载确认/5 行提权/PlayerDevice 均为 Label、底部留白 7–8px 零裁切零白条、默认回车安全返回 No/False，120 行超长消息滚动条亮白像素 ≤0.3% 且按钮全在客户区内）。
+
+### T-109 测试、构建与 WinForms 验证记录
+- **单元测试/构建**：`git diff --check` 通过；`run-tests.ps1` **559 项通过 / 0 失败**（新增 `TrayClickStateTests` 8 项）；`build.ps1` 版本一致性 `1.11.9` 通过：`MusicToppin.exe` **879,104 字节（858.5 KB，FileVersion 1.11.9.0）**、`Uninstall.exe` **25,600 字节（25 KB，含 manifest）**、`payload.zip` **1,654,625 字节（1615.8 KB）**、`MusicToppin-Setup.exe` **1,691,648 字节（1652 KB）**。用户已安装实例 `E:\Music Toppin\MusicToppin.exe` 未受影响。
+- **WinForms 离屏/行为断言**：自建带 PerMonitorV2 manifest 的临时验证程序 `SUMMARY FAIL COUNT = 0`（覆盖色域暴力对比度测试、`UiToast` 连发/物理穿透/不抢快捷面板焦点/长文本换行、ListView 自绘选中无系统蓝、非模态深↔浅跨定时器对比度 ≥4.5、真实 `keybd_event` 键盘长按与 Tab 顺序、`UiDialog` 回车/Esc/defaultCancel/长消息可达与 PlayerDevice 默认 No、安装/卸载弹窗只调弹窗函数不执行安装卸载并截图人工核查）。测试涉及注册表 `UiThemeMode`/`AppsUseLightTheme` 均已还原。
+
+### T-109 文档、手册与 v1.11.9 发布记录
+- **截图与手册排版**：重截 `docs/screenshots/installer.png`（566×365，深色干净全窗、右上角角标 `v1.11.9`、无旧浅色裁切与背景窗文字残留）与 `wizard.png`（926×713，深色滚动条），新增浅色 `docs/screenshots/quick-panel-light.png`（372×520）；重裁 `docs/manual/assets/hud-killfeed-crop.png`（`(32,20,436,270)` 精确卡片框，去掉左侧/顶部网页文字并保留完整灰卡）与 `hud-neon-crop.png`（`(21,20,425,201)` 完整圆角）。
+- **手册脚本修复（`docs/manual/build_manual.py`）**：补 `Heading 1` 样式 `page_break_before=True`（原 `page_break()` 为空实现导致除 05/08/10 外各章连排、第 03 章直接接在第 02 章页尾）；修正 `_ui_shot` 与 `风格速览` 表格漏设 `columns[i].width`（`tblGrid`）导致的图片压字与图注错位，双图高度配平使图注基本同线；`data_table` 取消全表 `keep_with_next`（改为单行 `cantSplit`、仅表头 `keep_with_next`+`tblHeader` 跨页重复表头、≤4 行短表整表同页并连前导说明）；`callout` 加 `cantSplit` 不跨页拆断；`image` 图与图注 `keep_with_next`；空 spacer 改精确小行距；第 06/07 章局部紧凑消除章末孤立提示框/单行溢出，末尾「几个使用小习惯」移到「写在最后」之前。
+- **手册与离线文档包校验**：导出 `直播点歌机使用说明_v1.11.9.docx`（941,455 字节）与 PDF（1,148,170 字节），PyMuPDF 核验 **23 页**，非末页填充率均在 **59.5%–98.6%**（末页为完整独立的「写在最后 + 项目主页 + 版本落款」页，**0 稀疏页**），`v1.11.9`/界面主题/跟随系统/穿透/双击托盘图标/新体积关键词齐全，`v1.11.8`/旧体积零残留，人工看图确认第 02/04 章与速查/末页排版；`git rm` 旧 `v1.11.8` DOCX/PDF。
+- **固定 4 资产发布机制**：新增 `docs/manual/build_release_docs.ps1`（从 `VersionInfo.cs` 自动读版本，生成 `build\release-docs\` 下的 `manual-v{版本}.pdf`、`.docx` 与 `MusicToppin-Docs-v{版本}.zip`；离线包含 `README.md`、`CHANGELOG.md`、`开始阅读.txt`、`docs/` 公开 `.md`（排除内部看板 `COLLAB.md` 避免循环哈希）、新旧手册、截图、mockups 与手册脚本/资产，共 49 个条目），并写入 `docs/distribution.md` checklist 第 8/9 项作为后续发版固定要求。
+- **Release 发布记录**：tag `v1.11.9`（打在 `main` 发布提交），Release `https://github.com/EonloveL/D-music_toppin/releases/tag/v1.11.9`（Latest、非 draft/prerelease、target `main`），固定 4 个资产（本地 SHA256 与 GitHub API `digest` 逐一核对）：
+  - `MusicToppin-Setup.exe`：1,691,648 字节，SHA256 `3923B7701042AF5CBC24030802B91FBC440F6D6D5937826EB17544110F9E55A2`
+  - `manual-v1.11.9.pdf`：1,148,170 字节，SHA256 `65A2E6DC311AE2D7135A996A1E6AA97ED8A209A1E1C267C34C5E8BCBEFB53EBF`
+  - `manual-v1.11.9.docx`：941,455 字节，SHA256 `94DF019CF2D8098C36DA3996F8914F847616885D728E02BA21E3F9D219AA8250`
+  - `MusicToppin-Docs-v1.11.9.zip`：3,852,644 字节，SHA256 `10209E395512C0216259C77E2E7953BB52B86B2B29F4CAF130B204523ED835A6`
+- **已知限制 / 待真机确认（不阻塞发版）**：
+  1. `ListView` 本体不设 `SetWindowTheme` 以保护自绘选中行/强调竖条，因此深色主题下队列管理/直播台 `ListView` 的纵向滚动条轨道仍是系统亮色（README 已如实写明；`ListBox`/`RichTextBox` 滚动条已跟随主题）。
+  2. 托盘极窄竞态窗口：先点桌面使面板失焦关闭后 **≤120ms 内**立刻点托盘重开，会被状态机判为「本次点击关面板」而吞掉这一次打开（隔 350ms 以上再点正常），属防抖保护的已知取舍。
+  3. 模态对话框开着时手动切主题需先关模态（提示文案已说明），不做跨模态热替换。
+  4. 125%/150% 真实桌面高 DPI 观感、Windows 设置里真实切换系统深/浅色（自动广播 `WM_SETTINGCHANGE` 实机链路）、快捷面板键盘/鼠标实机手感需真机确认；v1.11.6 以来真机多观众投票、离开跳过 TTL、SC 豁免 smoke 继续列入 `distribution.md` 手测清单。
+
 ## 批次 T-108（2026-12-22）：UI 交互提升（快捷控制台 / 直播点歌台 / 编辑工具条与拖拽吸附）的 review、返修与发布
 
 | ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件 | 验证方式 | 阻塞/备注 |

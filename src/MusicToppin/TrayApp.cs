@@ -33,9 +33,16 @@ internal sealed class TrayApp : ApplicationContext
     private long _presenceRoomId;
     private QueueManagerForm _queueManager;
     private QuickControlPanel _quickPanel;
-    private DateTime _quickPanelClosedUtc = DateTime.MinValue;
+    private readonly TrayClickState _trayClickState = new TrayClickState();
+    private IMessageFilter _trayClickFilter;
     private LiveConsoleForm _liveConsole;
     private HudEditToolbar _editToolbar;
+    private System.Windows.Forms.Timer _trayClickTimer;
+    private ToolStripMenuItem _itemThemeDark;
+    private ToolStripMenuItem _itemThemeLight;
+    private ToolStripMenuItem _itemThemeSystem;
+    private ThemeBroadcastWindow _themeBroadcastWindow;
+    private bool _pendingSystemThemeSync;
 
     private readonly ToolStripMenuItem _itemShow;
     private readonly ToolStripMenuItem _itemLock;
@@ -68,6 +75,7 @@ internal sealed class TrayApp : ApplicationContext
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _uiThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
         _settings = AppSettings.Load();
+        UiTheme.SetThemeMode(_settings.UiThemeMode);
         _queue.MaxPerRequester = _settings.MaxPerRequester;
 
         Logger.Write("args: " + string.Join(" | ", Environment.GetCommandLineArgs()));
@@ -104,6 +112,8 @@ internal sealed class TrayApp : ApplicationContext
                      ", qq=" + (QQMusic.IsLoggedIn ? "logged in" : "guest"));
 
         _hud = new HudForm();
+        UiToast.InvokeTarget = _hud;
+        _themeBroadcastWindow = new ThemeBroadcastWindow(OnSystemThemeBroadcast);
         _hud.SetCompact(_settings.Compact && _settings.Style == 1);
         _hud.SetRing(_settings.Ring || _settings.Style == 2);
         _hud.SetVinyl(_settings.Style == 4);
@@ -374,13 +384,61 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true,
             ContextMenuStrip = _menu
         };
+        // 单击延迟使用系统双击时间，避免慢双击（220–500ms）先弹面板再关闭闪烁
+        _trayClickTimer = new System.Windows.Forms.Timer { Interval = Math.Max(200, SystemInformation.DoubleClickTime + 40) };
+        _trayClickTimer.Tick += (_, _) =>
+        {
+            StopTrayClickTimer();
+            if (!_exiting) ToggleQuickPanel();
+        };
+        _menu.Opening += (_, _) =>
+        {
+            StopTrayClickTimer();
+            RetryPendingSystemTheme();
+        };
+        _tray.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Right || e.Button == MouseButtons.Middle)
+            {
+                StopTrayClickTimer();
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            StopTrayClickTimer(); // 第二次按下立即停止第一击延迟，双击不闪开面板
+            if (_trayClickState.OnMouseDown(IsQuickPanelOpen(), DateTime.UtcNow) == TrayClickAction.ClosePanel)
+                CloseQuickPanel();
+        };
         _tray.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) ToggleQuickPanel();
+            if (e.Button != MouseButtons.Left)
+            {
+                StopTrayClickTimer();
+                return;
+            }
+            var action = _trayClickState.OnMouseClick(IsQuickPanelOpen(), DateTime.UtcNow);
+            if (action == TrayClickAction.OpenAfterDelay)
+                StartTrayClickTimer();
+            else
+            {
+                StopTrayClickTimer();
+                if (action == TrayClickAction.ClosePanel) CloseQuickPanel();
+            }
+        };
+        _tray.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            StopTrayClickTimer();
+            _trayClickState.OnDoubleClick();
+            if (IsQuickPanelOpen()) CloseQuickPanel();
+            ToggleVisible();
         };
 
         _idleTimer = new System.Windows.Forms.Timer { Interval = 2000 };
-        _idleTimer.Tick += (_, _) => CheckIdle();
+        _idleTimer.Tick += (_, _) =>
+        {
+            RetryPendingSystemTheme(); // 复用既有 2s 空闲计时器补刷模态期间错过的系统主题，不新增计时器
+            CheckIdle();
+        };
         _idleTimer.Start();
 
         // 编辑模式闲置 12 秒自动回锁，避免忘记锁回去后打游戏被吞点击
@@ -1001,6 +1059,8 @@ internal sealed class TrayApp : ApplicationContext
     private ToolStripMenuItem BuildColorMenu()
     {
         var menu = new ToolStripMenuItem("颜色");
+        menu.DropDownItems.Add(BuildUiThemeMenu());
+        menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(BuildPresetMenu());
         menu.DropDownItems.Add(BuildOpacityMenu());
         menu.DropDownItems.Add(new ToolStripSeparator());
@@ -1078,6 +1138,100 @@ internal sealed class TrayApp : ApplicationContext
         ApplyOpacity(percent);
         _settings.Save();
     }
+    private ToolStripMenuItem BuildUiThemeMenu()
+    {
+        var menu = new ToolStripMenuItem("界面主题");
+        _itemThemeDark = new ToolStripMenuItem("深色（默认）", null, (_, _) => SetUiThemeMode(0)) { Checked = _settings.UiThemeMode == 0 };
+        _itemThemeLight = new ToolStripMenuItem("浅色", null, (_, _) => SetUiThemeMode(1)) { Checked = _settings.UiThemeMode == 1 };
+        _itemThemeSystem = new ToolStripMenuItem("跟随系统", null, (_, _) => SetUiThemeMode(2)) { Checked = _settings.UiThemeMode == 2 };
+        menu.DropDownItems.Add(_itemThemeDark);
+        menu.DropDownItems.Add(_itemThemeLight);
+        menu.DropDownItems.Add(_itemThemeSystem);
+        return menu;
+    }
+
+    private bool HasOpenModalDialog()
+    {
+        foreach (Form f in Application.OpenForms)
+        {
+            if (f != null && !f.IsDisposed && f.Modal) return true;
+        }
+        return false;
+    }
+
+    private void SyncUiThemeChecks(int mode)
+    {
+        mode = Math.Max(0, Math.Min(2, mode));
+        if (_itemThemeDark != null) _itemThemeDark.Checked = mode == 0;
+        if (_itemThemeLight != null) _itemThemeLight.Checked = mode == 1;
+        if (_itemThemeSystem != null) _itemThemeSystem.Checked = mode == 2;
+    }
+
+    private void SetUiThemeMode(int mode)
+    {
+        mode = Math.Max(0, Math.Min(2, mode));
+        // 模态窗（尤其含固化 RTF 字符色的向导/更新窗）开着时禁止热换肤，避免局部自绘混搭；托盘 Toast 不抢焦点
+        if (HasOpenModalDialog())
+        {
+            SyncUiThemeChecks(_settings.UiThemeMode);
+            ShowToast("请先关闭当前对话框后再切换界面主题", 2400, true);
+            return;
+        }
+        ApplyUiThemeModeInternal(mode, true, BuildUiThemeToastText(mode));
+    }
+
+    private string BuildUiThemeToastText(int mode)
+    {
+        mode = Math.Max(0, Math.Min(2, mode));
+        if (mode == 1) return "界面主题已切换：浅色";
+        if (mode == 2) return "界面主题已切换：跟随系统（当前" + (UiTheme.SystemUsesLightTheme() ? "浅色" : "深色") + "）";
+        return "界面主题已切换：深色";
+    }
+
+    private void ApplyUiThemeModeInternal(int mode, bool persistSettings, string feedbackToast)
+    {
+        mode = Math.Max(0, Math.Min(2, mode));
+        if (persistSettings)
+        {
+            _settings.UiThemeMode = mode;
+            _settings.Save();
+        }
+
+        var oldPalette = UiTheme.CapturePalette();
+        UiTheme.SetThemeMode(mode);
+        SyncUiThemeChecks(_settings.UiThemeMode);
+        UiTheme.ApplyMenu(_menu);
+        UiTheme.ApplyPaletteToOpenForms(oldPalette, _hud);
+
+        if (!string.IsNullOrWhiteSpace(feedbackToast)) ShowToast(feedbackToast);
+    }
+
+    private void OnSystemThemeBroadcast()
+    {
+        if (_exiting || UiTheme.ThemeMode != 2 || _settings.UiThemeMode != 2) return;
+        if (HasOpenModalDialog())
+        {
+            _pendingSystemThemeSync = true; // 模态开着先不换肤，记下待同步，模态关后由 2s Idle/菜单打开补刷
+            return;
+        }
+        _pendingSystemThemeSync = false;
+        var newIsDark = !UiTheme.SystemUsesLightTheme();
+        if (newIsDark == UiTheme.IsDark) return;
+        ApplyUiThemeModeInternal(2, false, "界面主题已跟随系统切换为" + (newIsDark ? "深色" : "浅色"));
+    }
+
+    private void RetryPendingSystemTheme()
+    {
+        if (!_pendingSystemThemeSync || _exiting || HasOpenModalDialog()) return;
+        _pendingSystemThemeSync = false;
+        OnSystemThemeBroadcast();
+    }
+
+    private static void ShowToast(string message, int durationMs = 2200, bool warn = false)
+    {
+        UiToast.ShowMessage(message, durationMs, warn);
+    }
+
     private ToolStripMenuItem BuildPresetMenu()
     {
         var menu = new ToolStripMenuItem("配色预设");
@@ -4519,7 +4673,7 @@ internal sealed class TrayApp : ApplicationContext
         _queue.Clear();
         _forwardOwn.Clear();
         UpdateQueueMenu();
-        _tray.ShowBalloonTip(1800, "Music Toppin", "点歌队列已清空", ToolTipIcon.Info);
+        ShowToast("点歌队列已清空", 1800);
     }
 
     private OverlayState BuildOverlayState()
@@ -4702,12 +4856,18 @@ internal sealed class TrayApp : ApplicationContext
         if (_overlay == null) return;
 
         var url = _overlay.Url + suffix;
-        try { Clipboard.SetText(url); } catch { }
-        var hint = suffix == "?ow=compact"
-            ? "（浏览器源宽 900 高 320；调过圆环对位时用 900×390；与全屏源二选一，首次可加 &align=1 对位）"
-            : "";
-        _tray.ShowBalloonTip(suffix == "?ow=compact" ? 5000 : 2500, "Music Toppin",
-            "已复制：" + url + hint, ToolTipIcon.Info);
+        try
+        {
+            Clipboard.SetText(url);
+            if (suffix == "?ow=compact")
+                ShowToast("已复制紧凑源地址\n源尺寸 900×320；首次对位可加 &align=1", 3600);
+            else
+                ShowToast("已复制 OBS 叠加层地址到剪贴板", 2200);
+        }
+        catch
+        {
+            ShowToast("复制到剪贴板失败，请重试", 2400, true);
+        }
     }
 
     /// <summary>复制 OBS 叠加层地址；返回 null 表示成功，非 null 为错误提示文案。</summary>
@@ -4726,16 +4886,62 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    private bool IsQuickPanelOpen()
+    {
+        return _quickPanel != null && !_quickPanel.IsDisposed && _quickPanel.Visible;
+    }
+
+    private void CloseQuickPanel()
+    {
+        var panel = _quickPanel;
+        if (panel == null || panel.IsDisposed) return;
+        try { panel.Close(); } catch { }
+        if (ReferenceEquals(_quickPanel, panel) && panel.IsDisposed) _quickPanel = null;
+    }
+
+    private sealed class TrayClickEscapeFilter : IMessageFilter
+    {
+        private readonly Action _cancel;
+        public TrayClickEscapeFilter(Action cancel) { _cancel = cancel; }
+
+        public bool PreFilterMessage(ref Message m)
+        {
+            const int WM_KEYDOWN_MSG = 0x0100;
+            if (m.Msg == WM_KEYDOWN_MSG && (int)m.WParam.ToInt64() == (int)Keys.Escape)
+            {
+                _cancel(); // 只取消延迟中的托盘单击，不吞 Esc（仍交给当前窗口处理）
+            }
+            return false;
+        }
+    }
+
+    private void StartTrayClickTimer()
+    {
+        StopTrayClickTimer();
+        if (_trayClickTimer == null || _exiting) return;
+        var delay = SystemInformation.DoubleClickTime;
+        if (delay < 200) delay = 200;
+        _trayClickTimer.Interval = Math.Min(1200, delay + 40);
+        _trayClickFilter = new TrayClickEscapeFilter(StopTrayClickTimer);
+        try { Application.AddMessageFilter(_trayClickFilter); }
+        catch { _trayClickFilter = null; }
+        _trayClickTimer.Start();
+    }
+
+    private void StopTrayClickTimer()
+    {
+        if (_trayClickTimer != null) _trayClickTimer.Stop();
+        if (_trayClickFilter != null)
+        {
+            try { Application.RemoveMessageFilter(_trayClickFilter); } catch { }
+            _trayClickFilter = null;
+        }
+    }
+
     private void ToggleQuickPanel()
     {
-        if (_quickPanel != null && !_quickPanel.IsDisposed)
-        {
-            _quickPanel.Close();
-            return;
-        }
-        // 避免点击托盘图标触发 Deactivate 刚关闭又立刻重开
-        if ((DateTime.UtcNow - _quickPanelClosedUtc).TotalMilliseconds < 250) return;
-        ShowQuickPanel();
+        if (IsQuickPanelOpen()) CloseQuickPanel();
+        else ShowQuickPanel();
     }
 
     private void ShowQuickPanel()
@@ -4811,9 +5017,10 @@ internal sealed class TrayApp : ApplicationContext
         _quickPanel = new QuickControlPanel(ctx);
         _quickPanel.FormClosed += (sender, _) =>
         {
-            if (!ReferenceEquals(_quickPanel, sender)) return;
-            _quickPanelClosedUtc = DateTime.UtcNow;
-            _quickPanel = null;
+            StopTrayClickTimer();
+            var panel = sender as QuickControlPanel;
+            _trayClickState.OnPanelClosed(panel != null && panel.ClosedByDeactivate, DateTime.UtcNow);
+            if (ReferenceEquals(_quickPanel, sender)) _quickPanel = null;
         };
         _quickPanel.Show();
     }
@@ -5801,11 +6008,9 @@ internal sealed class TrayApp : ApplicationContext
         _itemSafeMedia.Checked = _settings.DisableMediaKeys;
         _settings.Save();
 
-        _tray.ShowBalloonTip(2500, "Music Toppin",
-            _settings.DisableMediaKeys
-                ? "已开启反作弊保守模式：不再发送系统媒体键，外部播放器的上一首/下一首不可用。"
-                : "已关闭反作弊保守模式：恢复媒体键切歌。",
-            ToolTipIcon.Info);
+        ShowToast(_settings.DisableMediaKeys
+            ? "已开启反作弊保守模式：禁用系统媒体键"
+            : "已关闭反作弊保守模式：恢复媒体键切歌", 2500);
     }
 
     private void ToggleAutoStart()
@@ -6183,7 +6388,7 @@ internal sealed class TrayApp : ApplicationContext
         var next = (_settings.Style + 1) % 5;
         SetStyle(next);
         var names = new[] { "击杀播报", "极简", "环状毛玻璃", "守望先锋模式", "黑胶卡片" };
-        _tray.ShowBalloonTip(1200, "Music Toppin", "样式：" + names[next], ToolTipIcon.Info);
+        ShowToast("样式：" + names[next], 1500);
     }
 
     private void CheckRelock()
@@ -6575,6 +6780,12 @@ internal sealed class TrayApp : ApplicationContext
             _relockTimer.Stop();
             _idleTimer.Dispose();
             _relockTimer.Dispose();
+            StopTrayClickTimer();
+            _trayClickTimer?.Dispose();
+            _trayClickTimer = null;
+            UiToast.InvokeTarget = null;
+            _themeBroadcastWindow?.Dispose();
+            _themeBroadcastWindow = null;
             _demoTimer?.Stop();
             _demoTimer?.Dispose();
             StopVideoTimer();
@@ -6618,5 +6829,33 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         ExitThread();
+    }
+}
+
+/// <summary>接收系统深浅色变更广播（WM_SETTINGCHANGE / WM_THEMECHANGED）的常驻轻量消息窗口，由 ExitApp 销毁。</summary>
+internal sealed class ThemeBroadcastWindow : NativeWindow, IDisposable
+{
+    private readonly Action _callback;
+
+    public ThemeBroadcastWindow(Action callback)
+    {
+        _callback = callback;
+        CreateHandle(new CreateParams { Caption = "MusicToppinThemeNotify", Style = 0, ExStyle = 0 });
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_SETTINGCHANGE = 0x001A;
+        const int WM_THEMECHANGED = 0x031A;
+        if (m.Msg == WM_SETTINGCHANGE || m.Msg == WM_THEMECHANGED)
+        {
+            try { _callback?.Invoke(); } catch { }
+        }
+        base.WndProc(ref m);
+    }
+
+    public void Dispose()
+    {
+        try { if (Handle != IntPtr.Zero) DestroyHandle(); } catch { }
     }
 }

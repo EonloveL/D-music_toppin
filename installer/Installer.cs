@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -12,7 +14,7 @@ internal static class Program
 {
     internal const string AppName = "Music Toppin";
     internal const string AppExe = "MusicToppin.exe";
-    internal const string Version = "1.11.8";
+    internal const string Version = "1.11.9";
 
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MusicToppin";
 
@@ -243,7 +245,7 @@ internal static class Program
         try { File.WriteAllText(log, ex.ToString()); } catch { }
 
         if (silent) return;
-        MessageBox.Show("安装失败：" + ex.Message + "\n\n日志：" + log, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        InstallForm.ShowDarkMessage("安装失败：" + ex.Message + "\n\n日志：" + log, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     internal static bool IsDirectoryWritable(string dir)
@@ -447,11 +449,346 @@ internal static class Program
 
 internal sealed class InstallForm : Form
 {
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string subAppName, string subIdList);
+
+    private static void ApplyDarkChrome(Form form)
+    {
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        try
+        {
+            var dark = 1;
+            if (DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int)) != 0)
+                DwmSetWindowAttribute(form.Handle, 19, ref dark, sizeof(int));
+            var corner = 2;
+            DwmSetWindowAttribute(form.Handle, 33, ref corner, sizeof(int));
+            var caption = 15 | (17 << 8) | (23 << 16);
+            DwmSetWindowAttribute(form.Handle, 35, ref caption, sizeof(int));
+            var border = 46 | (53 << 8) | (68 << 16);
+            DwmSetWindowAttribute(form.Handle, 34, ref border, sizeof(int));
+        }
+        catch { }
+    }
+
+    internal static DialogResult ShowDarkMessage(
+        string message,
+        string title,
+        MessageBoxButtons buttons = MessageBoxButtons.OK,
+        MessageBoxIcon icon = MessageBoxIcon.Information)
+    {
+        var bg = Color.FromArgb(15, 17, 23);
+        var surface = Color.FromArgb(23, 26, 35);
+        var accent = icon == MessageBoxIcon.Warning ? Color.FromArgb(251, 191, 36)
+            : icon == MessageBoxIcon.Error ? Color.FromArgb(248, 113, 113)
+            : Color.FromArgb(255, 59, 48);
+        var font = new Font("Microsoft YaHei UI", 9f);
+        var headerFont = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
+
+        using (var form = new Form
+        {
+            Text = title ?? "Music Toppin",
+            AutoScaleMode = AutoScaleMode.Dpi,
+            AutoScaleDimensions = new SizeF(96F, 96F),
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterScreen,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = bg,
+            ForeColor = Color.FromArgb(242, 245, 250),
+            Font = font,
+            ClientSize = new Size(440, 200)
+        })
+        {
+            form.HandleCreated += delegate { ApplyDarkChrome(form); };
+
+            var header = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = surface };
+            header.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var b = new SolidBrush(accent)) e.Graphics.FillRectangle(b, 0, 0, 4, header.Height);
+                using (var p = new Pen(Color.FromArgb(46, 53, 68), 1f))
+                    e.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
+            };
+            header.Controls.Add(new Label
+            {
+                Text = title ?? "Music Toppin",
+                Font = headerFont,
+                ForeColor = Color.FromArgb(242, 245, 250),
+                AutoSize = true,
+                Location = new Point(18, 12),
+                BackColor = Color.Transparent
+            });
+
+            if (buttons != MessageBoxButtons.OK && buttons != MessageBoxButtons.OKCancel && buttons != MessageBoxButtons.YesNo)
+                throw new ArgumentOutOfRangeException(nameof(buttons));
+
+            var text = message ?? "";
+            // 短消息用 Label 按自身排版精确测量（永不加滚动条、不裁字）；超长文本才用带深色滚动条的 RichTextBox
+            var label = new Label
+            {
+                Text = text,
+                Font = font,
+                ForeColor = Color.FromArgb(242, 245, 250),
+                BackColor = Color.Transparent,
+                AutoSize = false,
+                Location = new Point(22, 62)
+            };
+            var pref = label.GetPreferredSize(new Size(396, 0));
+            var maxTextH = Math.Max(80, Math.Min(260, Screen.FromPoint(Cursor.Position).WorkingArea.Height - 240));
+            Control textBox;
+            int textAreaHeight;
+            if (pref.Height + 6 <= maxTextH)
+            {
+                textAreaHeight = Math.Max(28, pref.Height + 6);
+                label.Size = new Size(396, textAreaHeight);
+                textBox = label;
+            }
+            else
+            {
+                textAreaHeight = maxTextH;
+                var rtb = new RichTextBox
+                {
+                    Location = new Point(22, 62),
+                    Size = new Size(396, textAreaHeight),
+                    ReadOnly = true,
+                    TabStop = false,
+                    BorderStyle = BorderStyle.None,
+                    BackColor = bg,
+                    ForeColor = Color.FromArgb(242, 245, 250),
+                    Font = font,
+                    ScrollBars = RichTextBoxScrollBars.Vertical,
+                    WordWrap = true,
+                    Text = text
+                };
+                rtb.HandleCreated += delegate
+                {
+                    try { SetWindowTheme(rtb.Handle, "DarkMode_Explorer", null); } catch { }
+                };
+                textBox = rtb;
+            }
+
+            var footerY = 62 + textAreaHeight + 14;
+            form.ClientSize = new Size(440, footerY + 52);
+
+            if (buttons == MessageBoxButtons.YesNo || buttons == MessageBoxButtons.OKCancel)
+            {
+                var isOkCancel = buttons == MessageBoxButtons.OKCancel;
+                var yesText = isOkCancel ? "确定" : "是";
+                var noText = isOkCancel ? "取消" : "否";
+                var yes = new DarkButton(yesText, true)
+                {
+                    DialogResult = isOkCancel ? DialogResult.OK : DialogResult.Yes,
+                    Location = new Point(236, footerY + 10),
+                    Size = new Size(88, 32)
+                };
+                var cancel = new DarkButton(noText, false)
+                {
+                    DialogResult = isOkCancel ? DialogResult.Cancel : DialogResult.No,
+                    Location = new Point(336, footerY + 10),
+                    Size = new Size(84, 32)
+                };
+                form.AcceptButton = yes;
+                form.CancelButton = cancel;
+                form.Shown += delegate { try { cancel.Focus(); } catch { } };
+                form.Controls.AddRange(new Control[] { textBox, cancel, yes, header });
+            }
+            else
+            {
+                var ok = new DarkButton("确定", true)
+                {
+                    DialogResult = DialogResult.OK,
+                    Location = new Point(328, footerY + 10),
+                    Size = new Size(92, 32)
+                };
+                form.AcceptButton = ok;
+                form.CancelButton = ok;
+                form.Shown += delegate { try { ok.Focus(); } catch { } };
+                form.Controls.AddRange(new Control[] { textBox, ok, header });
+            }
+
+            form.Disposed += delegate
+            {
+                try { font.Dispose(); } catch { }
+                try { headerFont.Dispose(); } catch { }
+            };
+            return form.ShowDialog();
+        }
+    }
+
+    private sealed class DarkButton : Button
+    {
+        private readonly bool _primary;
+        private readonly Font _font;
+        private bool _hover;
+        private bool _pressed;
+
+        public DarkButton(string text, bool primary)
+        {
+            _primary = primary;
+            Text = text;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+            _font = new Font("Microsoft YaHei UI", 9f, primary ? FontStyle.Bold : FontStyle.Regular);
+            Font = _font;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { try { _font.Dispose(); } catch { } }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null && Parent.BackColor.A == 255 ? Parent.BackColor : Color.FromArgb(15, 17, 23));
+
+            Color fill, border, text;
+            if (!Enabled)
+            {
+                fill = Color.FromArgb(23, 26, 35);
+                border = Color.FromArgb(46, 53, 68);
+                text = Color.FromArgb(138, 148, 166);
+            }
+            else if (_primary)
+            {
+                fill = _pressed ? Color.FromArgb(240, 55, 45) : (_hover ? Color.FromArgb(255, 82, 72) : Color.FromArgb(255, 59, 48));
+                border = fill;
+                // 与主程序 UiButton 一致：亮红底用深色字，WCAG 对比度 > 5:1
+                text = Color.FromArgb(15, 17, 23);
+            }
+            else
+            {
+                fill = _pressed ? Color.FromArgb(20, 23, 31) : (_hover ? Color.FromArgb(40, 46, 61) : Color.FromArgb(30, 34, 46));
+                border = _hover ? Color.FromArgb(72, 82, 104) : Color.FromArgb(46, 53, 68);
+                text = Color.FromArgb(242, 245, 250);
+            }
+
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var path = RoundPath(r, 6f))
+            {
+                using (var fb = new SolidBrush(fill)) g.FillPath(fb, path);
+                if (!_primary || !Enabled)
+                {
+                    using (var pen = new Pen(border, 1f)) g.DrawPath(pen, path);
+                }
+                if (Focused && Enabled)
+                {
+                    var fr = new RectangleF(2f, 2f, Width - 4.5f, Height - 4.5f);
+                    using (var fp = RoundPath(fr, 4.5f))
+                    using (var pen = new Pen(_primary ? Color.FromArgb(170, 15, 17, 23) : Color.FromArgb(180, 242, 245, 250), 1f))
+                        g.DrawPath(pen, fp);
+                }
+            }
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    private sealed class DarkProgressBar : Control
+    {
+        private readonly System.Windows.Forms.Timer _anim;
+        private int _pos;
+        private bool _marquee;
+        private int _value;
+
+        public bool Marquee
+        {
+            get { return _marquee; }
+            set
+            {
+                _marquee = value;
+                if (_marquee && Visible) _anim.Start(); else _anim.Stop();
+                Invalidate();
+            }
+        }
+
+        public int Value
+        {
+            get { return _value; }
+            set { _value = Math.Max(0, Math.Min(100, value)); Invalidate(); }
+        }
+
+        public DarkProgressBar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            _anim = new System.Windows.Forms.Timer { Interval = 24 };
+            _anim.Tick += delegate { _pos = (_pos + 4) % 140; Invalidate(); };
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (_marquee && Visible) _anim.Start(); else _anim.Stop();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent != null ? Parent.BackColor : Color.FromArgb(15, 17, 23));
+
+            var rect = new RectangleF(0, 0, Math.Max(1f, Width - 1f), Math.Max(1f, Height - 1f));
+            var rad = rect.Height / 2f;
+            using (var track = RoundPath(rect, rad))
+            using (var tb = new SolidBrush(Color.FromArgb(40, 46, 61)))
+                g.FillPath(tb, track);
+
+            using (var clip = RoundPath(rect, rad))
+            using (var old = g.Clip)
+            {
+                g.SetClip(clip);
+                using (var fb = new SolidBrush(Color.FromArgb(255, 59, 48)))
+                {
+                    if (_marquee)
+                    {
+                        var segW = rect.Width * 0.28f;
+                        var x = (_pos / 140f) * (rect.Width + segW) - segW;
+                        g.FillRectangle(fb, x, 0, segW, rect.Height);
+                    }
+                    else if (_value > 0)
+                    {
+                        g.FillRectangle(fb, 0, 0, rect.Width * (_value / 100f), rect.Height);
+                    }
+                }
+                g.Clip = old;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { _anim.Stop(); _anim.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
+    private static GraphicsPath RoundPath(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        var d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
     private readonly TextBox _path;
-    private readonly Button _action;
-    private readonly Button _close;
-    private readonly Button _browse;
-    private readonly ProgressBar _bar;
+    private readonly DarkButton _action;
+    private readonly DarkButton _close;
+    private readonly DarkButton _browse;
+    private readonly DarkProgressBar _bar;
     private readonly Label _status;
     private readonly CheckBox _run;
     private bool _done;
@@ -459,6 +796,15 @@ internal sealed class InstallForm : Form
 
     public InstallForm(string suggestedDir)
     {
+        var bg = Color.FromArgb(15, 17, 23);
+        var surface = Color.FromArgb(23, 26, 35);
+        var surfaceAlt = Color.FromArgb(30, 34, 46);
+        var border = Color.FromArgb(46, 53, 68);
+        var textPrimary = Color.FromArgb(242, 245, 250);
+        var textSecondary = Color.FromArgb(176, 185, 202);
+        var textMuted = Color.FromArgb(138, 148, 166);
+        var accent = Color.FromArgb(255, 59, 48);
+
         Text = Program.AppName + " 安装程序";
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -466,77 +812,110 @@ internal sealed class InstallForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(560, 320);
-        BackColor = Color.FromArgb(250, 250, 252);
+        ClientSize = new Size(560, 336);
+        BackColor = bg;
+        ForeColor = textPrimary;
         Font = new Font("Microsoft YaHei UI", 9f);
+        HandleCreated += delegate { ApplyDarkChrome(this); };
+
+        var header = new Panel { Dock = DockStyle.Top, Height = 88, BackColor = surface };
+        header.Paint += delegate(object s, PaintEventArgs e)
+        {
+            using (var ab = new SolidBrush(accent)) e.Graphics.FillRectangle(ab, 0, 0, 4, header.Height);
+            using (var pen = new Pen(border, 1f)) e.Graphics.DrawLine(pen, 0, header.Height - 1, header.Width, header.Height - 1);
+        };
 
         var title = new Label
         {
             Text = Program.AppName,
-            Font = new Font("Microsoft YaHei UI", 20f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(22, 24, 30),
+            Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Bold),
+            ForeColor = textPrimary,
             AutoSize = true,
-            Location = new Point(28, 22)
+            Location = new Point(26, 16)
+        };
+
+        var ver = new Label
+        {
+            Text = "v" + Program.Version,
+            Font = new Font("Consolas", 9f, FontStyle.Bold),
+            ForeColor = accent,
+            AutoSize = true,
+            Location = new Point(222, 26)
         };
 
         var subtitle = new Label
         {
             Text = "在游戏和直播画面上，用击杀播报的方式显示系统正在播放的歌。",
-            ForeColor = Color.FromArgb(110, 116, 128),
+            ForeColor = textSecondary,
             AutoSize = true,
-            Location = new Point(30, 64)
+            Location = new Point(28, 54)
         };
+        header.Controls.AddRange(new Control[] { title, ver, subtitle });
 
         var pathLabel = new Label
         {
-            Text = "安装到（可以改成 D 盘等其他位置）",
-            ForeColor = Color.FromArgb(80, 86, 98),
+            Text = "安装目录（可以改成 D 盘等其他位置）",
+            ForeColor = textSecondary,
             AutoSize = true,
-            Location = new Point(30, 100)
+            Location = new Point(28, 108)
         };
 
+        var pathHost = new Panel
+        {
+            Location = new Point(28, 132),
+            Size = new Size(404, 34),
+            BackColor = Color.Transparent,
+            Padding = new Padding(10, 7, 10, 6)
+        };
+        pathHost.Paint += delegate(object s, PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = RoundPath(new RectangleF(0.5f, 0.5f, pathHost.Width - 1f, pathHost.Height - 1f), 6f))
+            {
+                using (var fb = new SolidBrush(surfaceAlt)) e.Graphics.FillPath(fb, p);
+                using (var pen = new Pen(border, 1f)) e.Graphics.DrawPath(pen, p);
+            }
+        };
         _path = new TextBox
         {
             Text = suggestedDir,
-            BorderStyle = BorderStyle.FixedSingle,
-            Location = new Point(30, 122),
-            Width = 400,
-            BackColor = Color.White
+            BorderStyle = BorderStyle.None,
+            Dock = DockStyle.Fill,
+            BackColor = surfaceAlt,
+            ForeColor = textPrimary
         };
+        pathHost.Controls.Add(_path);
 
-        _browse = new Button
+        _browse = new DarkButton("浏览…", false)
         {
-            Text = "浏览…",
-            Location = new Point(438, 120),
-            Size = new Size(92, 26),
-            FlatStyle = FlatStyle.System
+            Location = new Point(440, 132),
+            Size = new Size(92, 34)
         };
-        _browse.Click += (_, _) => BrowseFolder();
+        _browse.Click += delegate { BrowseFolder(); };
 
         var hint = new Label
         {
             Text = "不支持 Program Files / Windows 等系统目录；请装到用户目录或 D:\\MusicToppin。",
-            ForeColor = Color.FromArgb(150, 156, 168),
+            ForeColor = textMuted,
             AutoSize = true,
-            Location = new Point(30, 152)
+            Location = new Point(28, 174)
         };
 
-        _bar = new ProgressBar
+        _bar = new DarkProgressBar
         {
-            Location = new Point(30, 190),
-            Width = 500,
+            Location = new Point(28, 210),
+            Width = 504,
             Height = 8,
-            Style = ProgressBarStyle.Continuous,
             Visible = false
         };
 
         _status = new Label
         {
             Text = "点击「开始安装」，默认装到当前用户目录，不需要管理员权限。",
-            ForeColor = Color.FromArgb(110, 116, 128),
+            ForeColor = textSecondary,
             AutoSize = false,
-            Location = new Point(30, 204),
-            Width = 500,
+            Location = new Point(28, 226),
+            Width = 504,
             Height = 22
         };
 
@@ -545,34 +924,29 @@ internal sealed class InstallForm : Form
             Text = "安装完成后立即启动",
             Checked = true,
             AutoSize = true,
-            Location = new Point(30, 234),
+            ForeColor = textPrimary,
+            BackColor = Color.Transparent,
+            Location = new Point(28, 254),
             Visible = false
         };
 
-        _action = new Button
+        _action = new DarkButton("开始安装", true)
         {
-            Text = "开始安装",
-            Location = new Point(398, 264),
-            Size = new Size(128, 34),
-            BackColor = Color.FromArgb(22, 24, 30),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
+            Location = new Point(404, 282),
+            Size = new Size(128, 34)
         };
-        _action.FlatAppearance.BorderSize = 0;
-        _action.Click += (_, _) => OnAction();
+        _action.Click += delegate { OnAction(); };
 
-        _close = new Button
+        _close = new DarkButton("取消", false)
         {
-            Text = "取消",
-            Location = new Point(312, 264),
-            Size = new Size(78, 34),
-            FlatStyle = FlatStyle.System
+            Location = new Point(314, 282),
+            Size = new Size(80, 34)
         };
-        _close.Click += (_, _) => Close();
+        _close.Click += delegate { Close(); };
 
-        Controls.AddRange(new Control[] { title, subtitle, pathLabel, _path, _browse, hint, _bar, _status, _run, _action, _close });
+        Controls.AddRange(new Control[] { pathLabel, pathHost, _browse, hint, _bar, _status, _run, _action, _close, header });
 
-        FormClosing += (_, e) =>
+        FormClosing += delegate(object s, FormClosingEventArgs e)
         {
             if (_installing && !_done) e.Cancel = true;
         };
@@ -619,20 +993,20 @@ internal sealed class InstallForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show("安装路径无效：" + ex.Message, Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowDarkMessage("安装路径无效：" + ex.Message, Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
         string dirError;
         if (!Program.ValidateInstallDir(target, out dirError))
         {
-            MessageBox.Show(dirError, Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowDarkMessage(dirError, Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
         if (!Program.IsDirectoryWritable(target))
         {
-            var answer = MessageBox.Show(
+            var answer = ShowDarkMessage(
                 "这个目录需要管理员权限才能写入：\n" + target + "\n\n是否以管理员身份重新运行安装程序？\n（也可以换一个普通目录，例如 D:\\MusicToppin）",
                 Program.AppName,
                 MessageBoxButtons.YesNo,
@@ -642,7 +1016,7 @@ internal sealed class InstallForm : Form
             {
                 if (!Program.RelaunchElevated(target))
                 {
-                    MessageBox.Show("提权失败，请右键安装包选择「以管理员身份运行」。", Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    ShowDarkMessage("提权失败，请右键安装包选择「以管理员身份运行」。", Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 Close();
             }
@@ -655,7 +1029,7 @@ internal sealed class InstallForm : Form
         _action.Enabled = false;
         _close.Enabled = false;
         _bar.Visible = true;
-        _bar.Style = ProgressBarStyle.Marquee;
+        _bar.Marquee = true;
 
         var progress = new Progress<string>(text => _status.Text = text);
 
@@ -700,7 +1074,7 @@ internal sealed class InstallForm : Form
     {
         _done = true;
         _installing = false;
-        _bar.Style = ProgressBarStyle.Continuous;
+        _bar.Marquee = false;
         _bar.Value = 100;
         _status.Text = "安装完成：" + _path.Text.Trim();
         _run.Visible = true;

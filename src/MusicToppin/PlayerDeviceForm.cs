@@ -197,9 +197,10 @@ internal sealed class PlayerDeviceForm : Form
 
         if (_initialMissing && string.IsNullOrEmpty(item.Id))
         {
-            var answer = MessageBox.Show(this,
+            var answer = UiDialog.Show(this,
                 "原来选的播放设备没找到（可能被拔掉/改名）。\r\n要改为「跟随系统默认」吗？",
-                "点歌播放设备", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                "点歌播放设备", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                defaultCancel: true); // 默认焦点与 AcceptButton 都落在「否」，回车/Esc 不会误改设备
             if (answer != DialogResult.Yes) return;
         }
 

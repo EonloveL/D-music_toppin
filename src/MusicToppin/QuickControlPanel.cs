@@ -67,12 +67,17 @@ internal sealed class QuickControlPanel : Form
     private readonly ColorSwatch[] _swatches = new ColorSwatch[5];
 
     private readonly List<Font> _ownedFonts = new List<Font>();
+    private readonly ToolTip _tip;
     private bool _volumeDirty;
     private bool _opacityDirty;
     private bool _syncingSliders;
     private bool _closingForMenu;
     private bool _closing;
+    private bool _closedByDeactivate;
     private bool _runtimeDisposed;
+
+    /// <summary>本次关闭是否由窗口失焦触发（供托盘单击判定本次点击是「关闭」而非「打开」）。</summary>
+    public bool ClosedByDeactivate => _closedByDeactivate;
 
     private static readonly (string Name, int Accent, int Title, int Artist)[] ColorPresets =
     {
@@ -101,6 +106,7 @@ internal sealed class QuickControlPanel : Form
         ForeColor = UiTheme.TextPrimary;
         Font = OwnedFont("Microsoft YaHei UI", 9f);
         ClientSize = new Size(372, 520);
+        _tip = UiTheme.CreateToolTip();
 
         var initialVolume = Math.Max(0, Math.Min(100, _ctx.GetVolume != null ? _ctx.GetVolume() : 60));
         var initialOpacity = Math.Max(10, Math.Min(100, _ctx.GetOpacity != null ? _ctx.GetOpacity() : 96));
@@ -123,8 +129,12 @@ internal sealed class QuickControlPanel : Form
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var np = _ctx.GetNowPlaying != null ? _ctx.GetNowPlaying() : NowPlaying.Empty;
             var playing = np.HasSession && np.Playing;
+            var s = _dotPanel.DeviceDpi / 96f;
+            var d = Math.Max(4f, 8f * s);
+            var pad = Math.Max(0.5f, (_dotPanel.Width - d) / 2f);
+            var padY = Math.Max(0.5f, (_dotPanel.Height - d) / 2f);
             using var brush = new SolidBrush(playing ? UiTheme.Accent : UiTheme.TextMuted);
-            e.Graphics.FillEllipse(brush, 1, 1, 8, 8);
+            e.Graphics.FillEllipse(brush, pad, padY, d, d);
         };
 
         _titleLabel = new Label
@@ -152,14 +162,17 @@ internal sealed class QuickControlPanel : Form
         var prevBtn = UiTheme.MakeButton("⏮ 上一首", UiButtonKind.Secondary, new Size(100, 28), new Point(14, 60));
         SetButtonFont(prevBtn, 8.5f);
         prevBtn.Click += (_, _) => { _ctx.Prev?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(prevBtn, "切换到上一首");
 
         var replayBtn = UiTheme.MakeButton("↻ 重播", UiButtonKind.Secondary, new Size(100, 28), new Point(122, 60));
         SetButtonFont(replayBtn, 8.5f);
         replayBtn.Click += (_, _) => { _ctx.Replay?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(replayBtn, "从头重播当前歌曲");
 
         var nextBtn = UiTheme.MakeButton("下一首 ⏭", UiButtonKind.Primary, new Size(100, 28), new Point(230, 60));
         SetButtonFont(nextBtn, 8.5f);
         nextBtn.Click += (_, _) => { _ctx.Next?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(nextBtn, "切到下一首歌曲");
 
         var volCaption = new Label
         {
@@ -217,19 +230,24 @@ internal sealed class QuickControlPanel : Form
 
         _tileShow = new QuickToggleTile("显示浮窗", "桌面悬浮") { Location = new Point(14, gridY), Size = new Size(tileW, tileH) };
         _tileShow.Click += (_, _) => { if (_tileShow.Blocked) return; _ctx.ToggleVisible?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(_tileShow, "显示或隐藏桌面浮窗（双击托盘图标也可快速切换）");
 
         _tileLock = new QuickToggleTile("锁定穿透", "游戏不吞鼠") { Location = new Point(14 + tileW + gapX, gridY), Size = new Size(tileW, tileH) };
         _tileLock.Click += (_, _) => { _ctx.ToggleLock?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(_tileLock, "解锁后可拖动浮窗并使用迷你工具条；12 秒无操作自动回锁");
 
         _tileOverlay = new QuickToggleTile("OBS 叠加层", "浏览器源") { Location = new Point(14 + (tileW + gapX) * 2, gridY), Size = new Size(tileW, tileH) };
         _tileOverlay.Click += (_, _) => { if (_tileOverlay.Blocked) return; _ctx.ToggleOverlay?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(_tileOverlay, "开启本地 HTTP 叠加层服务，供 OBS 浏览器源采集");
 
         var gridY2 = gridY + tileH + 8;
         _tileLyrics = new QuickToggleTile("任务栏歌词", "底部嵌入") { Location = new Point(14, gridY2), Size = new Size(tileW, tileH) };
         _tileLyrics.Click += (_, _) => { _ctx.ToggleTaskbarLyrics?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(_tileLyrics, "在任务栏空白区域显示歌曲信息与实时歌词");
 
         _tileGreen = new QuickToggleTile("绿幕模式", "色度抠像") { Location = new Point(14 + tileW + gapX, gridY2), Size = new Size(tileW, tileH) };
         _tileGreen.Click += (_, _) => { _ctx.ToggleGreen?.Invoke(); RefreshState(); };
+        _tip.SetToolTip(_tileGreen, "纯绿底 + 不透明卡片，供直播姬/直播伴侣抠像");
 
         _tileLive = new QuickToggleTile("直播弹幕", "未连接") { Location = new Point(14 + (tileW + gapX) * 2, gridY2), Size = new Size(tileW, tileH) };
         _tileLive.Click += (_, _) =>
@@ -238,10 +256,12 @@ internal sealed class QuickControlPanel : Form
             Close();
             _ctx.ConnectOrOpenLive?.Invoke();
         };
+        _tip.SetToolTip(_tileLive, "连接 B 站直播间或打开直播点歌台");
 
         // OBS 复制地址轻反馈按钮条
         _copyBtn = UiTheme.MakeButton("复制 OBS 叠加层地址", UiButtonKind.Secondary, new Size(344, 28), new Point(14, gridY2 + tileH + 8));
         SetButtonFont(_copyBtn, 8.5f);
+        _tip.SetToolTip(_copyBtn, "复制浏览器源地址到剪贴板");
         _copyBtn.Click += (_, _) =>
         {
             var error = _ctx.CopyOverlayUrlSilent != null ? _ctx.CopyOverlayUrlSilent() : "复制失败，请重试";
@@ -273,6 +293,7 @@ internal sealed class QuickControlPanel : Form
                 _ctx.SetStyle?.Invoke(styleIdx);
                 RefreshState();
             };
+            _tip.SetToolTip(card, "切换为「" + StyleNames[i] + "」样式");
             _styleCards[i] = card;
             Controls.Add(card);
         }
@@ -310,6 +331,7 @@ internal sealed class QuickControlPanel : Form
                 RefreshState();
                 Invalidate(true);
             };
+            _tip.SetToolTip(swatch, "配色预设：" + preset.Name);
             _swatches[i] = swatch;
             colorCard.Controls.Add(swatch);
         }
@@ -392,6 +414,27 @@ internal sealed class QuickControlPanel : Form
             liveConsoleBtn, wizardBtn, moreBtn
         });
 
+        // 显式 Tab 顺序：视觉从上到下、从左到右（避免样式卡因先加入容器而排到最前）
+        npCard.TabIndex = 0;
+        _tileShow.TabIndex = 1;
+        _tileLock.TabIndex = 2;
+        _tileOverlay.TabIndex = 3;
+        _tileLyrics.TabIndex = 4;
+        _tileGreen.TabIndex = 5;
+        _tileLive.TabIndex = 6;
+        _copyBtn.TabIndex = 7;
+        for (var i = 0; i < _styleCards.Length; i++) _styleCards[i].TabIndex = 8 + i;
+        colorCard.TabIndex = 13;
+        liveConsoleBtn.TabIndex = 14;
+        wizardBtn.TabIndex = 15;
+        moreBtn.TabIndex = 16;
+        prevBtn.TabIndex = 0;
+        replayBtn.TabIndex = 1;
+        nextBtn.TabIndex = 2;
+        _volumeSlider.TabIndex = 3;
+        for (var i = 0; i < _swatches.Length; i++) _swatches[i].TabIndex = i;
+        _opacitySlider.TabIndex = 5;
+
         _refreshTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         _refreshTimer.Tick += (_, _) => RefreshState();
 
@@ -451,7 +494,11 @@ internal sealed class QuickControlPanel : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (!_closingForMenu && !_closing && Visible && !IsDisposed) Close();
+        if (!_closingForMenu && !_closing && Visible && !IsDisposed)
+        {
+            _closedByDeactivate = true;
+            Close();
+        }
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -595,6 +642,7 @@ internal sealed class QuickControlPanel : Form
         _runtimeDisposed = true;
         try { _refreshTimer?.Stop(); _refreshTimer?.Dispose(); } catch { }
         try { _copyResetTimer?.Stop(); _copyResetTimer?.Dispose(); } catch { }
+        try { _tip?.Dispose(); } catch { }
     }
 
     protected override void Dispose(bool disposing)
@@ -609,8 +657,83 @@ internal sealed class QuickControlPanel : Form
         _ownedFonts.Clear();
     }
 
+    /// <summary>自绘按钮通用键盘行为：过滤长按自动重复，Space 在松开时触发一次，Enter 单次触发并抑制系统蜂鸣。</summary>
+    private abstract class QuickKeyControl : Control
+    {
+        private bool _spaceDown;
+
+        protected QuickKeyControl()
+        {
+            TabStop = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+        }
+
+        protected virtual bool CanActivate => true;
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_KEYDOWN = 0x0100;
+            if (m.Msg == WM_KEYDOWN)
+            {
+                var vk = (int)m.WParam.ToInt64();
+                if (vk == (int)Keys.Return || vk == (int)Keys.Space)
+                {
+                    // lParam bit 30 = 前次按键状态为 1，即长按自动重复
+                    if (((long)m.LParam.ToInt64() & 0x40000000L) != 0) return;
+                }
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                if (CanActivate && !_spaceDown)
+                {
+                    _spaceDown = true;
+                    Invalidate();
+                }
+                return;
+            }
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                if (CanActivate) OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space)
+            {
+                var wasDown = _spaceDown;
+                _spaceDown = false;
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                if (wasDown && CanActivate) OnClick(EventArgs.Empty);
+                if (!IsDisposed) Invalidate();
+                return;
+            }
+            base.OnKeyUp(e);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            _spaceDown = false;
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+    }
+
     /// <summary>快捷开关胶囊卡片。</summary>
-    private sealed class QuickToggleTile : Control
+    private sealed class QuickToggleTile : QuickKeyControl
     {
         private bool _active;
         private bool _hover;
@@ -640,18 +763,20 @@ internal sealed class QuickControlPanel : Form
             Cursor = Cursors.Hand;
             AccessibleName = title;
             AccessibleRole = AccessibleRole.PushButton;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                     ControlStyles.OptimizedDoubleBuffer, true);
         }
+
+        protected override bool CanActivate => !_blocked;
 
         protected override void OnMouseEnter(EventArgs e) { if (!_blocked) { _hover = true; Invalidate(); } base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : UiTheme.Bg);
+            g.Clear(UiTheme.OpaqueParentBackColor(Parent, UiTheme.Bg));
+            var s = DeviceDpi / 96f;
 
             Color bg, border, fg, subFg, dotColor;
             if (_blocked)
@@ -665,10 +790,10 @@ internal sealed class QuickControlPanel : Form
             else if (_active)
             {
                 bg = UiTheme.Blend(UiTheme.Accent, UiTheme.Surface, 0.16f);
-                var accentOnSurface = UiTheme.AccentTextOnSurface;
-                border = UiTheme.Blend(accentOnSurface, UiTheme.Border, 0.45f);
-                // 按最终底色选深/浅文字，亮色主题（青/绿/金）上自动用深字，避免白字不可读
-                fg = UiTheme.TextOnAccent(bg);
+                // 按最终底色选深/浅文字并微调底色，保证卡片文字对底色对比度 ≥4.5
+                bg = UiTheme.EnsureFillContrast(bg, out fg);
+                var outerBg = UiTheme.OpaqueParentBackColor(Parent, UiTheme.Bg);
+                border = UiTheme.EnsureContrast(UiTheme.Accent, outerBg, 2.5f);
                 subFg = fg;
                 dotColor = fg;
             }
@@ -682,28 +807,38 @@ internal sealed class QuickControlPanel : Form
             }
 
             var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (var path = UiTheme.RoundRect(rect, 7f))
+            using (var path = UiTheme.RoundRect(rect, 7f * s))
             {
                 using (var fill = new SolidBrush(bg)) g.FillPath(fill, path);
                 using (var pen = new Pen(border, 1f)) g.DrawPath(pen, path);
+                if (Focused && !_blocked)
+                {
+                    var fr = new RectangleF(2.5f * s, 2.5f * s, Width - 5f * s - 0.5f, Height - 5f * s - 0.5f);
+                    using var fPath = UiTheme.RoundRect(fr, 5f * s);
+                    using var fPen = new Pen(Color.FromArgb(210, _active ? fg : UiTheme.EnsureContrast(UiTheme.Accent, bg, 3.0)), 1f);
+                    g.DrawPath(fPen, fPath);
+                }
             }
 
+            var dotD = 6f * s;
             using (var dot = new SolidBrush(dotColor))
-                g.FillEllipse(dot, 10, 12, 6, 6);
+                g.FillEllipse(dot, 10f * s, 12f * s, dotD, dotD);
 
             using var titleFont = new Font("Microsoft YaHei UI", 8.6f, FontStyle.Bold);
             using var subFont = new Font("Microsoft YaHei UI", 7.8f);
-            TextRenderer.DrawText(g, TitleText, titleFont, new Rectangle(20, 7, Width - 26, 18),
+            TextRenderer.DrawText(g, TitleText, titleFont,
+                new Rectangle((int)(20 * s), (int)(7 * s), Math.Max(4, Width - (int)(26 * s)), (int)(18 * s)),
                 fg,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(g, _subtitle ?? "", subFont, new Rectangle(10, 29, Width - 18, 17),
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, _subtitle ?? "", subFont,
+                new Rectangle((int)(10 * s), (int)(29 * s), Math.Max(4, Width - (int)(18 * s)), (int)(17 * s)),
                 subFg,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 
     /// <summary>纯 GDI+ 绘制的微型样式示意缩略卡（零图片资源）。</summary>
-    private sealed class StylePreviewCard : Control
+    private sealed class StylePreviewCard : QuickKeyControl
     {
         private readonly int _style;
         private readonly string _label;
@@ -719,81 +854,92 @@ internal sealed class QuickControlPanel : Form
             Cursor = Cursors.Hand;
             AccessibleName = label;
             AccessibleRole = AccessibleRole.ListItem;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                     ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : UiTheme.Bg);
+            g.Clear(UiTheme.OpaqueParentBackColor(Parent, UiTheme.Bg));
 
+            var sx = Width / 64f;
+            var sy = Height / 54f;
             var accent = UiTheme.AccentTextOnSurface;
             var bg = _selected ? UiTheme.SurfaceAlt : (_hover ? UiTheme.SurfaceAlt : UiTheme.Surface);
             var border = _selected ? accent : (_hover ? UiTheme.BorderStrong : UiTheme.Border);
 
             var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (var path = UiTheme.RoundRect(rect, 6f))
+            using (var path = UiTheme.RoundRect(rect, 6f * sx))
             {
                 using (var fill = new SolidBrush(bg)) g.FillPath(fill, path);
                 using (var pen = new Pen(border, _selected ? 1.5f : 1f)) g.DrawPath(pen, path);
+                if (Focused)
+                {
+                    var fr = new RectangleF(2.5f * sx, 2.5f * sy, Width - 5f * sx, Height - 5f * sy);
+                    using var fPath = UiTheme.RoundRect(fr, 4f * sx);
+                    using var fPen = new Pen(Color.FromArgb(165, accent), 1f);
+                    g.DrawPath(fPen, fPath);
+                }
             }
             using var accentBrush = new SolidBrush(accent);
-            using var cardBrush = new SolidBrush(Color.FromArgb(62, 72, 92));
-            using var dimBrush = new SolidBrush(Color.FromArgb(44, 52, 68));
+            var cardColor = UiTheme.IsDark ? Color.FromArgb(62, 72, 92) : Color.FromArgb(170, 182, 204);
+            var dimColor = UiTheme.IsDark ? Color.FromArgb(44, 52, 68) : Color.FromArgb(204, 212, 228);
+            using var cardBrush = new SolidBrush(cardColor);
+            using var dimBrush = new SolidBrush(dimColor);
 
             switch (_style)
             {
                 case 0: // 击杀播报：主卡 + 左强调条 + 下方两张灰卡
-                    g.FillRectangle(cardBrush, 10, 8, 44, 13);
-                    g.FillRectangle(accentBrush, 10, 8, 3, 13);
-                    g.FillRectangle(dimBrush, 18, 23, 36, 5);
-                    g.FillRectangle(dimBrush, 26, 30, 28, 4);
+                    g.FillRectangle(cardBrush, 10 * sx, 8 * sy, 44 * sx, 13 * sy);
+                    g.FillRectangle(accentBrush, 10 * sx, 8 * sy, 3 * sx, 13 * sy);
+                    g.FillRectangle(dimBrush, 18 * sx, 23 * sy, 36 * sx, 5 * sy);
+                    g.FillRectangle(dimBrush, 26 * sx, 30 * sy, 28 * sx, 4 * sy);
                     break;
                 case 1: // 极简：单条卡片
-                    g.FillRectangle(cardBrush, 8, 16, 48, 12);
-                    g.FillRectangle(accentBrush, 8, 16, 3, 12);
-                    g.FillRectangle(dimBrush, 14, 20, 28, 4);
+                    g.FillRectangle(cardBrush, 8 * sx, 16 * sy, 48 * sx, 12 * sy);
+                    g.FillRectangle(accentBrush, 8 * sx, 16 * sy, 3 * sx, 12 * sy);
+                    g.FillRectangle(dimBrush, 14 * sx, 20 * sy, 28 * sx, 4 * sy);
                     break;
                 case 2: // 环状：弧形 + 三张小卡
-                    using (var arcPen = new Pen(Color.FromArgb(80, accent), 1.5f))
-                        g.DrawArc(arcPen, 6, 12, 52, 34, 200, 140);
-                    g.FillRectangle(dimBrush, 7, 19, 13, 8);
-                    g.FillRectangle(cardBrush, 23, 11, 18, 10);
-                    g.FillRectangle(accentBrush, 23, 11, 18, 2);
-                    g.FillRectangle(dimBrush, 44, 19, 13, 8);
+                    using (var arcPen = new Pen(Color.FromArgb(80, accent), Math.Max(1f, 1.5f * sx)))
+                        g.DrawArc(arcPen, 6 * sx, 12 * sy, 52 * sx, 34 * sy, 200, 140);
+                    g.FillRectangle(dimBrush, 7 * sx, 19 * sy, 13 * sx, 8 * sy);
+                    g.FillRectangle(cardBrush, 23 * sx, 11 * sy, 18 * sx, 10 * sy);
+                    g.FillRectangle(accentBrush, 23 * sx, 11 * sy, 18 * sx, 2 * sy);
+                    g.FillRectangle(dimBrush, 44 * sx, 19 * sy, 13 * sx, 8 * sy);
                     break;
                 case 3: // 守望先锋：底部圆环 + 左右卡片 + 歌词线
-                    using (var ringPen = new Pen(accent, 1.8f))
-                        g.DrawEllipse(ringPen, 25, 13, 14, 14);
-                    g.FillRectangle(cardBrush, 8, 16, 14, 8);
-                    g.FillRectangle(cardBrush, 42, 16, 14, 8);
-                    g.FillRectangle(dimBrush, 16, 30, 32, 3);
+                    using (var ringPen = new Pen(accent, Math.Max(1.2f, 1.8f * sx)))
+                        g.DrawEllipse(ringPen, 25 * sx, 13 * sy, 14 * sx, 14 * sy);
+                    g.FillRectangle(cardBrush, 8 * sx, 16 * sy, 14 * sx, 8 * sy);
+                    g.FillRectangle(cardBrush, 42 * sx, 16 * sy, 14 * sx, 8 * sy);
+                    g.FillRectangle(dimBrush, 16 * sx, 30 * sy, 32 * sx, 3 * sy);
                     break;
                 case 4: // 黑胶：黑胶盘 + 信息条
-                    g.FillRectangle(cardBrush, 8, 9, 48, 24);
+                    g.FillRectangle(cardBrush, 8 * sx, 9 * sy, 48 * sx, 24 * sy);
                     using (var disc = new SolidBrush(Color.FromArgb(20, 22, 28)))
-                        g.FillEllipse(disc, 12, 13, 16, 16);
-                    g.FillEllipse(accentBrush, 17, 18, 6, 6);
-                    g.FillRectangle(dimBrush, 32, 15, 18, 3);
-                    g.FillRectangle(dimBrush, 32, 21, 14, 3);
-                    g.FillRectangle(accentBrush, 32, 27, 12, 2);
+                        g.FillEllipse(disc, 12 * sx, 13 * sy, 16 * sx, 16 * sy);
+                    g.FillEllipse(accentBrush, 17 * sx, 18 * sy, 6 * sx, 6 * sy);
+                    g.FillRectangle(dimBrush, 32 * sx, 15 * sy, 18 * sx, 3 * sy);
+                    g.FillRectangle(dimBrush, 32 * sx, 21 * sy, 14 * sx, 3 * sy);
+                    g.FillRectangle(accentBrush, 32 * sx, 27 * sy, 12 * sx, 2 * sy);
                     break;
             }
 
             using var font = new Font("Microsoft YaHei UI", 7.5f, _selected ? FontStyle.Bold : FontStyle.Regular);
-            TextRenderer.DrawText(g, _label, font, new Rectangle(2, 35, Width - 4, 16),
-                _selected ? Color.White : UiTheme.TextSecondary,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, _label, font,
+                new Rectangle((int)(2 * sx), (int)(35 * sy), Math.Max(4, Width - (int)(4 * sx)), (int)(16 * sy)),
+                _selected ? UiTheme.TextPrimary : UiTheme.TextSecondary,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
     }
 
     /// <summary>圆形配色预设按钮。</summary>
-    private sealed class ColorSwatch : Control
+    private sealed class ColorSwatch : QuickKeyControl
     {
         private readonly Color _color;
         private bool _selected;
@@ -807,26 +953,28 @@ internal sealed class QuickControlPanel : Form
             AccessibleName = name;
             AccessibleRole = AccessibleRole.PushButton;
             Cursor = Cursors.Hand;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
-                     ControlStyles.OptimizedDoubleBuffer, true);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : UiTheme.Surface);
+            g.Clear(UiTheme.OpaqueParentBackColor(Parent, UiTheme.Surface));
+            var s = DeviceDpi / 96f;
 
-            if (_selected || _hover)
+            if (_selected || _hover || Focused)
             {
-                using var ring = new Pen(_selected ? Color.White : UiTheme.BorderStrong, 1.5f);
-                g.DrawEllipse(ring, 1.5f, 1.5f, Width - 3f, Height - 3f);
+                var ringColor = _selected || Focused ? UiTheme.TextPrimary : UiTheme.BorderStrong;
+                using var ring = new Pen(ringColor, Math.Max(1.2f, 1.5f * s));
+                g.DrawEllipse(ring, 1.5f * s, 1.5f * s, Width - 3f * s, Height - 3f * s);
             }
             using var fill = new SolidBrush(_color);
-            g.FillEllipse(fill, 4.5f, 4.5f, Width - 9f, Height - 9f);
+            var inset = 4.5f * s;
+            g.FillEllipse(fill, inset, inset, Math.Max(2f, Width - inset * 2f), Math.Max(2f, Height - inset * 2f));
         }
     }
 }

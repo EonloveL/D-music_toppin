@@ -1,5 +1,34 @@
 ﻿# Changelog
 
+## v1.11.9（2026-12-23）
+
+### 新增（界面主题与交互体验，三轮独立 review + 增量复核）
+
+- **深色 / 浅色 / 跟随系统界面主题**：托盘「颜色 → 界面主题」新增「深色（默认）/ 浅色 / 跟随系统」（设置存注册表 `UiThemeMode`，默认深色保持向后兼容）。托盘菜单（含各级子菜单）与已打开的非模态窗口（快捷面板、直播点歌台、队列管理、编辑工具条、直播间状态等）立即换肤；「跟随系统」通过常驻轻量消息窗口监听 `WM_SETTINGCHANGE` / `WM_THEMECHANGED` 随系统深浅自动切换。模态对话框打开期间安全拦截换肤并提示先关闭对话框；跟随系统在模态期间错过的系统切换会在关闭模态后由既有 2 秒空闲定时器/菜单打开自动补同步（不新增计时器）。
+- **自绘确认框与统一轻反馈**：新增 `UiDialog`（支持 OK / OKCancel / YesNo、深色或浅色自适应、高对比徽标、限高防出屏）替换主程序全部 6 处系统 `MessageBox`；新增右下角 `UiToast` 轻提示（不抢焦点、鼠标点击穿透、到时自动销毁销毁、避让快捷面板）与自绘圆角 `UiProgressBar`、主题化悬停 `ToolTip`。
+- **安装器 / 卸载器深色化**：安装器主界面、进度条与卸载确认窗口改为深色圆角风格；安装/卸载过程中所有确认与结果弹窗（安装失败、路径无效、目录校验、提权确认与失败、卸载权限/失败/目录保护/完成共 10 处）全部替换为独立文件内的深色自绘弹窗，不再出现浅色系统框；静默 `/S`、`/DIR`、`/ELEVATED` 与提权/备份回滚/安全目录校验业务逻辑未改动。
+- **快捷面板易用性**：按钮、开关、样式缩略卡与配色圆点均支持主题化悬停提示与键盘操作（Tab 顺序严格按视觉从上到下、从左到右，Space 松开时单次触发、Enter 单次触发，过滤长按自动重复）；自绘元素随 DPI 缩放。恢复「**双击托盘图标**快速显示/隐藏桌面浮窗」（单击打开快捷控制台），列表（队列管理、直播点歌台）新增空队列与无弹幕状态引导及「连接直播间…」快捷入口。
+
+### 修复（三轮独立 code review 发现）
+
+- **非模态热换肤混搭/隐形文字**：原只改顶层 Form 背景导致卡片标题、直播间数值、工具条透明度出现 1.00:1 对比度不可读；改为切换前色板快照（`CapturePalette`）→ 非模态控件树按旧色→新色精确映射（容器/卡片背景、文字、列表行及置顶行 `Warning`、滚动条、DWM 标题栏），并刷新状态显示，定时器后续刷新也不破坏。
+- **`UiToast` 多个实测失效**：修复快速连续触发时旧实例 Dispose 清空静态引用导致 NRE 被吞、第二条提示不出现；修复普通非分层窗口仅靠 `WS_EX_TRANSPARENT` 不穿透鼠标（增加 `WM_NCHITTEST → HTTRANSPARENT` 并保留原扩展样式）；修复构造期 `TopMost=true` 建句柄时抢焦点导致快捷面板被误关（改句柄建好后 `SetWindowPos` 带 `SWP_NOACTIVATE`）；补 UI 线程封送与无消息循环裸线程保护；统一目标屏像素字体测量/绘制及相同 `TextFormatFlags` 避免长 URL 截断；紧凑源提示改为短句两行并恢复 `&align=1` 对位提示、补剪贴板失败反馈。
+- **ListView 自绘选中行回归**：移除对 `ListView` 本体 `SetWindowTheme("DarkMode_Explorer"/"Explorer")` 的调用（实测会把自绘选中行覆盖成系统蓝/Explorer 浅蓝并染改强调竖条），保留原生滚动条作为已知取舍；`ListBox` 与 `RichTextBox` 滚动条跟踪并在换肤时立即翻转深浅色。
+- **对比度与焦点可达性**：浅色语义色 `Success/Warning/Danger` 与 `TextMuted` 加深至在常见底色与选中行底色上 ≥4.5；Primary 按钮 normal/hover/pressed 各自经 `EnsureFillContrast` 微调保证任意自定义色文字 ≥4.5（修复阈值附近 3.67:1）；浅色 `Danger` 按钮改浅粉底深红字；浅色次级按钮焦点框由白改深色；滑块轨道/填充/拇指环与进度条轨道/填充保证非文字图形对比度；菜单勾选圆点与选中竖条、确认框徽标字形均做对比度兜底。
+- **弹窗可读性与防误操作**：短消息一律用按自身排版精确测量的 `Label`（不出现滚动条、不裁字），仅超长异常详情使用带主题滚动条的限高滚动区（修复卸载确认末行与安装提权第 5 行被挤出可视区）；去掉 `UiDialog` 强制 `TopMost`，位置夹取在工作区内；YesNo 统一为「是/否」，显式支持 OKCancel，非法按钮枚举抛 `ArgumentOutOfRangeException`；`PlayerDevice` 用 `defaultCancel:true` 使默认焦点与 `AcceptButton` 一致落在「否」，回车/Esc 不会误改设备。
+- **键盘与托盘状态机**：快捷面板自定义开关/样式卡/色板 `WndProc` 过滤 `WM_KEYDOWN` 长按自动重复（`lParam` bit 30），Space 改 `KeyUp` 单次触发并 `SuppressKeyPress`（修复长按空格 16 次翻转锁定/OBS 状态），补显式 `TabIndex`（修复 Tab 先跳底部样式卡再跳回顶部）；托盘单击延迟由硬编码 220ms 改为按 `SystemInformation.DoubleClickTime` 对齐（修复 220–500ms 慢双击先弹面板再关并切浮窗），抽出纯状态类 `TrayClickState` 解决「按下触发失焦先关面板、抬起又重开」竞态，延迟期按 Esc、右键点击或打开右键菜单均可正确取消延迟且 Esc 不吞键、不顶掉右键菜单。
+- **其它**：安装器/卸载器 Primary 按钮红底改深字（对比度由 3.55/hover 3.14 提升至 ≥4.75），补按钮焦点框与字体释放；卸载器编译补 `asInvoker` PerMonitorV2 manifest（消除高 DPI 位图缩放模糊，不改变代码内 `runas` 提权与 `/S` 静默路径）；更新进度条回调移到 UI 线程封送；`MakeHeader`/`ApplyMenu` 字体共享、资源随 `Dispose` 释放；`Settings.Save` 对 `UiThemeMode` 同步夹取 0..2。
+
+### 文档 / 手册 / 发布资产
+
+- 重截深色 `docs/screenshots/installer.png`（替换旧浅色且带背景窗口残留文字截图）与 `wizard.png`（深色滚动条），新增浅色 `quick-panel-light.png`；README、手册与 docs 同步主题/快捷交互/安装卸载/Release 资产说明。
+- 手册升级为 `v1.11.9`（重新导出 PDF/DOCX，移除旧的底部 35px 裁切以免裁掉新安装器按钮）。
+- 新增 `docs/manual/build_release_docs.ps1` 一键生成离线文档包 `MusicToppin-Docs-v{版本}.zip` 并整理 `manual-v{版本}.pdf`/`.docx`；`docs/distribution.md` 发版清单固定要求 Release 附带 **4 个资产**（安装包、PDF 手册、DOCX 手册、离线文档包）并逐一核对 SHA256 digest。
+
+### 其它
+
+- 单元测试 **551 → 559 项**（新增 8 条托盘单击/双击纯状态机序列断言）；`run-tests.ps1` 559/0、`build.ps1` 通过（主程序 879,104 字节 / **858.5 KB**，安装包 1,691,648 字节 / **1652 KB**）。独立 WinForms 验证覆盖色域暴力测试、`UiToast` 物理点击穿透与连发、非模态跨定时器换肤对比度、键盘长按/Tab 实测与 `UiDialog` 长短消息按键断言全部通过。
+
 ## v1.11.8（2026-12-22）
 
 ### 新增（UI 交互提升，三轮独立 code review + 返修）

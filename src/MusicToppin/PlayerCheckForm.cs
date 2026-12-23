@@ -151,7 +151,7 @@ internal sealed class PlayerCheckForm : Form
         catch (Exception ex)
         {
             Logger.Write("playercheck start: " + ex.Message);
-            MessageBox.Show(this, "启动失败：" + ex.Message, "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiDialog.Show(this, "启动失败：" + ex.Message, "Music Toppin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 

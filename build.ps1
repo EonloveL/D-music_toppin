@@ -138,6 +138,7 @@ $unArgs = @(
     '/target:winexe',
     "/out:`"$uninstall`"",
     "/win32icon:`"$icon`"",
+    "/win32manifest:`"$manifest`"",
     '/optimize+',
     '/debug-'
 ) + $refs + @('"' + (Join-Path $root 'installer\Uninstall.cs') + '"')
