@@ -1,4 +1,4 @@
-﻿# Music Toppin
+# Music Toppin
 
 在游戏 / 直播画面上，用「击杀播报」的方式显示**系统正在播放的音乐**。
 
@@ -240,7 +240,7 @@ Uninstall.exe /S                                      静默卸载
 - **黑胶卡片封面与斜探构图（仅黑胶样式）**：有封面时变为「正立方形封面封套在前 + 黑胶唱片斜探出半张在后（像从封套抽出）」，封面不转、盘面转，文字在独立面板里清晰可读。托盘「样式 → 黑胶探出方向（仅黑胶卡片）」可选自动（按浮窗在屏幕左上/右上/左下/右下区域自动选探出角）或手动四个方向，贴屏幕边缘不裁圆盘、切换不跳动。外部 SMTC 与内置网易云/QQ 点歌和默认歌单均有封面；无封面/加载中/加载失败回退原经典黑胶圆盘。浏览器源保持 `440×240` 尺寸，页面版本升至 v14 自动刷新，支持 `?vinylDir=tl|tr|bl|br` URL 指定方向。
 - **列表滚动条跟随深浅主题**：队列管理、直播点歌台、黑名单、本地曲库列表统一使用深浅主题自绘滚动条（告别深色界面里的白色原生滚动条轨道），自绘选中行高亮与主题色竖条保持不变；最小窗口下列宽弹性收口不裁列、不露白横条。
 - **全新 Liquid Glass 应用图标**：主程序、托盘、安装包和卸载器统一换装深色玻璃圆环新图标。
-- **质量与验证**：Antigravity 开发、OpenCode 三路独立 review + debug 返修 + 增量复核；单元测试 559 → **__TEST_COUNT__ 项**全过；主程序约 **__EXE_KB__ KB**、安装包约 **__SETUP_KB__ KB**。卸载会清理安装目录、注册表设置及 `%LocalAppData%\MusicToppin` 数据目录（含黑名单与曲库索引）。
+- **质量与验证**：Antigravity 开发、OpenCode 三路独立 review + debug 返修 + 增量复核；单元测试 559 → **729 项**全过；主程序约 **1129.5 KB**、安装包约 **2147.5 KB**。卸载会清理安装目录、注册表设置及 `%LocalAppData%\MusicToppin` 数据目录（含黑名单与曲库索引）。
 
 ![黑胶封面四方向斜探构图](docs/screenshots/vinyl-cover-peek-4dirs.png)
 ![黑名单管理窗口](docs/screenshots/blacklist-form.png)
@@ -446,8 +446,8 @@ Uninstall.exe /S                                      静默卸载
 
 | 项目 | 实测（本机 Win11，V2 构建，纯显示模式） |
 |---|---|
-| 安装包 | **约 __SETUP_KB__ KB** |
-| 主程序 | **约 __EXE_KB__ KB**（.NET Framework 4.8，系统自带运行时） |
+| 安装包 | **约 2147.5 KB** |
+| 主程序 | **约 1129.5 KB**（.NET Framework 4.8，系统自带运行时） |
 | 内存（私有） | **25–33 MB**（点歌播放时才加载 WebView2，约 +160 MB；打开设备选择时会短暂加载，取消后释放） |
 | 内存（含共享） | 56 MB |
 | CPU | 空闲 **≈0 %**（500ms 轮询 + 2 秒缓存；点歌播放时由 WebView2 占用；守望先锋模式仅在开启击杀互动/音乐律动时运行 220ms 截屏 / 60ms 音频峰值采样） |
@@ -473,9 +473,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 产物：
 
 ```
-build\app\MusicToppin.exe        约 __EXE_KB__ KB
-build\app\Uninstall.exe          约 25 KB
-build\MusicToppin-Setup.exe      约 __SETUP_KB__ KB
+build\app\MusicToppin.exe        约 1129.5 KB
+build\app\Uninstall.exe          约 175 KB
+build\MusicToppin-Setup.exe      约 2147.5 KB
 ```
 
 构建链路：`toolchain.ps1` 定位 Roslyn `csc`（`Microsoft.Net.Compilers.Toolset`）、.NET Framework 4.8 引用程序集、WinRT 元数据（`Microsoft.Windows.SDK.Contracts`）→ 编译主程序（引用 `Windows.Media.winmd` 调 SMTC）→ 编译卸载器 → 打包 payload → 嵌入安装器。
@@ -534,7 +534,7 @@ src/MusicToppin/
   Bilibili.cs           B 站取流：BV → view / playurl → DASH 音频
   WebView2Player.cs     隐藏 WebView2 音频宿主（Referer 注入、状态轮询）
   PromptDialog.cs       单行输入框
-tests/                  单元测试（__TEST_COUNT__ 项：解析/队列/协议/JSON/曲源/权限/投票/黑名单/本地曲库/黑胶构图/托盘状态机等）
+tests/                  单元测试（729 项：解析/队列/协议/JSON/曲源/权限/投票/黑名单/本地曲库/黑胶构图/托盘状态机等）
 installer/
   Installer.cs          安装器（静默模式 / 安装中禁止关窗）
   Uninstall.cs          卸载器
@@ -601,13 +601,13 @@ Uninstall.exe /S                              静默卸载
 - ✅ **v1.11.4 任务栏歌词增强 / 歌词样式 / 队列管理**：副屏/竖排任务栏、点击穿透/位置/宽度/透明度；歌词字号/宽度/圆角 + 淡入/滚动/逐字高亮；队列管理窗口拖动排序；SMTC 无时间轴播放器估算进度并同步歌词
 - ⏳ S3 剩余：Apple Music（只有试听）；酷狗按需求先移除
 
-`tests/` 里 **__TEST_COUNT__ 项单元测试**覆盖解析、队列、弹幕协议（含 V2 protobuf）、JSON、曲源、歌单、权限、投票切歌、观众活跃估算、付费留言、自动路由、黑名单与严格防重、本地曲库匹配与流安全、黑胶斜探构图/绿幕 alpha 和托盘单击/双击状态机；`run-tests.ps1` 一键跑（0 = 全过）。
+`tests/` 里 **729 项单元测试**覆盖解析、队列、弹幕协议（含 V2 protobuf）、JSON、曲源、歌单、权限、投票切歌、观众活跃估算、付费留言、自动路由、黑名单与严格防重、本地曲库匹配与流安全、黑胶斜探构图/绿幕 alpha 和托盘单击/双击状态机；`run-tests.ps1` 一键跑（0 = 全过）。
 
 **接手 V2 请先读 [docs/v2-handoff.md](docs/v2-handoff.md)**（现状、文件地图、待办、已知坑、调试入口）。
 
 > 弹幕「连上了但收不到」的完整复盘与排查方法：[docs/postmortem-danmaku.md](docs/postmortem-danmaku.md)
 
-播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 __EXE_KB__ KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
+播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 1129.5 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
 - **最新功能排期与用户拍板规划**：[docs/roadmap.md](docs/roadmap.md)（下一批次组合：列表深色滚动条、禁歌黑名单、本地曲库点歌；抖音弹幕获取往后搁置）

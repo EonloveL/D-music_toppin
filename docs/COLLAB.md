@@ -21,13 +21,12 @@
 
 | ID | 标题 | 状态 | 负责人 | 验收标准 | 涉及文件（预估） | 验证方式 | 阻塞/备注 |
 |---|---|---|---|---|---|---|---|
-| T-110 | `ListView` 深色滚动条视觉收口（原选项 #2） | 待验证 | Antigravity（开发）/ OpenCode（review） | 队列管理与直播点歌台列表滚动条深浅主题一致、无原生白色轨道；自绘选中底色/强调竖条/置顶色与原有单选、拖动排序、重载后选中保持逻辑零回归；滚轮/键盘/轨道翻页/滑块拖动位置同步；空列表/横向滚动条/高 DPI 正常；支持热换肤（完整标准见需求书第 3 章） | `UiScrollMath.cs`, `UiScrollList.cs`, `UiTheme.cs`, `QueueManagerForm.cs`, `LiveConsoleForm.cs`, `tests/UiScrollMathTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 577/0 + `build.ps1` 通过 (`MusicToppin.exe` 1015.5 KB, `Setup` 2108.5 KB) | 已提交 `feat(ui): T-110 ListView 自绘深浅主题滚动条`；待 OpenCode review 实机截图与滚动交互复核 |
-| T-111 | 禁歌黑名单 + 严格同曲防重开关（原 F-01） | 待验证 | Antigravity（开发）/ OpenCode（review） | 歌名/歌手关键字与平台精确 ID/BV 拉黑，管理窗增删/合并去重导入导出（UTF-8/GBK 不乱码）/清理待播；默认拦普通弹幕与 SC（SC 开关可调）、本地测试默认豁免（可开关检验规则）；拉黑当前曲不自动切歌；严格跨关键词防重默认关；本地测试拒绝时正确显示红字；观众画面拦截提示有节流；空配置与 v1.11.9 一致（完整场景见需求书第 4.9 节） | `SongBlacklist.cs`, `BlacklistForm.cs`, `ResolvedSong.cs`, `Netease.cs`, `QQMusic.cs`, `Bilibili.cs`, `SongResolvers.cs`, `RequestQueue.cs`, `Settings.cs`, `TrayApp.cs`, `tests/BlacklistTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 600/0 + `build.ps1` 通过 (`MusicToppin.exe` 1037 KB, `Setup` 2119.5 KB) | 已提交 `feat(request): T-111 禁歌黑名单与严格同曲防重`；待 OpenCode review 复核 |
-| T-112 | 本地音乐曲库点歌与在线无版权兜底（原 F-03） | 待验证 | Antigravity（开发）/ OpenCode（review） | 多目录后台扫描 MP3/FLAC/WAV/M4A 与索引持久化（扫描不触发 WebView2 加载、不锁用户文件）；`点歌 local/本地 歌名`（禁止裸 `local` 防聊天误触）与三档模式矩阵、显式平台默认不跨本地（可开关）；高置信匹配防《晴天》配《晴天娃娃》；有真实进度/时长与 seek 且不受 OBS 叠加层开关影响而断流；同名 `.lrc`（含 GBK）接入歌词且切歌清空；热更新恢复/历史重播一致（完整矩阵与场景见需求书第 5.5、5.11 节） | `LocalAudioTags.cs`, `LocalLibrary.cs`, `LocalAudioServer.cs`, `LocalLibraryForm.cs`, `Lyrics.cs`, `SongRequest.cs`, `RequestQueue.cs`, `QueuePersistence.cs`, `Settings.cs`, `ResolvedSong.cs`, `SongResolvers.cs`, `TrayApp.cs`, `tests/LocalLibraryTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 652/0 + `build.ps1` 通过 (`MusicToppin.exe` 1069 KB, `Setup` 2131.5 KB) | 已提交 `feat(library): T-112 本地音乐曲库点歌与在线无版权兜底`；`Uninstall.cs` 已确认清理 `%LocalAppData%\MusicToppin`；待 OpenCode review 实机播放/seek 与管理窗截图复核 |
+| T-110 | `ListView` 深色滚动条视觉收口（原选项 #2） | 已完成 | Antigravity（开发）/ OpenCode（review） | 队列管理与直播点歌台列表滚动条深浅主题一致、无原生白色轨道；自绘选中底色/强调竖条/置顶色与原有单选、拖动排序、重载后选中保持逻辑零回归；滚轮/键盘/轨道翻页/滑块拖动位置同步；空列表/横向滚动条/高 DPI 正常；支持热换肤（完整标准见需求书第 3 章） | `UiScrollMath.cs`, `UiScrollList.cs`, `UiTheme.cs`, `QueueManagerForm.cs`, `LiveConsoleForm.cs`, `tests/UiScrollMathTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 577/0 + `build.ps1` 通过 (`MusicToppin.exe` 1015.5 KB, `Setup` 2108.5 KB) | 已提交 `feat(ui): T-110 ListView 自绘深浅主题滚动条`；待 OpenCode review 实机截图与滚动交互复核 |
+| T-111 | 禁歌黑名单 + 严格同曲防重开关（原 F-01） | 已完成 | Antigravity（开发）/ OpenCode（review） | 歌名/歌手关键字与平台精确 ID/BV 拉黑，管理窗增删/合并去重导入导出（UTF-8/GBK 不乱码）/清理待播；默认拦普通弹幕与 SC（SC 开关可调）、本地测试默认豁免（可开关检验规则）；拉黑当前曲不自动切歌；严格跨关键词防重默认关；本地测试拒绝时正确显示红字；观众画面拦截提示有节流；空配置与 v1.11.9 一致（完整场景见需求书第 4.9 节） | `SongBlacklist.cs`, `BlacklistForm.cs`, `ResolvedSong.cs`, `Netease.cs`, `QQMusic.cs`, `Bilibili.cs`, `SongResolvers.cs`, `RequestQueue.cs`, `Settings.cs`, `TrayApp.cs`, `tests/BlacklistTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 600/0 + `build.ps1` 通过 (`MusicToppin.exe` 1037 KB, `Setup` 2119.5 KB) | 已提交 `feat(request): T-111 禁歌黑名单与严格同曲防重`；待 OpenCode review 复核 |
+| T-112 | 本地音乐曲库点歌与在线无版权兜底（原 F-03） | 已完成 | Antigravity（开发）/ OpenCode（review） | 多目录后台扫描 MP3/FLAC/WAV/M4A 与索引持久化（扫描不触发 WebView2 加载、不锁用户文件）；`点歌 local/本地 歌名`（禁止裸 `local` 防聊天误触）与三档模式矩阵、显式平台默认不跨本地（可开关）；高置信匹配防《晴天》配《晴天娃娃》；有真实进度/时长与 seek 且不受 OBS 叠加层开关影响而断流；同名 `.lrc`（含 GBK）接入歌词且切歌清空；热更新恢复/历史重播一致（完整矩阵与场景见需求书第 5.5、5.11 节） | `LocalAudioTags.cs`, `LocalLibrary.cs`, `LocalAudioServer.cs`, `LocalLibraryForm.cs`, `Lyrics.cs`, `SongRequest.cs`, `RequestQueue.cs`, `QueuePersistence.cs`, `Settings.cs`, `ResolvedSong.cs`, `SongResolvers.cs`, `TrayApp.cs`, `tests/LocalLibraryTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 652/0 + `build.ps1` 通过 (`MusicToppin.exe` 1069 KB, `Setup` 2131.5 KB) | 已提交 `feat(library): T-112 本地音乐曲库点歌与在线无版权兜底`；`Uninstall.cs` 已确认清理 `%LocalAppData%\MusicToppin`；待 OpenCode review 实机播放/seek 与管理窗截图复核 |
 | T-113 | 自定义点歌口令与触发词别名（原 F-02） | 待开发 | 开发侧 | 默认「点歌」等现有前缀行为不变；支持额外 1–5 个别名/改主触发词；别名与「点歌姬」等词不误判 | `SongRequest.cs`、`TrayApp.cs`、`Settings.cs` | `SongRequest` 前缀参数化纯函数单测 + 全量测试 | 未排期候选，待用户挑选；预计 0.5–1 天 |
 | T-114 | 多歌单合并 / 随机播放 / 定时换歌单（原 F-04） | 待开发 | 开发侧 | 多歌单跨平台合并、洗牌随机不短重复、可选时段切换；点歌队列插队优先级不变 | `Playlist.cs`、`TrayApp.cs`、`Settings.cs` | 默认歌单选择纯函数单测（含随机种子/不重复窗口/点歌插队）+ 全量测试 | 未排期候选，待用户挑选；预计 0.5–1 天 |
-| T-115 | 真实专辑封面与黑胶斜探构图（**仅黑胶卡片样式**，原 F-05 收敛版） | 待验证 | Antigravity（开发）/ OpenCode（review） | **只改黑胶卡片**（桌面与浏览器源）：方形封套在前不旋转、黑胶在后从斜上方探出约半张（像从封套取出）且露出盘面随播放旋转、暂停停转；方向支持自动（桌面随屏幕象限）与左上/右上/左下/右下手动（浏览器 auto 默认右上并支持 URL 参数覆盖）；防屏幕四角/四边裁切、窗口切换不跳动；文字在独立信息区不压图；快切歌不串封面且不阻塞起播；无封面/加载失败回退现有经典黑胶样式；透明无灰底残留、绿幕纯绿无残影；浏览器源优先保持 `440×240` 且歌词/SC/队列叠加不重叠、页面版本升级自动刷新（完整场景见需求书第 6.6 节） | `VinylCover.cs`, `VinylCoverBitmap.cs`, `ResolvedSong.cs`, `Netease.cs`, `QQMusic.cs`, `SmtcReader.cs`, `NowPlayingService.cs`, `Settings.cs`, `HudRenderer.cs`, `HudForm.cs`, `OverlayServer.cs`, `TrayApp.cs`, `tests/VinylCoverTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 702/0 + `build.ps1` 通过 (`MusicToppin.exe` 1118.5 KB, `Setup` 2142.5 KB) | 已提交 `feat(vinyl): T-115 黑胶卡片专辑封面与斜探构图`；仅改 Style 4，浏览器源保持 `440×240`、`PageVersion` 13→14；待 OpenCode review 实机截图（桌面四方向/绿幕/透明 + 浏览器源 440×240 叠加组合）与手册发版收口 |
-
+| T-115 | 真实专辑封面与黑胶斜探构图（**仅黑胶卡片样式**，原 F-05 收敛版） | 已完成 | Antigravity（开发）/ OpenCode（review） | **只改黑胶卡片**（桌面与浏览器源）：方形封套在前不旋转、黑胶在后从斜上方探出约半张（像从封套取出）且露出盘面随播放旋转、暂停停转；方向支持自动（桌面随屏幕象限）与左上/右上/左下/右下手动（浏览器 auto 默认右上并支持 URL 参数覆盖）；防屏幕四角/四边裁切、窗口切换不跳动；文字在独立信息区不压图；快切歌不串封面且不阻塞起播；无封面/加载失败回退现有经典黑胶样式；透明无灰底残留、绿幕纯绿无残影；浏览器源优先保持 `440×240` 且歌词/SC/队列叠加不重叠、页面版本升级自动刷新（完整场景见需求书第 6.6 节） | `VinylCover.cs`, `VinylCoverBitmap.cs`, `ResolvedSong.cs`, `Netease.cs`, `QQMusic.cs`, `SmtcReader.cs`, `NowPlayingService.cs`, `Settings.cs`, `HudRenderer.cs`, `HudForm.cs`, `OverlayServer.cs`, `TrayApp.cs`, `tests/VinylCoverTests.cs`, `tests/TestMain.cs`, `run-tests.ps1` | `run-tests.ps1` 702/0 + `build.ps1` 通过 (`MusicToppin.exe` 1118.5 KB, `Setup` 2142.5 KB) | 已提交 `feat(vinyl): T-115 黑胶卡片专辑封面与斜探构图`；仅改 Style 4，浏览器源保持 `440×240`、`PageVersion` 13→14；待 OpenCode review 实机截图（桌面四方向/绿幕/透明 + 浏览器源 440×240 叠加组合）与手册发版收口 |
 | T-116 | 主播手机局域网扫码遥控点歌台（原 F-06） | 待开发 | 开发侧 | 默认关闭；开启后二维码带随机 token 访问 H5；看队列/弹幕、代点歌、队列置顶/排序/删除、切歌/音量/样式/显隐；受限房管链接；写操作强制 `POST`+token+Origin/Host 校验+限频；现有 `127.0.0.1` 只读叠加层与 DNS rebinding 防护不动 | `OverlayServer.cs`（或独立遥控监听模块）、新增内嵌 H5 页面与二维码渲染、`TrayApp.cs`、`Settings.cs` | 鉴权/越权/CSRF/伪造 Origin 拒绝单测 + 回环模拟 HTTP 端到端断言 + 真机手机同 WiFi 扫码测试 | 未排期候选，待用户挑选；预计 1.5–2 天；首次开启需处理 Windows 防火墙授权弹窗 |
 | T-117 | V3 宠物分层动作与战斗识别进阶（原 F-09） | 待开发 | 开发侧 | 阶段 A（0 新美术）：眨眼/抖耳/张嘴跟唱/歪头动作互斥状态机不冲突现有礼物/点歌动作；阶段 B（独立排期）：像素采样阵亡/大招识别不读内存不挂钩子，绿幕与性能达标 | `OverlayServer.cs`（OW 页面 JS/CSS 与 `/lyrics/state` 动作 nonce）、`KillDetector.cs`（阶段 B 参考） | 离屏浏览器截图/帧状态断言 + CPU/截图频率占用核查 | 未排期候选，低优先；阶段 A 预计 1–1.5 天，阶段 B 1.5–2 天（仅针对 OW UI 标定） |
 | T-118 | 酷狗曲源（或咪咕第三曲源）取流可行性实测与接入评审（原 F-11） | 待评审 | 开发侧 → 评审侧 | 先用临时脚本实测匿名搜索与 tracker 取流成功率（免费/热门曲可播比例、有无 11 秒式试听截断或 403）；拿到实测数据后评审决定：可播率高才接入 `SongResolvers`，失效则记录结论关闭 | 调研脚本（临时目录，不进主程序）→ 若通过评审再改 `src/MusicToppin/Kugou.cs`（新增）、`SongResolvers.cs` | 接口实测报告（样本量 ≥100 首）+ 若接入则补解析/取流单测 | 未排期；先花约 0.5 天实测接口现状再决定是否投入开发，不盲目写签名 |
@@ -41,6 +40,51 @@
   1. `弹幕点歌 → 点歌黑名单`（含管理黑名单…、把当前歌加入黑名单、各项开关与严格同曲防重）、`弹幕点歌 → 本地音乐曲库`（含本地曲库管理…、重新扫描本地曲库、三档模式单选、指定平台失败兜底开关）、`样式 → 黑胶探出方向`（自动/左上/右上/左下/右下，以代码实际菜单文案为准）。
   2. 本地曲库支持 `.mp3 / .flac / .wav / .m4a`（不支持 APE/WMA/转码）；指令为 `点歌 local 歌名` 或 `点歌 本地 歌名`（禁止裸 `local` 防闲聊误触）；`Uninstall.cs:380–382` 已确认卸载时删除 `%LocalAppData%\MusicToppin`（在安装文件成功删除后执行，覆盖 `blacklist.txt` 与 `local-library.tsv`）。
   3. 浏览器源保持 `440×240` 默认尺寸；`OverlayState.PageVersion` 已从 `13` 升到 `14`（常量、页面握手与 `/lyrics/state?v=14` 三处均已同步）；新增 `/cover` 图片端点与 `?vinylDir=tl|tr|bl|br` 参数说明。
+
+### OpenCode 独立 review、debug 返修与 v1.12.0 发布记录（2026-12-23）
+
+#### 1. 三路并行独立 code review（基于 Antigravity 基线 `fdde584`，隔离快照实测）
+- **R-A（T-110 滚动条 + T-115 黑胶斜探）**：单测复跑确认 Antigravity 自报 702/0 属实；实测抓出 T-110 自绘滚动条 `Height=0`/`Visible=false` 死锁与滚轮失效、滑块对比度/hover 反向、Qm 歌曲列弹性问题；T-115 `_coverNonce` 清零复用导致快切串封面、`#vinyl.dir-*` 选择器污染经典回退卡、440×240 小源歌词 CSS 被 `#lyricsGlobal.below-vinyl` 覆盖错位等阻断/高/中问题。
+- **R-B（T-111 黑名单与严格防重）**：抓出 SC 第二道防线被拒后未走统一反馈（可能残留画面「已置顶」横幅/漏提示）、QQ songmid 短链与精确 ID 解析及大小写被归一、严格防重跨前缀/ID 交叉漏判、升级恢复队列误命中黑名单、普通关键词预览阶段按候选 1 歌手误删可播好歌、迟到预览覆盖拒绝原因 Toast、最小宽度「关闭」按钮遮挡等阻断/高/中项。
+- **R-C（T-112 本地音乐曲库）**：抓出管理窗最小尺寸「添加文件夹」等按钮越界、全局 `LyricsParser.Parse` 改行前空格影响原契约、歌词 `key` 泄露本地路径、伴奏兜底误配原曲、junction 目录循环索引、`local:` 解析恒真测试、HTTP 服务并发启停竞态、本地文件缺失报错文案误导、切样式闪清歌词等阻断/高/中项。
+
+#### 2. OpenCode 返修与三轮增量复核闭环（全部判定「可发布」）
+- **返修提交链**（分支 `feat/v1.12.0`，已 ff-only 合入 `dev`）：
+  - `0463021`：首轮三路 review 全部阻断/高/中及主要低项返修 + 回归单测（559 → 728 项）；同时找回用户确认的 Liquid Glass 新图标 `app.ico`（160,816 字节，SHA256 `F94E6F07ED3DA5AED0DC2BF092456E6B31EE46A18B5C232E79D2B41863C79A13`）并正式提交 git 跟踪。
+  - `b411f7d`：横向原生滚动条恢复隐藏 `SB_BOTH`（修掉 `0463021` 仅隐藏 `SB_VERT` 在最小尺寸/紧贴列宽下露出的原生白横条与 17px 残留槽位）、延迟一帧合并 `BeginInvoke` 列宽收口、补 `点歌 local：` 冒号后空内容拒绝单测与 6 张干净配图（728 → 729 项）。
+  - `f1ae42a`：`PersistBlacklist()` 改返回 `bool`，保存失败只保留一条完整自说明警告 Toast，不再被同帧成功提示覆盖（H4b）。
+  - `3c10e64`：黑胶 440×240 小源满队列只渲染前 5 条队列项 + 自动 `… 还有 N 首` 页脚（最多 6 整行），`max-height` 122px，`qSigParts` 纳入小源布尔量支持跨 260px 阈值重排（T-115 低 4 收口）。
+- **增量复核结论**：
+  - **T-111（R-B）→ 可发布**：H-1～M-7、L-1～L-6 全 PASS；增量 N-1 在 `f1ae42a` 用 `SbProbe` 实测最小尺寸静置 2 秒 `Hstate=32768、HrectW=0`（深浅原生横竖条均不可见）、H4b 保存失败三条快捷路径均只弹 1 条 `warn=True` 警告且 0 条成功提示（成功路径恰 1 条成功 Toast，6/6 过）。
+  - **T-112（R-C）→ 可发布**：全部 B/M/L 修复 PASS（独立 harness 40/0），含真实非提权本地音频播放/Range/Seek 与 OBS 叠加层开关解耦、LRC GBK/缩进/key 哈希、防伴奏错配等。
+  - **T-110（R-A）→ 可发布**：在含 `b411f7d` 的最新代码上用 `BitBlt(GetWindowDC)` 真实屏幕窗口像素核验四窗 `VDiff=0`、自绘条可见可交互、滚轮每次精确 3 行且自绘条不双倍、轨道翻页与拖动贴底同步、滑块深浅对比度均 ≥3.55:1 且 hover 方向正确、最小尺寸 `colSum==clientW`、表头 `置顶` 完整、底部无白条；连续 10 次 Reload 与 6 次深浅换肤零异常。
+  - **T-115（R-A）→ 可发布（12/12 全过）**：封面 nonce 单调递增快切收敛/迟到慢图不覆盖、经典卡回退零污染、小源单行/两行歌词框不裁切不压图、绿幕逐像素 `A=255,#00FF00`、封套内侧阴影无外溢、默认歌单封面参数与 SMTC 回访 `ForceRefreshThumbnail` 均 PASS；低 4 终验 56 PASS / 0 FAIL（16/16 满负载矩阵全部 6 整行完整显示 `scrollHeight==clientHeight==113`、末行 `… 还有 N 首` 完整、与黑胶重叠面积 0、跨 260px 双向重排、其他样式与其他尺寸源不受影响）。
+
+#### 3. 最终测试、干净构建与图标核验
+- 版本号统一升至 **`1.12.0`**（`VersionInfo.cs` 三处 `1.12.0.0`/`1.12.0`、`installer/Installer.cs` `Version`、`MusicToppin.csproj` `<Version>`、`build_manual.py` `VERSION`）。
+- `run-tests.ps1`：**729 项通过 / 0 失败**（exit 0）；`build.ps1`：**零编译警告通过**（版本一致性检查 1.12.0 通过）。
+- 产物精确值：`MusicToppin.exe` **1,156,608 字节（1129.5 KB，FileVersion 1.12.0.0）**、`Uninstall.exe` **179,200 字节（175 KB，含新图标）**、`payload.zip` **1961 KB**、`MusicToppin-Setup.exe` **2,199,040 字节（2147.5 KB）**。
+- 图标确认：`app.ico` 构建前后 SHA256 不变，未被 `gen-icon.ps1` 覆盖；三个正式 exe 经 `Icon.ExtractAssociatedIcon` 提取均命中新 Liquid Glass 深色图标。用户已安装实例 `E:\Music Toppin\MusicToppin.exe`（PID 1596452）与真实注册表设置全程未动，`%LocalAppData%\MusicToppin` 无黑名单/曲库索引测试残留。
+
+#### 4. 文档、手册与离线文档包核验
+- **截图**：重截 `docs/screenshots/installer.png`（566×365，深色干净全窗、右上角角标 `v1.12.0`、路径 `D:\MusicToppin` 无蓝色选区残留，只 `Show`+`PrintWindow` 未执行安装）；新增 `app-icon-new.png`、`vinyl-cover-peek.png`、`vinyl-cover-peek-4dirs.png`、`blacklist-form.png`、`local-library-form.png`、`queue-dark-scrollbar.png`（均已人工看图）。
+- **手册与文档**：`README.md`、`CHANGELOG.md`、`docs/{distribution,v2-architecture,v2-handoff,roadmap}.md`、`docs/manual/build_manual.py` 同步 v1.12.0 菜单真实文案、功能默认值与边界、测试数 729 与最终精确体积；手册 `PageVersion` 文案 `v13 → v14`；`git rm` 旧 v1.11.9 DOCX/PDF。
+- **PDF/DOCX 校验**：导出 `docs/直播点歌机使用说明_v1.12.0.docx`（1,242,037 字节）与 PDF（1,422,769 字节），PyMuPDF 核验共 **28 页**，非末页及非独立收尾页正文填充率均 ≥45%（最低非收尾页 68.7%），末页为完整独立「写在最后 + 项目主页 + 版本 v1.12.0 落款」页；关键词 `1.12.0`/`点歌黑名单`/`本地音乐曲库`/`点歌 local`/`黑胶探出方向`/`vinylDir`/`v14`/`2147.5 KB`/`1129.5 KB` 齐全，`v1.11.9`/`1652 KB`/`858.5 KB`/`v13`/占位符零残留，并已人工查看缩略拼版与关键新章节高清页。
+- **离线文档包**：`docs/manual/build_release_docs.ps1` 生成 `MusicToppin-Docs-v1.12.0.zip`；核验不含内部看板 `COLLAB.md`、不含 v1.11.9 旧手册，包含 v1.12.0 PDF/DOCX 手册、`README.md`、`CHANGELOG.md`、公开 `docs/*.md` 与全部截图。卸载清理说明已按 `installer/Uninstall.cs` 实际行为如实写明（清理安装目录、`HKCU\Software\MusicToppin` 及 `%LocalAppData%\MusicToppin` 下黑名单/曲库索引/WebView2 缓存，个别占用文件为尽力清理）。
+
+#### 5. Git 与 GitHub Release 发布记录
+- 分支与标签：`feat/v1.12.0` 先 ff-only 合入 `dev`，发布提交在 `dev` 提交后 `main` 以 `--ff-only` 合入，`dev` 与 `main` 指向同一发布提交；tag `v1.12.0` 为附注标签打在 `main` 发布提交上（远端 `main`/`dev`/`refs/tags/v1.12.0` 经 `ls-remote` 核对一致，本地 `origin/main`、`origin/dev` 引用同步对齐）。
+- Release：`https://github.com/EonloveL/D-music_toppin/releases/tag/v1.12.0`（Latest、非 draft、非 prerelease、target `main`），固定上传 4 个资产，`gh api .../releases/latest` 逐一核对 API `digest` 与本地 SHA256 完全一致，正文中文完整并附 4 个 SHA256：
+  - `MusicToppin-Setup.exe`：2,199,040 字节，SHA256 `2BB880E117F860442F7A1080CB61080739BE20CE3DC88D47FC43292726CCC0BB`
+  - `manual-v1.12.0.pdf`：1,422,769 字节，SHA256 `AC74D7201A262F3210FB419D3AAD66EF3AC6C34359F506899CD7932DB08AFED4`
+  - `manual-v1.12.0.docx`：1,242,037 字节，SHA256 `9910BF76E62E2479C41932B3B95B2C9F917B0CF34A669CABB40AB22D99967851`
+  - `MusicToppin-Docs-v1.12.0.zip`：4,767,000 字节，SHA256 `FA5D0313D24E648023A7EA5451040BB67C6A60E55CF5D62B9D61876F34DB5281`
+- 自动更新链路核对：`Updater.ParseGitHubManifest` 在 4 个资产中只匹配名称含 `MusicToppin-Setup` 的 `.exe`（不会误选 PDF/DOCX/ZIP），SHA256 直接取该资产 API `digest`（`sha256:...`），`tag_name=v1.12.0` 解析正常，v1.11.9 客户端可自动检测并校验升级到本版。
+- 已知取舍 / 范围外（维持规划决策不变）：
+  1. 本地曲库支持 MP3/FLAC/WAV/M4A，不支持 APE/WMA/转码；默认歌单轮播本期不接本地曲源；匹配宁缺毋滥（宁可提示本地未找到也不配近似错歌/伴奏）。
+  2. 黑名单规则保存在 `%LocalAppData%\MusicToppin\blacklist.txt`：若写入失败本次运行仍生效并弹警告 Toast，重启恢复原名单；精确 ID 规则 BV/songmid 大小写敏感为有意设计。
+  3. 严格跨关键词防重默认关闭；刚入队尚未预览回填元数据的「裸关键词 ↔ id:」瞬时交叉无法靠纯字符串预判（回填后立即拦截），属物理信息边界。
+  4. 抖音弹幕点歌（T-119）继续按用户决定搁置（状态 `阻塞`）；T-113/114/116/117/118 候选未排期，不主动开工；F-07/F-08/F-12 维持移除/不立项。
 
 ## 批次 T-109（2026-12-23）：界面主题（深色/浅色/跟随系统）、自绘确认框与轻提示、快捷键盘交互与安装/卸载深色化的 review、返修与 v1.11.9 发布
 

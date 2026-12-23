@@ -64,7 +64,7 @@ signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a build\M
 | 渠道 | 作用 | 优点 | 代价 |
 |---|---|---|---|
 | **自己的落地页**（主） | 下载 + 教程 + 更新说明 | 完全可控、可埋统计、可放 30 秒上手视频 | 要域名/备案（国内服务器） |
-| **蓝奏云**（备） | 国内免登录直链 | 约 __SETUP_KB__ KB 秒传秒下，最适合小白 | 单文件 100MB 内、偶尔限速 |
+| **蓝奏云**（备） | 国内免登录直链 | 约 2147.5 KB 秒传秒下，最适合小白 | 单文件 100MB 内、偶尔限速 |
 | **GitHub Releases** | 更新源 + 技术用户 | 免费、有 API、可放校验值 | 国内访问慢，需镜像 |
 | **QQ 群 / 微信群** | 种子用户、反馈 | 传播快、能直接收到崩溃反馈 | 人工维护 |
 | **winget** | 技术受众 | `winget install` 一条命令 | 需 PR 到 winget-pkgs，审核慢 |
@@ -139,7 +139,7 @@ signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a build\M
 
 > **Music Toppin** —— 开播时自动把「正在播放」显示在画面上。
 >
-> 约 __SETUP_KB__ KB，免安装运行时，支持网易云 / QQ音乐 / Apple Music / Spotify / 浏览器。
+> 约 2147.5 KB，免安装运行时，支持网易云 / QQ音乐 / Apple Music / Spotify / 浏览器。
 >
 > 1. 双击安装
 > 2. 打开你常用的音乐软件放歌
@@ -162,4 +162,4 @@ signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a build\M
 | 平台规则 | — | 直播间挂链接有风险，走粉丝群/简介 |
 | 版权 | — | 只显示元信息，不碰音源；若 V2 内置播放要另外评估 |
 
-**体积是优势**：约 __SETUP_KB__ KB 的安装包在群文件、网盘、邮件里都几乎瞬传，比动辄 70 MB 的 Electron 方案更容易传播。
+**体积是优势**：约 2147.5 KB 的安装包在群文件、网盘、邮件里都几乎瞬传，比动辄 70 MB 的 Electron 方案更容易传播。

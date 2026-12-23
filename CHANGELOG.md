@@ -26,7 +26,7 @@
 
 ### 质量与回归验证
 - Antigravity 按序分 4 个提交开发（`T-110 → T-111 → T-112 → T-115`），OpenCode 进行三路并行独立 code review 与实测（含真实硬件 `mouse_event` 滚轮 A/B、WebView2 元素矩形与 canvas 像素采样、SC 横幅状态与并发导入保存测试、非提权真实 WebView2 本地音频播放/Seek/Range 与叠加层开关测试），随后直接完成全部返修并由原审查员做增量复核。
-- 单元测试 **559 → __TEST_COUNT__ 项**全过；`build.ps1` 构建通过（含新图标）：主程序 `MusicToppin.exe` 约 **__EXE_KB__ KB**，安装包 `MusicToppin-Setup.exe` 约 **__SETUP_KB__ KB**。切歌/投票规则、权限、队列上限与离开跳过 TTL 30 分钟、安装 `/S` 静默与回滚、卸载清理逻辑均未改动。
+- 单元测试 **559 → 729 项**全过；`build.ps1` 构建通过（含新图标）：主程序 `MusicToppin.exe` 约 **1129.5 KB**，安装包 `MusicToppin-Setup.exe` 约 **2147.5 KB**。切歌/投票规则、权限、队列上限与离开跳过 TTL 30 分钟、安装 `/S` 静默与回滚、卸载清理逻辑均未改动。
 - 卸载说明：卸载程序仍会清理安装目录、`HKCU\Software\MusicToppin` 注册表及 `%LocalAppData%\MusicToppin` 本地数据目录（黑名单 `blacklist.txt` 与曲库索引 `local-library.tsv` 一并清理）。
 
 ## v1.11.9（2026-12-23）

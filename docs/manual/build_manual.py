@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """Build the user-facing Music Toppin manual."""
 import os
 
@@ -451,8 +451,8 @@ toc_rows = [
     ("01  先认识一下", "它能在直播里帮你做什么，三种上屏方式怎么选"),
     ("02  安装与第一次启动", "下载、安装、托盘图标、第一次向导"),
     ("03  让观众看到画面", "OBS 浏览器源 / 直播姬 / 窗口采集 / 绿幕"),
-    ("04  日常操作", "锁定与拖动、五种样式、位置、颜色、透明度"),
-    ("05  弹幕点歌", "观众怎么点、点歌权限、队列、切歌与撤回"),
+    ("04  日常操作", "锁定与拖动、五种样式与黑胶封面斜探、位置、颜色"),
+    ("05  弹幕点歌", "观众怎么点、黑名单、本地音乐曲库、切歌与撤回"),
     ("06  默认歌单与视频点歌", "没人点歌时自动放什么、BV 视频小窗"),
     ("07  更新与断点恢复", "检查更新、升级时正在播的歌怎么办"),
     ("08  快捷键与音量", "切歌、上/下一首、切换样式、音量调节"),
@@ -797,6 +797,8 @@ bullet("播放进度与叠加层互不影响：本地音频通过应用自己开
 bullet("本地歌词 .lrc：把歌词文件放在歌曲同目录、同名（例如「晴天.mp3」旁边放「晴天.lrc」），支持 UTF-8 / UTF-16 / GBK 编码自动识别，会自动去掉行首多余缩进和逐字歌词标签。本地歌曲不联网搜词，歌词照常显示在浏览器源歌词叠层和任务栏歌词里；切到没有歌词的歌会立即清掉旧歌词。")
 bullet("默认歌单说明：本期默认歌单轮播仍只使用网易云 / QQ 在线歌单，暂不直接播本地曲库；本地曲库用于弹幕点歌与失败兜底。曲库索引保存在 %LOCALAPPDATA%\\MusicToppin\\local-library.tsv，重新安装覆盖升级会保留。")
 image("local-library-form.png", 11.6, "本地音乐曲库管理窗口：添加音乐文件夹、立即扫描与本地搜索")
+
+H("付费留言（醒目留言 / SC）", level=2)
 para("B 站的付费留言会显示在直播画面上：金额、昵称、内容和剩余时间进度条，按 B 站给这条留言的展示时长自动消失。OW 样式放顶部，其他样式默认放底部并避开当前歌曲卡片。")
 para("付费留言也能点歌：在留言里写「点歌 歌名」；想让这首歌插到下一首，再加上「置顶」。")
 data_table(
@@ -1019,15 +1021,16 @@ callout("还是解决不了？", [
 # 10 性能/数据/卸载
 # =====================================================================
 page_break()
+_ch10_start = len(doc.paragraphs)
 _h = H("10  性能、数据与卸载", level=1)
 _h.paragraph_format.page_break_before = True
 H("它有多轻", level=2)
 para("以下为本机 Windows 11 实测，仅供感觉一下量级；不同系统和播放器版本会有差异。")
-data_table(
+_t10 = data_table(
     ["项目", "纯显示模式", "点歌 / 视频播放时"],
     [
-        ("安装包", "约 __SETUP_KB__ KB", "同左"),
-        ("主程序", "约 __EXE_KB__ KB", "同左"),
+        ("安装包", "约 2147.5 KB", "同左"),
+        ("主程序", "约 1129.5 KB", "同左"),
         ("私有内存", "约 25–33 MB", "额外加载 WebView2，约 +160 MB"),
         ("空闲 CPU", "接近 0%", "由播放器占用"),
         ("GPU", "0（GDI+ 绘制）", "WebView2 播放时使用"),
@@ -1040,16 +1043,30 @@ H("数据存在哪", level=2)
 bullet("设置、颜色、位置、音量：HKEY_CURRENT_USER\\Software\\MusicToppin")
 bullet("日志：%TEMP%\\musictoppin.log")
 bullet("更新前的临时队列：%LOCALAPPDATA%\\MusicToppin\\pending-queue.txt（恢复后自动删除）")
-bullet("点歌黑名单规则：%LOCALAPPDATA%\\MusicToppin\\blacklist.txt（可备份该文件跨电脑迁移规则）")
-bullet("本地曲库索引与目录设置：%LOCALAPPDATA%\\MusicToppin\\local-library.tsv（只存路径和索引信息，不复制音频文件）")
+bullet("点歌黑名单规则：%LOCALAPPDATA%\\MusicToppin\\blacklist.txt（可备份迁移）")
+bullet("本地曲库索引：%LOCALAPPDATA%\\MusicToppin\\local-library.tsv（只存索引，不动音频）")
 bullet("登录信息只保存在本机并加密；应用不注入游戏、不读游戏内存、不要求管理员权限。")
 
 H("卸载", level=2)
-para("Windows「设置 → 应用」里找到 Music Toppin，点卸载；或运行安装目录里的 Uninstall.exe。卸载确认窗口为深色自绘界面，初始焦点在「取消」，直接按回车不会误卸。卸载会清理安装目录、HKCU\\Software\\MusicToppin 里的颜色/位置/黑名单开关等设置，并清理 %LOCALAPPDATA%\\MusicToppin 本地数据目录（含黑名单 blacklist.txt、曲库索引 local-library.tsv 和 WebView2 缓存数据；该目录清理为尽力删除，若个别文件被占用可能需重启后手动删除）。卸载不会删除你自己硬盘里的音乐文件。")
+para("Windows「设置 → 应用」找到 Music Toppin 点卸载，或运行安装目录的 Uninstall.exe。卸载确认窗为深色自绘界面，初始焦点在「取消」，直接回车不会误卸。卸载会清理安装目录、HKCU\\Software\\MusicToppin 设置及 %LOCALAPPDATA%\\MusicToppin 数据目录（含黑名单 blacklist.txt、曲库索引 local-library.tsv 和 WebView2 缓存；个别占用文件可能需重启后手动清理），不会删除你自己的音乐文件。")
 callout("重装前的小提醒", [
     [("如果只是想升级，不需要卸载：直接运行新版安装包即可，设置会保留。", False)],
     [("只有想彻底清空颜色/位置/登录等本地设置时，才需要卸载。", False)],
 ], fill="FFF7E8", bar="C95A3B", title_color=CORAL)
+
+# 第 10 章局部紧凑排版，确保整章收在一页内不溢出孤立提示框
+for _row in _t10.rows:
+    for _cell in _row.cells:
+        cell_margins(_cell, top=55, bottom=55)
+for _p in doc.paragraphs[_ch10_start:]:
+    if not _p.text.strip():
+        continue
+    if _p.style.name == "Heading 2":
+        _p.paragraph_format.space_before = Pt(7)
+        _p.paragraph_format.space_after = Pt(2.5)
+    else:
+        _p.paragraph_format.space_after = Pt(2)
+        _p.paragraph_format.line_spacing = 1.15
 
 # =====================================================================
 # 速查卡 / 结尾
@@ -1062,6 +1079,8 @@ data_table(
         ("第一次上屏", "托盘 → 直播叠加层 → OBS 浏览器源粘贴地址 → 普通 400×320"),
         ("守望先锋样式", "浏览器源 1920×1080；对不齐用「样式 → 对位微调」"),
         ("观众点歌", "弹幕发「点歌 歌名」；第一首自动播"),
+        ("拉黑整活歌 / 歌手", "弹幕点歌 → 点歌黑名单 → 管理黑名单…（或「把当前这首歌加入黑名单」）"),
+        ("点本地歌 / 无版权兜底", "本地音乐曲库加目录并扫描；观众发「点歌 local 歌名」或「点歌 本地 歌名」"),
         ("付费留言点歌", "SC 里发「点歌 歌名」；加「置顶」插到下一首"),
         ("点歌只给直播听", "播放控制 → 点歌播放设备 → CABLE Input；OBS 加 CABLE Output"),
         ("删掉待播第 3 首（不播它）", "房管发「切歌 3」；点歌人只能删自己点的（不中断当前歌）"),
@@ -1087,7 +1106,8 @@ for tip in [
 ]:
     bullet(tip)
 
-H("写在最后", level=2)
+_h_last = H("写在最后", level=2)
+_h_last.paragraph_format.page_break_before = True
 _p_end1 = para("Music Toppin 的目标不是做一个复杂的点歌台，而是让“直播间有人点歌”这件事变得轻松一点：观众发一条弹幕，你继续打游戏，歌就排上了。")
 _p_end1.paragraph_format.keep_with_next = True
 _p_end2 = para("如果你在使用中遇到问题，或者有想要的功能，欢迎到 GitHub Issues 留言。带上日志和截图，会更容易定位。")
