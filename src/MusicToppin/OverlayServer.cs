@@ -75,7 +75,12 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 13;
+    public const int PageVersion = 14;
+
+    /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
+    public int CoverNonce;
+    /// <summary>黑胶斜探方向：tl / tr / bl / br（浏览器 auto 默认 tr）。</summary>
+    public string VinylDir = "tr";
 
     /// <summary>音乐律动：BPM 与最近鼓点时间（UTC ms），页面据此本地对齐节拍。</summary>
     public int Bpm;
@@ -112,6 +117,8 @@ internal sealed class OverlayState
         builder.Append(",\"petEventId\":").Append(PetEventId);
         AppendString(builder, "petEventAt", PetEventAt);
         builder.Append(",\"pageVersion\":").Append(PageVersion);
+        builder.Append(",\"coverNonce\":").Append(CoverNonce);
+        AppendString(builder, "vinylDir", VinylDir ?? "tr");
         builder.Append(",\"bpm\":").Append(Bpm);
         builder.Append(",\"beatEpochMs\":").Append(BeatEpochMs);
         builder.Append(",\"beatCount\":").Append(BeatCount);
@@ -274,6 +281,7 @@ internal static class QueueJson
 internal sealed class OverlayServer : IDisposable
 {
     private readonly Func<OverlayState> _stateProvider;
+    public Func<byte[]> CoverProvider;
     private TcpListener _listener;
     private Thread _thread;
     private volatile bool _running;
@@ -361,7 +369,7 @@ internal sealed class OverlayServer : IDisposable
                 var queryIndex = path.IndexOf('?');
                 if (queryIndex >= 0) path = path.Substring(0, queryIndex);
 
-                if (path != "/state" && path != "/state.json" && path != "/lyrics/state")
+                if (path != "/state" && path != "/state.json" && path != "/lyrics/state" && path != "/cover")
                 {
                     Logger.Write("overlay req: " + request.Method + " " + path + " host=" + request.Host);
                 }
@@ -425,6 +433,18 @@ internal sealed class OverlayServer : IDisposable
                 {
                     var name = path.Substring("/assets/themes/".Length);
                     ServeThemeAsset(stream, name, includeBody);
+                    return;
+                }
+                else if (path == "/cover")
+                {
+                    byte[] img = null;
+                    try { img = CoverProvider != null ? CoverProvider() : null; } catch { }
+                    if (img == null || img.Length == 0)
+                    {
+                        WriteResponse(stream, "404 Not Found", "text/plain; charset=utf-8", "no cover", includeBody);
+                        return;
+                    }
+                    WriteBinaryResponse(stream, "200 OK", "image/png", img, includeBody);
                     return;
                 }
                 else if (path == "/ping")
@@ -718,6 +738,22 @@ internal sealed class OverlayServer : IDisposable
         }
 
         return true;
+    }
+
+    private static void WriteBinaryResponse(Stream stream, string status, string contentType, byte[] bytes, bool includeBody = true)
+    {
+        var data = bytes ?? Array.Empty<byte>();
+        var header =
+            "HTTP/1.1 " + status + "\r\n" +
+            "Content-Type: " + contentType + "\r\n" +
+            "Content-Length: " + data.Length + "\r\n" +
+            "Cache-Control: no-store\r\n" +
+            "X-Content-Type-Options: nosniff\r\n" +
+            "Connection: close\r\n\r\n";
+        var headerBytes = Encoding.ASCII.GetBytes(header);
+        stream.Write(headerBytes, 0, headerBytes.Length);
+        if (includeBody && data.Length > 0) stream.Write(data, 0, data.Length);
+        stream.Flush();
     }
 
     private static void WriteResponse(Stream stream, string status, string contentType, string body, bool includeBody = true)
@@ -1099,10 +1135,11 @@ internal sealed class OverlayServer : IDisposable
     /* 小源里卡片 + 歌词 + SC 抢同一块地方：SC 显示时先让歌词避让 */
     body.has-sc #lyricsGlobal{opacity:0;}
   }
-  /* 440×240 黑胶源几乎没有空白：SC 压成单行贴底，黑胶卡缩小让出空间 */
+  /* 440×240 黑胶源几乎没有空白：歌词、SC、点歌列表与黑胶卡协调避让互不重叠 */
   @media (max-height:260px){
     .sc-banner{width:94vw;min-width:0;max-width:96vw;padding:2px 8px 3px;border-radius:8px;}
-    .sc-banner.sc-pos-bottom{bottom:0;}
+    .sc-banner.sc-pos-bottom{bottom:2px;}
+    .sc-banner.sc-pos-top{top:2px;}
     .sc-head{font-size:9.5px;gap:4px;line-height:1.2;}
     .sc-price{font-size:10px;padding:0 4px;}
     .sc-user{font-size:10px;max-width:140px;}
@@ -1110,7 +1147,33 @@ internal sealed class OverlayServer : IDisposable
     .sc-text{font-size:11.5px;margin-top:1px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     .sc-song{display:none;}
     .sc-bar{margin-top:2px;height:2px;}
-    body.has-sc #vinyl .vcard{transform:scale(.84);transition:transform .2s ease;}
+    #lyricsGlobal.below-vinyl{top:auto;bottom:3px;width:min(var(--lyric-width,480px),94vw);padding:3px 10px;border-radius:10px;}
+    #lyricsGlobal.below-vinyl .gl-lyric{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    #lyricsGlobal.below-vinyl .gl-lyric.next{font-size:10.5px;margin-top:1px;}
+    body.style-vinyl.has-vinyl-lyrics #vinyl .vcard,
+    body.style-vinyl.has-vinyl-lyrics #vinyl .vpeek{transform:scale(.78) translateY(-28px);}
+    body.style-vinyl.has-sc #vinyl .vcard,
+    body.style-vinyl.has-sc #vinyl .vpeek{transform:scale(.80) translateY(-22px);}
+    body.style-vinyl.has-sc.sc-top #vinyl .vcard,
+    body.style-vinyl.has-sc.sc-top #vinyl .vpeek{transform:scale(.80) translateY(22px);}
+    body.style-vinyl.has-small-q #lyricsGlobal{opacity:0;}
+    body.style-vinyl #owQueue{width:154px !important;padding:6px 8px;border-radius:10px;background:rgba(14,17,23,.90);border:1px solid rgba(255,255,255,.10);max-height:106px;overflow:hidden;box-sizing:border-box;}
+    body.style-vinyl #owQueue.q-tl{left:6px;top:6px;right:auto;bottom:auto;}
+    body.style-vinyl #owQueue.q-tr{right:6px;top:6px;left:auto;bottom:auto;}
+    body.style-vinyl #owQueue.q-bl{left:6px;bottom:6px;right:auto;top:auto;}
+    body.style-vinyl #owQueue.q-br{right:6px;bottom:6px;left:auto;top:auto;}
+    body.style-vinyl #owQueue .q-title{font-size:10px;margin-bottom:3px;}
+    body.style-vinyl #owQueue .q-row{font-size:10.5px;gap:4px;}
+    body.style-vinyl #owQueue .q-idx{width:14px;}
+    body.style-vinyl #owQueue .q-who{display:none;}
+    body.style-vinyl.has-small-q.sq-tl #vinyl .vcard,
+    body.style-vinyl.has-small-q.sq-tl #vinyl .vpeek{transform:scale(.62) translate(122px,62px);}
+    body.style-vinyl.has-small-q.sq-tr #vinyl .vcard,
+    body.style-vinyl.has-small-q.sq-tr #vinyl .vpeek{transform:scale(.62) translate(-122px,62px);}
+    body.style-vinyl.has-small-q.sq-bl #vinyl .vcard,
+    body.style-vinyl.has-small-q.sq-bl #vinyl .vpeek{transform:scale(.62) translate(122px,-62px);}
+    body.style-vinyl.has-small-q.sq-br #vinyl .vcard,
+    body.style-vinyl.has-small-q.sq-br #vinyl .vpeek{transform:scale(.62) translate(-122px,-62px);}
   }
 
   /* 全局歌词浮层（样式 0/2/4 用；样式 3 仍用 ow-right 内歌词） */
@@ -1126,14 +1189,16 @@ internal sealed class OverlayServer : IDisposable
   .anim-scroll{animation:lyricUp .34s ease;}
   .karaoke{background:linear-gradient(90deg,var(--lyric-hi,#ffffff) 0%,var(--lyric-hi,#ffffff) var(--lyric-fill,0%),var(--lyric-dim,rgba(234,242,255,.38)) var(--lyric-fill,0%),var(--lyric-dim,rgba(234,242,255,.38)) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
 
-  /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素） */
+  /* 黑胶卡片（样式 4，浏览器源 440×240 1:1 像素；有封面切换斜探构图，无封面回退经典黑胶） */
   #vinyl{display:none;position:fixed;left:0;top:0;right:0;bottom:0;align-items:center;justify-content:center;font-family:'Microsoft YaHei UI',sans-serif;}
   #vinyl.on{display:flex;}
-  .vcard{width:400px;height:200px;box-sizing:border-box;border-radius:24px;padding:14px 16px;display:flex;gap:14px;overflow:hidden;
+  .vcard{width:400px;height:200px;box-sizing:border-box;border-radius:24px;padding:14px 16px;display:flex;gap:14px;overflow:hidden;transition:transform .2s ease;
     background:rgba(15,17,22,.96);box-shadow:0 0 0 1px rgba(255,255,255,.08),0 18px 48px rgba(0,0,0,.45);color:#eaf2ff;}
   .vdisc{width:140px;height:140px;border-radius:50%;flex:0 0 auto;align-self:center;position:relative;
-    background:radial-gradient(circle at 50% 50%, #2a2e37 0 18%, #14171d 19% 22%, #1d2129 23% 38%, #12151a 39% 58%, #1b1f27 59% 74%, #101319 75% 100%);
-    box-shadow:inset 0 0 0 2px rgba(255,255,255,.06),inset 0 0 22px rgba(0,0,0,.8),0 6px 18px rgba(0,0,0,.45);
+    background:
+      conic-gradient(from 0deg, rgba(255,255,255,0) 0deg 28deg, rgba(255,255,255,.16) 44deg 62deg, rgba(255,255,255,0) 78deg 208deg, rgba(255,255,255,.14) 224deg 242deg, rgba(255,255,255,0) 258deg 360deg),
+      radial-gradient(circle at 50% 50%, #2a2e37 0 18%, #14171d 19% 22%, #1d2129 23% 38%, #12151a 39% 58%, #1b1f27 59% 74%, #101319 75% 100%);
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.08),inset 0 0 22px rgba(0,0,0,.8);
     animation:vinylspin 9s linear infinite;animation-play-state:paused;}
   #vinyl.playing .vdisc{animation-play-state:running;}
   .vlabel{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:var(--accent,#FF3B30);box-shadow:inset 0 0 0 3px rgba(0,0,0,.18);}
@@ -1150,6 +1215,35 @@ internal sealed class OverlayServer : IDisposable
   .vtimes{display:flex;justify-content:space-between;font-size:11px;color:#9fb0c6;margin-top:6px;}
   .vnext{font-size:11px;color:#8ea1b8;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .vnext:empty{display:none;}
+  .vpeek{display:none;position:relative;width:424px;height:212px;box-sizing:border-box;background:transparent;transition:transform .2s ease;}
+  #vinyl.has-cover .vcard{display:none;}
+  #vinyl.has-cover .vpeek{display:block;}
+  .vpeek .vdisc{position:absolute;width:124px;height:124px;margin:0;z-index:1;}
+  .vpeek .vlabel{width:46px;height:46px;margin:-23px 0 0 -23px;}
+  .vpeek .vhole{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;}
+  .vsleeve{position:absolute;width:124px;height:124px;border-radius:14px;overflow:hidden;z-index:2;background:#101319;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),0 0 0 1px rgba(255,255,255,.22);}
+  .vsleeve img{width:100%;height:100%;object-fit:cover;display:block;}
+  .vpanel{position:absolute;left:186px;top:30px;width:228px;height:152px;box-sizing:border-box;border-radius:16px;padding:12px 14px;z-index:3;
+    display:flex;flex-direction:column;justify-content:center;background:rgba(15,17,22,.96);border:1px solid rgba(255,255,255,.12);color:#eaf2ff;}
+  .vpanel .vtitle{font-size:16.5px;}
+  .vpanel .vartist{font-size:12px;margin-top:3px;}
+  .vpanel .veq{display:none;}
+  .vpanel .vbar{margin-top:7px;}
+  .vpanel .vtimes{margin-top:4px;}
+  .vpanel .vnext{margin-top:4px;}
+  #vinyl.dir-tl .vdisc{left:10px;top:18px;}
+  #vinyl.dir-tl .vsleeve{left:48px;top:56px;box-shadow:inset 4px 4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-tl .vpanel{left:186px;}
+  #vinyl.dir-bl .vdisc{left:10px;top:70px;}
+  #vinyl.dir-bl .vsleeve{left:48px;top:32px;box-shadow:inset 4px -4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-bl .vpanel{left:186px;}
+  #vinyl.dir-tr .vdisc{left:290px;top:18px;}
+  #vinyl.dir-tr .vsleeve{left:252px;top:56px;box-shadow:inset -4px 4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-tr .vpanel{left:10px;}
+  #vinyl.dir-br .vdisc{left:290px;top:70px;}
+  #vinyl.dir-br .vsleeve{left:252px;top:32px;box-shadow:inset -4px -4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-br .vpanel{left:10px;}
   @keyframes vinylspin{to{transform:rotate(360deg)}}
   @keyframes veq{0%,100%{height:25%}50%{height:95%}}
 </style>
@@ -1228,6 +1322,18 @@ internal sealed class OverlayServer : IDisposable
       <div class=""vnext"" id=""vNext""></div>
     </div>
   </div>
+  <div class=""vpeek"" id=""vPeek"">
+    <div class=""vdisc""><div class=""vlabel""></div><div class=""vhole""></div></div>
+    <div class=""vsleeve""><img id=""vCover"" alt="""" /></div>
+    <div class=""vpanel"" id=""vPanel"">
+      <div class=""vtitle"" id=""vpTitle""></div>
+      <div class=""vartist"" id=""vpArtist""></div>
+      <div class=""vreq"" id=""vpReq""></div>
+      <div class=""vbar""><div class=""vfill"" id=""vpFill""></div></div>
+      <div class=""vtimes""><span id=""vpPos"">0:00</span><span id=""vpDur"">0:00</span></div>
+      <div class=""vnext"" id=""vpNext""></div>
+    </div>
+  </div>
 </div>
 <script>
 // 从旧版页面升级时，旧页面的 reload 会丢掉原 query；这里从 referrer 补回 ow/align/pet/sc 等参数
@@ -1237,7 +1343,7 @@ internal sealed class OverlayServer : IDisposable
       var ref=new URL(document.referrer);
       if(ref && ref.search){
         var q=new URLSearchParams(location.search), changed=false;
-        var keys=['ow','align','pet','sc','preview','debug'];
+        var keys=['ow','align','pet','sc','preview','debug','vinylDir'];
         for(var i=0;i<keys.length;i++){
           var k=keys[i];
           if(!q.has(k) && ref.searchParams.has(k)){ q.set(k, ref.searchParams.get(k)); changed=true; }
@@ -1252,6 +1358,14 @@ internal sealed class OverlayServer : IDisposable
   var ow=document.getElementById('ow');
   var vinyl=document.getElementById('vinyl');
   var vCard=document.getElementById('vCard');
+  var vPanel=document.getElementById('vPanel');
+  var vCover=document.getElementById('vCover');
+  var vLastCoverNonce=0;
+  var vCoverOk=false;
+  if(vCover){
+    vCover.onload=function(){ vCoverOk=true; if(vinyl && vinyl.classList.contains('on')) vinyl.classList.add('has-cover'); };
+    vCover.onerror=function(){ vCoverOk=false; if(vinyl) vinyl.classList.remove('has-cover'); };
+  }
   var vTitle=document.getElementById('vTitle');
   var vArtist=document.getElementById('vArtist');
   var vReq=document.getElementById('vReq');
@@ -1259,6 +1373,13 @@ internal sealed class OverlayServer : IDisposable
   var vPos=document.getElementById('vPos');
   var vDur=document.getElementById('vDur');
   var vNext=document.getElementById('vNext');
+  var vpTitle=document.getElementById('vpTitle');
+  var vpArtist=document.getElementById('vpArtist');
+  var vpReq=document.getElementById('vpReq');
+  var vpFill=document.getElementById('vpFill');
+  var vpPos=document.getElementById('vpPos');
+  var vpDur=document.getElementById('vpDur');
+  var vpNext=document.getElementById('vpNext');
   var scBanner=document.getElementById('scBanner');
   var scLastId=0;
 
@@ -1279,10 +1400,11 @@ internal sealed class OverlayServer : IDisposable
       var s=list[i];
       if(s && s.start<=now && now<s.until) cur=s;
     }
-    var cls='sc-banner '+(scPlacement(st)==='top'?'sc-pos-top':'sc-pos-bottom');
+    var posMode=scPlacement(st);
+    var cls='sc-banner '+(posMode==='top'?'sc-pos-top':'sc-pos-bottom');
     if(document.body){
-      if(cur) document.body.classList.add('has-sc');
-      else document.body.classList.remove('has-sc');
+      if(cur){ document.body.classList.add('has-sc'); document.body.classList.toggle('sc-top', posMode==='top'); }
+      else { document.body.classList.remove('has-sc'); document.body.classList.remove('sc-top'); }
     }
     if(!cur){ scBanner.className=cls; scBanner.textContent=''; scLastId=0; return; }
 
@@ -1313,21 +1435,46 @@ internal sealed class OverlayServer : IDisposable
     scBanner.className=cls+' on';
   }
 
+  function resolveVinylDir(st){
+    try{
+      var q = (new URLSearchParams(location.search).get('vinylDir') || '').toLowerCase();
+      if(q==='tl'||q==='tr'||q==='bl'||q==='br') return q;
+    }catch(e){}
+    var s = (st && st.vinylDir ? String(st.vinylDir) : '').toLowerCase();
+    if(s==='tl'||s==='tr'||s==='bl'||s==='br') return s;
+    return 'tr';
+  }
+
   // 黑胶卡片：浏览器源样式 4，1:1 像素、440×240
   function applyVinyl(st){
     if(!st.show){ vinyl.className=''; return; }
-    vinyl.className='on' + (st.playing ? ' playing' : '');
+    var nonce = Number(st.coverNonce) || 0;
+    if(nonce <= 0){
+      vLastCoverNonce = 0;
+      vCoverOk = false;
+      if(vCover && vCover.getAttribute('src')) vCover.removeAttribute('src');
+    } else if(nonce !== vLastCoverNonce){
+      vLastCoverNonce = nonce;
+      vCoverOk = false;
+      if(vCover) vCover.src = '/cover?n=' + nonce;
+    }
+    var dir = resolveVinylDir(st);
+    vinyl.className = 'on dir-' + dir + (st.playing ? ' playing' : '') + (nonce > 0 && vCoverOk ? ' has-cover' : '');
     document.documentElement.style.setProperty('--accent', st.accent||'#FF3B30');
-    vCard.style.background='rgba(15,17,22,'+(st.opacity!=null?st.opacity:0.96)+')';
-    vTitle.textContent=st.title||'';
-    vArtist.textContent=st.artist||'';
-    vReq.textContent=st.requester?('点歌人：'+st.requester):'';
+    var bg = 'rgba(15,17,22,'+(st.opacity!=null?st.opacity:0.96)+')';
+    vCard.style.background = bg;
+    if(vPanel) vPanel.style.background = bg;
+    var title=st.title||'', artist=st.artist||'', req=st.requester?('点歌人：'+st.requester):'';
     var pos=Number(st.position)||0, dur=Number(st.duration)||0;
-    vPos.textContent=fmt(pos); vDur.textContent=fmt(dur);
-    vFill.style.width=(dur>0?Math.min(100,pos/dur*100):0).toFixed(1)+'%';
-    var next=st.nextTitle||'';
-    vNext.textContent=next?('下一首：'+next+(st.queueCount>1?('（队列 '+st.queueCount+'）'):'')):'';
-    if(location.search.indexOf('debug=1')>=0){ setTimeout(function(){ var r=vCard.getBoundingClientRect(); document.title='iw='+innerWidth+' card='+Math.round(r.left)+'..'+Math.round(r.right); },0); }
+    var pct=(dur>0?Math.min(100,pos/dur*100):0).toFixed(1)+'%';
+    var next=st.nextTitle?('下一首：'+st.nextTitle+(st.queueCount>1?('（队列 '+st.queueCount+'）'):'')):'';
+    vTitle.textContent=title; vArtist.textContent=artist; vReq.textContent=req;
+    vPos.textContent=fmt(pos); vDur.textContent=fmt(dur); vFill.style.width=pct; vNext.textContent=next;
+    if(vpTitle){
+      vpTitle.textContent=title; vpArtist.textContent=artist; vpReq.textContent=req;
+      vpPos.textContent=fmt(pos); vpDur.textContent=fmt(dur); vpFill.style.width=pct; vpNext.textContent=next;
+    }
+    if(location.search.indexOf('debug=1')>=0){ setTimeout(function(){ var el=(vinyl.classList.contains('has-cover')?document.getElementById('vPeek'):vCard); var r=el.getBoundingClientRect(); document.title='iw='+innerWidth+' dir='+dir+' cover='+(vCoverOk?1:0)+' card='+Math.round(r.left)+'..'+Math.round(r.right); },0); }
   }
   var card=document.getElementById('card');
   var lastToast=0, toastTimer=null;
@@ -1543,7 +1690,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 13){
+      if(st.pageVersion !== 14){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -1569,6 +1716,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       showToast(st.toast, st.style === 3 ? document.getElementById('owToast') : null);
     }
 
+    if(document.body) document.body.classList.toggle('style-vinyl', !!(st && st.style === 4));
     if(st && st.style === 4){
       wrap.className=''; ow.className='';
       var owToastEl4=document.getElementById('owToast');
@@ -1653,7 +1801,12 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function updateGlobalLyrics(st){
     if(!lyricsGlobal) return;
     var enabled = !!(st && st.lyricsEnabled && st.style !== 1 && st.style !== 3 && st.show && (st.lines||[]).length > 0);
-    if(!enabled){ lyricsGlobal.className='hidden'; lastGlLyricKey=''; return; }
+    if(!enabled){
+      lyricsGlobal.className='hidden'; lastGlLyricKey='';
+      if(document.body) document.body.classList.remove('has-vinyl-lyrics');
+      return;
+    }
+    if(document.body) document.body.classList.toggle('has-vinyl-lyrics', st.style === 4);
     lyricsGlobal.className = st.style === 4 ? 'below-vinyl' : 'below-card';
     var lines=st.lines||[];
     var pos=Number(st.position)||0;
@@ -1703,7 +1856,14 @@ var lastGlLyricKey='', lastOwLyricKey='';
 
     if(!qVisible){
       owQueue.className = 'hidden';
+      if(document.body){
+        document.body.classList.remove('has-small-q','sq-tl','sq-tr','sq-bl','sq-br');
+      }
       return;
+    }
+    if(document.body){
+      document.body.classList.remove('sq-tl','sq-tr','sq-bl','sq-br');
+      document.body.classList.add('has-small-q','sq-'+qCorner);
     }
     owQueue.className = 'q-' + qCorner;
     owQueue.style.setProperty('--q-scale', qScale);
@@ -1757,7 +1917,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=13' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=14' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

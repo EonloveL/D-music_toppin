@@ -37,6 +37,7 @@ internal static class QQMusic
         public string Name = "";
         public string Artist = "";
         public TimeSpan Duration = TimeSpan.Zero;
+        public string AlbumMid = "";
     }
 
     public static bool IsLoggedIn
@@ -80,7 +81,7 @@ internal static class QQMusic
         {
             if (tried++ >= MaxCandidates) break;
 
-            var song = ResolveByMid(candidate.Mid, candidate.Name, candidate.Artist, candidate.Duration);
+            var song = ResolveByMid(candidate.Mid, candidate.Name, candidate.Artist, candidate.Duration, candidate.AlbumMid);
             if (song != null) return song;
 
             Logger.Write("qq: no vkey for " + candidate.Mid + " " + candidate.Name);
@@ -89,7 +90,7 @@ internal static class QQMusic
         return null;
     }
 
-    public static ResolvedSong ResolveByMid(string mid, string title, string artist, TimeSpan duration)
+    public static ResolvedSong ResolveByMid(string mid, string title, string artist, TimeSpan duration, string albumMid = "")
     {
         if (string.IsNullOrWhiteSpace(mid)) return null;
 
@@ -104,7 +105,8 @@ internal static class QQMusic
             Duration = duration,
             SourceLabel = "QQ音乐",
             PageUrl = "https://y.qq.com/n/ryqq/songDetail/" + mid,
-            TrackId = mid ?? ""
+            TrackId = mid ?? "",
+            CoverUrl = VinylCover.BuildQQCoverUrl(albumMid)
         };
     }
 
@@ -302,12 +304,19 @@ internal static class QQMusic
                 }
             }
 
+            var albumMid = "";
+            if (item["albummid"] != null && !string.IsNullOrWhiteSpace(item["albummid"].AsString))
+                albumMid = item["albummid"].AsString;
+            else if (item["album"] != null && item["album"]["mid"] != null)
+                albumMid = item["album"]["mid"].AsString ?? "";
+
             list.Add(new Candidate
             {
                 Mid = mid,
                 Name = name,
                 Artist = string.Join(" / ", names),
-                Duration = interval > 0 ? TimeSpan.FromSeconds(interval) : TimeSpan.Zero
+                Duration = interval > 0 ? TimeSpan.FromSeconds(interval) : TimeSpan.Zero,
+                AlbumMid = albumMid
             });
         }
 

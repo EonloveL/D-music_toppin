@@ -48,12 +48,17 @@ internal sealed class NowPlayingService : IDisposable
     private bool _estPlaying;
 
     public event Action<NowPlaying> Updated;
+    public event Action<string, byte[]> ThumbnailUpdated;
 
     /// <summary>最近一次读数来自哪个通道（排错用）。</summary>
     public string LastChannel { get; private set; } = "";
 
     public NowPlayingService()
     {
+        _smtc.ThumbnailUpdated += (key, bytes) =>
+        {
+            try { ThumbnailUpdated?.Invoke(key, bytes); } catch { }
+        };
         try
         {
             TrackHistory.Load();

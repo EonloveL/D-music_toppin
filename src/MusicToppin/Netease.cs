@@ -113,6 +113,7 @@ internal static class Netease
         public string Artist = "";
         public TimeSpan Duration = TimeSpan.Zero;
         public int Fee;
+        public string CoverUrl = "";
     }
 
     public static ResolvedSong Resolve(SongRequest request)
@@ -155,7 +156,7 @@ internal static class Netease
 
     // ---- 取流 ----
 
-    public static ResolvedSong ResolveById(long id, string title, string artist, TimeSpan duration, int fee = -1)
+    public static ResolvedSong ResolveById(long id, string title, string artist, TimeSpan duration, int fee = -1, string coverUrl = "")
     {
         if (id <= 0) return null;
 
@@ -187,7 +188,8 @@ internal static class Netease
             Duration = duration > TimeSpan.Zero ? duration : TimeSpan.Zero,
             SourceLabel = "网易云",
             PageUrl = "https://music.163.com/song?id=" + id,
-            TrackId = id.ToString()
+            TrackId = id.ToString(),
+            CoverUrl = VinylCover.NormalizeNeteaseCoverUrl(coverUrl)
         };
     }
 
@@ -250,7 +252,7 @@ internal static class Netease
 
     private static ResolvedSong TryResolve(Candidate candidate)
     {
-        return ResolveById(candidate.Id, candidate.Name, candidate.Artist, candidate.Duration, candidate.Fee);
+        return ResolveById(candidate.Id, candidate.Name, candidate.Artist, candidate.Duration, candidate.Fee, candidate.CoverUrl);
     }
 
     /// <summary>公开搜索（外部播放器歌词匹配用）。失败返回空列表。</summary>
@@ -431,13 +433,19 @@ internal static class Netease
             artist = string.Join(" / ", names);
         }
 
+        var albumNode = song["al"] ?? song["album"];
+        var coverUrl = "";
+        if (albumNode != null && albumNode["picUrl"] != null)
+            coverUrl = VinylCover.NormalizeNeteaseCoverUrl(albumNode["picUrl"].AsString ?? "");
+
         return new Candidate
         {
             Id = id,
             Name = name,
             Artist = artist,
             Duration = duration > 0 ? TimeSpan.FromMilliseconds(duration) : TimeSpan.Zero,
-            Fee = fee
+            Fee = fee,
+            CoverUrl = coverUrl
         };
     }
 

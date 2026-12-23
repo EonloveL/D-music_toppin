@@ -12,10 +12,15 @@ internal sealed class SmtcReader : IDisposable
     private GlobalSystemMediaTransportControlsSession _session;
     private string _title = "";
     private string _artist = "";
+    private string _thumbKey = "";
+    private int _thumbGeneration;
     private bool _propsDirty = true;
     private DateTime _propsRetryAfterUtc = DateTime.MinValue;
     private DateTime _lastErrorLogUtc = DateTime.MinValue;
     private volatile bool _disposed;
+
+    /// <summary>SMTC 专辑缩略图更新：(trackKey, pngOrRawBytes)。字节为 null 表示切歌立即清空旧封面。</summary>
+    public event Action<string, byte[]> ThumbnailUpdated;
 
     public bool HasSession
     {
@@ -143,6 +148,8 @@ internal sealed class SmtcReader : IDisposable
         _session = session;
         _title = "";
         _artist = "";
+        _thumbKey = "";
+        _thumbGeneration++;
         _propsDirty = true;
         _propsRetryAfterUtc = DateTime.MinValue;
         try
@@ -156,6 +163,12 @@ internal sealed class SmtcReader : IDisposable
     {
         var session = _session;
         _session = null;
+        _thumbGeneration++;
+        if (!string.IsNullOrEmpty(_thumbKey))
+        {
+            _thumbKey = "";
+            try { ThumbnailUpdated?.Invoke("", null); } catch { }
+        }
         if (session == null) return;
         try
         {
@@ -201,15 +214,57 @@ internal sealed class SmtcReader : IDisposable
                 }
             }
 
+            var trackKey = title + "|" + artist;
+            var changed = !string.Equals(trackKey, _thumbKey, StringComparison.Ordinal);
             _title = title;
             _artist = artist;
             _propsDirty = false;
             _propsRetryAfterUtc = DateTime.MinValue;
+
+            if (changed)
+            {
+                _thumbKey = trackKey;
+                var thumbGen = ++_thumbGeneration;
+                try { ThumbnailUpdated?.Invoke(trackKey, null); } catch { }
+
+                var thumbRef = props != null ? props.Thumbnail : null;
+                if (thumbRef != null)
+                {
+                    _ = ReadThumbnailAsync(thumbRef, trackKey, thumbGen);
+                }
+            }
         }
         catch
         {
             _propsDirty = true;
             _propsRetryAfterUtc = DateTime.UtcNow.AddMilliseconds(2000);
+        }
+    }
+
+    private async Task ReadThumbnailAsync(Windows.Storage.Streams.IRandomAccessStreamReference thumbRef, string trackKey, int generation)
+    {
+        try
+        {
+            using (var stream = await thumbRef.OpenReadAsync())
+            {
+                if (_disposed || generation != _thumbGeneration || stream == null) return;
+                var size = stream.Size;
+                if (size == 0 || size > (ulong)VinylCover.MaxDownloadBytes) return;
+
+                var len = (uint)size;
+                using (var reader = new Windows.Storage.Streams.DataReader(stream.GetInputStreamAt(0)))
+                {
+                    var loaded = await reader.LoadAsync(len);
+                    if (_disposed || generation != _thumbGeneration || loaded == 0) return;
+                    var bytes = new byte[loaded];
+                    reader.ReadBytes(bytes);
+                    try { ThumbnailUpdated?.Invoke(trackKey, bytes); } catch { }
+                }
+            }
+        }
+        catch
+        {
+            // 个别播放器提供的 SMTC 缩略图句柄无效/已关闭：静默回退经典黑胶
         }
     }
 

@@ -480,30 +480,44 @@ internal static class HudRenderer
         return 10f * s + 14f * s + 5f * s + titleH + (artistH > 0f ? 3f * s + artistH : 0f) + 8f * s;
     }
 
-    /// <summary>黑胶卡片：桌面浮窗尺寸（400×200 基准，按缩放 s 放大）。</summary>
-    public static VinylLayout MeasureVinyl(float s)
+    /// <summary>黑胶卡片：固定 424×212 外接包络（绿幕模式加外边距），保证有无封面与四方向切换不跳动。</summary>
+    public static VinylLayout MeasureVinyl(float s, bool green = false)
     {
+        var pad = green ? GreenPad * s : 0f;
         var l = new VinylLayout();
-        l.Width = (int)MF.Round(400f * s);
-        l.Height = (int)MF.Round(200f * s);
-        l.Card = new RectangleF(0, 0, l.Width, l.Height);
-        l.Disc = new RectangleF(14f * s, (l.Height - 140f * s) / 2f, 140f * s, 140f * s);
-        var x = 178f * s;
-        var w = l.Width - x - 16f * s;
-        l.Title = new RectangleF(x, 24f * s, w, 52f * s);
-        l.Artist = new RectangleF(x, 80f * s, w, 20f * s);
-        l.Requester = new RectangleF(x, 102f * s, w, 16f * s);
-        l.Bar = new RectangleF(x, 126f * s, w, 5f * s);
-        l.TimePos = new RectangleF(x, 138f * s, w / 2f, 14f * s);
-        l.TimeDur = new RectangleF(x + w / 2f, 138f * s, w / 2f, 14f * s);
-        l.Next = new RectangleF(x, 158f * s, w, 16f * s);
+        l.Width = (int)MF.Ceiling(VinylPeekGeometry.BaseWidth * s + pad * 2f);
+        l.Height = (int)MF.Ceiling(VinylPeekGeometry.BaseHeight * s + pad * 2f);
+
+        // 经典无封面黑胶卡（400×200）居中放在固定包络内
+        var ox = (VinylPeekGeometry.BaseWidth - 400f) / 2f * s + pad;
+        var oy = (VinylPeekGeometry.BaseHeight - 200f) / 2f * s + pad;
+        var cw = 400f * s;
+        var ch = 200f * s;
+        l.Card = new RectangleF(ox, oy, cw, ch);
+        l.Disc = new RectangleF(ox + 14f * s, oy + (ch - 140f * s) / 2f, 140f * s, 140f * s);
+        var x = ox + 178f * s;
+        var w = cw - 178f * s - 16f * s;
+        l.Title = new RectangleF(x, oy + 24f * s, w, 52f * s);
+        l.Artist = new RectangleF(x, oy + 80f * s, w, 20f * s);
+        l.Requester = new RectangleF(x, oy + 102f * s, w, 16f * s);
+        l.Bar = new RectangleF(x, oy + 126f * s, w, 5f * s);
+        l.TimePos = new RectangleF(x, oy + 138f * s, w / 2f, 14f * s);
+        l.TimeDur = new RectangleF(x + w / 2f, oy + 138f * s, w / 2f, 14f * s);
+        l.Next = new RectangleF(x, oy + 158f * s, w, 16f * s);
         return l;
     }
 
-    /// <summary>黑胶卡片绘制：圆盘按播放进度旋转，颜色跟随主题与背景透明度设置。</summary>
+    /// <summary>黑胶卡片绘制（无封面经典回退）：圆盘按播放进度旋转，颜色跟随主题与背景透明度设置。</summary>
     public static void DrawVinyl(Graphics g, float s, NowPlaying np, VinylLayout l, bool green)
     {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+        if (green)
+        {
+            using (var bg = new SolidBrush(Color.FromArgb(255, 0, 255, 0)))
+                g.FillRectangle(bg, 0, 0, l.Width, l.Height);
+        }
 
         var opacity = MF.Clamp(Theme.CardOpacity, 0.05f, 1f);
         using (var path = RoundRect(l.Card, 24f * s))
@@ -611,6 +625,184 @@ internal static class HudRenderer
             using (var b = new SolidBrush(C_Muted))
             using (var fmt = EllipsisFormat())
                 g.DrawString("下一首：" + np.NextTitle + suffix, VinylSmallFont(s), b, l.Next, fmt);
+        }
+    }
+
+    private static RectangleF ToRectF(VinylRect r) { return new RectangleF(r.X, r.Y, r.W, r.H); }
+
+    /// <summary>
+    /// 黑胶斜探构图（仅 Style 4 有封面时）：
+    /// 后层 = 旋转黑胶圆盘向指定斜角探出约半张；前层 = 正立圆角方形专辑封套；
+    /// 旁侧 = 独立文字信息面板（不压圆盘不压封面）。绿幕模式下底色纯 #00FF00 且不画任何外阴影/接触阴影。
+    /// </summary>
+    public static void DrawVinylPeek(Graphics g, float s, NowPlaying np, Bitmap cover, VinylPeekDirection dir, VinylLayout l, bool green)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+        var pad = green ? GreenPad * s : 0f;
+        var geo = VinylCover.ComputePeekGeometry(s, dir, pad);
+
+        if (green)
+        {
+            using (var bg = new SolidBrush(Color.FromArgb(255, 0, 255, 0)))
+                g.FillRectangle(bg, 0, 0, l.Width, l.Height);
+        }
+
+        // 1) 后层：黑胶唱片圆盘（随 np.Position 旋转，暂停即停转）
+        var disc = ToRectF(geo.Disc);
+        var cx = disc.X + disc.Width / 2f;
+        var cy = disc.Y + disc.Height / 2f;
+        var r = disc.Width / 2f;
+
+        using (var b = new SolidBrush(Color.FromArgb(255, 16, 18, 24)))
+            g.FillEllipse(b, disc);
+        using (var rim = new Pen(Color.FromArgb(72, 255, 255, 255), MF.Max(1f, s)))
+            g.DrawEllipse(rim, disc);
+
+        using (var groovePen = new Pen(Color.FromArgb(42, 255, 255, 255), MF.Max(1f, 0.9f * s)))
+        {
+            for (var i = 1; i <= 6; i++)
+            {
+                var rr = r - i * 6.5f * s;
+                if (rr <= r * 0.36f) break;
+                g.DrawEllipse(groovePen, cx - rr, cy - rr, rr * 2f, rr * 2f);
+            }
+        }
+
+        var rotState = g.Save();
+        try
+        {
+            g.TranslateTransform(cx, cy);
+            g.RotateTransform((float)((np.Position.TotalSeconds * 24.0) % 360.0));
+            // 旋转高光扇弧（非绿幕下增强唱片转动质感；绿幕下用不透明浅灰高光避免半透明绿边）
+            var sheenRect = new RectangleF(-r * 0.84f, -r * 0.84f, r * 1.68f, r * 1.68f);
+            using (var sheenPen = new Pen(green ? Color.FromArgb(255, 52, 58, 70) : Color.FromArgb(56, 255, 255, 255), MF.Max(2f, 5f * s)))
+            {
+                g.DrawArc(sheenPen, sheenRect, -38f, 32f);
+                g.DrawArc(sheenPen, sheenRect, 142f, 32f);
+            }
+            using (var markerPen = new Pen(Theme.Accent, MF.Max(2f, 2f * s)))
+                g.DrawLine(markerPen, 0, -r * 0.42f, 0, -r * 0.9f);
+        }
+        finally
+        {
+            g.Restore(rotState);
+        }
+
+        var labelR = r * 0.36f;
+        using (var b = new SolidBrush(Theme.Accent))
+            g.FillEllipse(b, cx - labelR, cy - labelR, labelR * 2f, labelR * 2f);
+        using (var b = new SolidBrush(Color.FromArgb(255, 10, 12, 16)))
+            g.FillEllipse(b, cx - labelR * 0.14f, cy - labelR * 0.14f, labelR * 0.28f, labelR * 0.28f);
+
+        // 2) 非绿幕模式下在圆盘上叠一层克制的封套接触内阴影（严格裁剪在圆盘内部，绝不外溢脏黑影）
+        var sleeve = ToRectF(geo.Sleeve);
+        var sleeveRadius = 14f * s;
+        if (!green)
+        {
+            using (var oldClip = g.Clip)
+            using (var discClip = new GraphicsPath())
+            {
+                discClip.AddEllipse(disc);
+                g.SetClip(discClip, CombineMode.Intersect);
+                var shOffsetX = geo.DiscOnLeft ? -4f * s : 4f * s;
+                var shOffsetY = geo.DiscOnTop ? -4f * s : 4f * s;
+                var shRect = new RectangleF(sleeve.X + shOffsetX, sleeve.Y + shOffsetY, sleeve.Width, sleeve.Height);
+                using (var shPath = RoundRect(shRect, sleeveRadius))
+                using (var shBrush = new SolidBrush(Color.FromArgb(115, 0, 0, 0)))
+                    g.FillPath(shBrush, shPath);
+                g.Clip = oldClip;
+            }
+        }
+
+        // 3) 前层：正立圆角方形专辑封套（不旋转）
+        using (var sleevePath = RoundRect(sleeve, sleeveRadius))
+        {
+            using (var oldClip = g.Clip)
+            {
+                g.SetClip(sleevePath, CombineMode.Intersect);
+                if (cover != null)
+                {
+                    g.DrawImage(cover, sleeve);
+                }
+                else
+                {
+                    using (var fb = new SolidBrush(C_CardOpaque)) g.FillPath(fb, sleevePath);
+                }
+                g.Clip = oldClip;
+            }
+            using (var border = new Pen(green ? Color.FromArgb(255, 220, 226, 236) : Color.FromArgb(120, 255, 255, 255), MF.Max(1f, 1.2f * s)))
+                g.DrawPath(border, sleevePath);
+        }
+
+        // 4) 独立信息面板（远离圆盘探出侧，不压圆盘不压封面）
+        var panel = ToRectF(geo.InfoPanel);
+        var opacity = MF.Clamp(Theme.CardOpacity, 0.05f, 1f);
+        using (var panelPath = RoundRect(panel, 16f * s))
+        {
+            using (var fill = new SolidBrush(green ? C_CardOpaque : HudTheme.WithAlpha(Theme.Card, (int)(255f * opacity))))
+                g.FillPath(fill, panelPath);
+            using (var pen = new Pen(green ? HudTheme.WithAlpha(Theme.Title, 90) : Color.FromArgb(56, Theme.Title), MF.Max(1f, s)))
+                g.DrawPath(pen, panelPath);
+        }
+
+        var titleRect = ToRectF(geo.Title);
+        var artistRect = ToRectF(geo.Artist);
+        var reqRect = ToRectF(geo.Requester);
+        var barRect = ToRectF(geo.Bar);
+        var timePosRect = ToRectF(geo.TimePos);
+        var timeDurRect = ToRectF(geo.TimeDur);
+        var nextRect = ToRectF(geo.Next);
+
+        using (var b = new SolidBrush(C_Title))
+        using (var fmt = new StringFormat { Trimming = StringTrimming.EllipsisWord, FormatFlags = StringFormatFlags.LineLimit })
+            g.DrawString(np.Title ?? "", F("Microsoft YaHei UI", 16.5f * s, FontStyle.Bold), b, titleRect, fmt);
+
+        if (!string.IsNullOrWhiteSpace(np.Artist))
+        {
+            using (var b = new SolidBrush(C_Artist))
+            using (var fmt = EllipsisFormat())
+                g.DrawString(np.Artist, F("Microsoft YaHei UI", 12f * s, FontStyle.Regular), b, artistRect, fmt);
+        }
+
+        if (!string.IsNullOrWhiteSpace(np.Requester))
+        {
+            using (var b = new SolidBrush(C_Requester))
+            using (var fmt = EllipsisFormat())
+                g.DrawString("点歌人：" + np.Requester, VinylSmallFont(s), b, reqRect, fmt);
+        }
+
+        using (var trackPath = RoundRect(barRect, barRect.Height / 2f))
+        using (var b = new SolidBrush(green ? Color.FromArgb(255, 48, 54, 66) : Color.FromArgb(38, 255, 255, 255)))
+            g.FillPath(b, trackPath);
+
+        if (np.HasTimeline && np.Duration > TimeSpan.Zero)
+        {
+            var progress = MF.Clamp((float)(np.Position.TotalSeconds / np.Duration.TotalSeconds), 0f, 1f);
+            if (progress > 0f)
+            {
+                var fillW = Math.Max(barRect.Height, barRect.Width * progress);
+                var fillRect = new RectangleF(barRect.X, barRect.Y, Math.Min(barRect.Width, fillW), barRect.Height);
+                using (var fillPath = RoundRect(fillRect, barRect.Height / 2f))
+                using (var b = new SolidBrush(Theme.Accent))
+                    g.FillPath(b, fillPath);
+            }
+            using (var b = new SolidBrush(C_Muted))
+            using (var fmt = EllipsisFormat())
+                g.DrawString(Fmt(np.Position), VinylSmallFont(s), b, timePosRect, fmt);
+            using (var b = new SolidBrush(C_Muted))
+            using (var fmt = EllipsisFormat(StringAlignment.Far))
+                g.DrawString(Fmt(np.Duration), VinylSmallFont(s), b, timeDurRect, fmt);
+        }
+
+        if (!string.IsNullOrWhiteSpace(np.NextTitle))
+        {
+            var suffix = np.QueueCount > 1 ? "（队列 " + np.QueueCount + "）" : "";
+            using (var b = new SolidBrush(C_Muted))
+            using (var fmt = EllipsisFormat())
+                g.DrawString("下一首：" + np.NextTitle + suffix, VinylSmallFont(s), b, nextRect, fmt);
         }
     }
 

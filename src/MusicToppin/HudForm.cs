@@ -57,6 +57,8 @@ internal sealed class HudForm : Form
     private bool _compact;
     private bool _ring;
     private bool _vinyl;
+    private Bitmap _coverBmp;
+    private VinylPeekDirection _vinylDir = VinylPeekDirection.TopRight;
     private int _ringSide = 1;
     private bool _ringReverse;
     private bool _classicLeft;
@@ -203,6 +205,22 @@ internal sealed class HudForm : Form
         if (_vinyl == vinyl) return;
         _vinyl = vinyl;
         Render();
+    }
+
+    public void SetVinylCover(Bitmap cover)
+    {
+        var old = _coverBmp;
+        _coverBmp = cover;
+        if (old != null && !ReferenceEquals(old, cover)) old.Dispose();
+        if (_vinyl) Render();
+    }
+
+    public void SetVinylDirection(VinylPeekDirection dir)
+    {
+        if (dir == VinylPeekDirection.Auto) dir = VinylPeekDirection.TopRight;
+        if (_vinylDir == dir) return;
+        _vinylDir = dir;
+        if (_vinyl && _coverBmp != null) Render();
     }
 
     public bool IsVinyl
@@ -417,7 +435,7 @@ internal sealed class HudForm : Form
 
             if (_vinyl)
             {
-                vinylLayout = HudRenderer.MeasureVinyl(s);
+                vinylLayout = HudRenderer.MeasureVinyl(s, _green);
                 width = vinylLayout.Width;
                 height = vinylLayout.Height;
                 _layout = null;
@@ -451,7 +469,10 @@ internal sealed class HudForm : Form
                 g.Clear(Color.Transparent);
                 if (_vinyl)
                 {
-                    HudRenderer.DrawVinyl(g, s, _state, vinylLayout, _green);
+                    if (_coverBmp != null)
+                        HudRenderer.DrawVinylPeek(g, s, _state, _coverBmp, _vinylDir, vinylLayout, _green);
+                    else
+                        HudRenderer.DrawVinyl(g, s, _state, vinylLayout, _green);
                 }
                 else if (_ring)
                 {
@@ -707,6 +728,7 @@ internal sealed class HudForm : Form
             _measureG.Dispose();
             _measureBmp.Dispose();
             if (_bmp != null) _bmp.Dispose();
+            if (_coverBmp != null) { _coverBmp.Dispose(); _coverBmp = null; }
         }
         base.Dispose(disposing);
     }

@@ -41,6 +41,11 @@ internal sealed class TrayApp : ApplicationContext
     private LocalAudioServer _localAudioServer;
     private LocalLibraryForm _localLibraryForm;
     private ToolStripMenuItem _itemLocalLibraryMenu;
+    private readonly VinylCoverCache _coverCache = new VinylCoverCache();
+    private string _coverKey = "";
+    private int _coverGeneration;
+    private int _coverNonce;
+    private volatile byte[] _coverBytes;
     private QuickControlPanel _quickPanel;
     private readonly TrayClickState _trayClickState = new TrayClickState();
     private IMessageFilter _trayClickFilter;
@@ -160,6 +165,7 @@ internal sealed class TrayApp : ApplicationContext
             var clamped = ClampToWorkArea(_hud.Bounds);
             _hud.Location = clamped.Location;
             UpdateRingSide();
+            UpdateVinylDirection();
 
             // 环状方向可能改变窗口尺寸，再夹一次
             if (_hud.IsRing) _hud.Location = ClampToWorkArea(_hud.Bounds).Location;
@@ -283,6 +289,7 @@ internal sealed class TrayApp : ApplicationContext
         styleMenu.DropDownItems.Add(_itemRing);
         styleMenu.DropDownItems.Add(_itemOverwatch);
         styleMenu.DropDownItems.Add(_itemVinyl);
+        styleMenu.DropDownItems.Add(BuildVinylDirectionMenu());
         styleMenu.DropDownItems.Add(BuildLyricsThemeMenu());
         styleMenu.DropDownItems.Add(BuildAlignMenu());
         _itemLyricsEnabled = new ToolStripMenuItem("浏览器源显示歌词（极简除外）", null, (_, _) => ToggleLyricsEnabled()) { Checked = _settings.LyricsEnabled };
@@ -480,6 +487,7 @@ internal sealed class TrayApp : ApplicationContext
             _anchor = _settings.Anchor ?? "";
             _service = new NowPlayingService();
             _service.Updated += np => _ui.Post(_ => Apply(np), null);
+            _service.ThumbnailUpdated += OnExternalThumbnail;
         }
 
         ApplyTheme();
@@ -1381,6 +1389,7 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             UpdateRingSide();
+            UpdateVinylDirection();
             _hud.Render();
 
             var area = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
@@ -1788,7 +1797,162 @@ internal sealed class TrayApp : ApplicationContext
 
         _service.SetOwnPlayback(np);
         UpdateLyrics(song);
+        UpdateOwnCover(song);
         RefreshOverlaySnapshot();
+    }
+
+    private ToolStripMenuItem BuildVinylDirectionMenu()
+    {
+        var menu = new ToolStripMenuItem("黑胶探出方向（仅黑胶卡片）");
+        var labels = new[] { "自动（按屏幕象限，默认）", "左上", "右上", "左下", "右下" };
+        var items = new ToolStripMenuItem[labels.Length];
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var mode = i;
+            var item = new ToolStripMenuItem(labels[i], null, (_, _) =>
+            {
+                _settings.VinylPeekDirection = mode;
+                _settings.Save();
+                UpdateVinylDirection();
+                RefreshOverlaySnapshot();
+            });
+            items[i] = item;
+            menu.DropDownItems.Add(item);
+        }
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add(new ToolStripMenuItem("浏览器源 URL 参数：?vinylDir=tl|tr|bl|br") { Enabled = false });
+        menu.DropDownOpening += (_, _) =>
+        {
+            for (var i = 0; i < items.Length; i++) items[i].Checked = _settings.VinylPeekDirection == i;
+        };
+        return menu;
+    }
+
+    private void UpdateVinylDirection()
+    {
+        if (_hud == null || _hud.IsDisposed) return;
+        var setting = VinylCover.ClampSetting(_settings.VinylPeekDirection);
+        var area = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
+        try
+        {
+            if (_hud.IsHandleCreated) area = Screen.FromRectangle(_hud.Bounds).WorkingArea;
+        }
+        catch { }
+
+        var dir = VinylCover.ResolveDesktopDirection(
+            setting,
+            _hud.Left, _hud.Top, _hud.Width, _hud.Height,
+            area.Left, area.Top, area.Width, area.Height);
+        _hud.SetVinylDirection(dir);
+    }
+
+    private void ClearCover()
+    {
+        _coverGeneration++;
+        _coverKey = "";
+        _coverBytes = null;
+        _coverNonce = 0;
+        if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+    }
+
+    private void ApplyCoverBytes(int generation, string key, byte[] pngBytes)
+    {
+        if (_exiting || generation != _coverGeneration || !string.Equals(key, _coverKey, StringComparison.Ordinal)) return;
+        if (pngBytes == null || pngBytes.Length == 0)
+        {
+            _coverBytes = null;
+            _coverNonce = 0;
+            if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+            RefreshOverlaySnapshot();
+            return;
+        }
+
+        var bmp = VinylCoverBitmap.DecodeBitmap(pngBytes);
+        if (bmp == null)
+        {
+            _coverBytes = null;
+            _coverNonce = 0;
+            if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+            RefreshOverlaySnapshot();
+            return;
+        }
+
+        _coverBytes = pngBytes;
+        _coverNonce++;
+        if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(bmp);
+        else bmp.Dispose();
+        RefreshOverlaySnapshot();
+    }
+
+    private void UpdateOwnCover(ResolvedSong song)
+    {
+        if (song == null || string.IsNullOrWhiteSpace(song.CoverUrl))
+        {
+            if (!string.IsNullOrEmpty(_coverKey) || _coverBytes != null || _coverNonce != 0)
+                ClearCover();
+            return;
+        }
+
+        var key = "url:" + song.CoverUrl.Trim();
+        if (string.Equals(key, _coverKey, StringComparison.Ordinal)) return;
+
+        // 切歌立刻清掉旧封面，避免「新歌名配旧封面」闪帧
+        _coverKey = key;
+        var generation = ++_coverGeneration;
+        _coverBytes = null;
+        _coverNonce = 0;
+        if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+
+        byte[] cached;
+        if (_coverCache.TryGet(key, out cached))
+        {
+            ApplyCoverBytes(generation, key, cached);
+            return;
+        }
+
+        if (_coverCache.IsNegativelyCached(key, DateTime.UtcNow)) return;
+
+        var url = song.CoverUrl.Trim();
+        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+        {
+            var raw = VinylCover.DownloadImageBytes(url);
+            var png = VinylCoverBitmap.NormalizeToSquarePng(raw);
+            if (png != null) _coverCache.Put(key, png);
+            else _coverCache.MarkFailed(key, DateTime.UtcNow);
+
+            _ui.Post(__ => ApplyCoverBytes(generation, key, png), null);
+        });
+    }
+
+    private void OnExternalThumbnail(string trackKey, byte[] rawBytes)
+    {
+        _ui.Post(_ =>
+        {
+            if (_exiting || HasOwnPlayback) return;
+            if (string.IsNullOrEmpty(trackKey) || rawBytes == null || rawBytes.Length == 0)
+            {
+                // 切歌开始 / SMTC 无缩略图：立刻清空旧封面
+                if (!string.IsNullOrEmpty(_coverKey) || _coverBytes != null || _coverNonce != 0)
+                {
+                    ClearCover();
+                    RefreshOverlaySnapshot();
+                }
+                return;
+            }
+
+            var key = "smtc:" + trackKey;
+            _coverKey = key;
+            var generation = ++_coverGeneration;
+            _coverBytes = null;
+            _coverNonce = 0;
+            if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+
+            System.Threading.ThreadPool.QueueUserWorkItem(__ =>
+            {
+                var png = VinylCoverBitmap.NormalizeToSquarePng(rawBytes);
+                _ui.Post(___ => ApplyCoverBytes(generation, key, png), null);
+            });
+        }, null);
     }
 
     private void UpdateLyrics(ResolvedSong song)
@@ -1840,6 +2004,7 @@ internal sealed class TrayApp : ApplicationContext
         _queue.ClearCurrent();
         try { if (_player != null) _ = _player.StopAsync(); } catch { }
         LyricsService.Clear();
+        ClearCover();
         if (!keepDisplayed && _service != null) _service.SetOwnPlayback(null);
         UpdateQueueMenu();
         UpdateDefaultPlaylistMenu();
@@ -5183,6 +5348,8 @@ internal sealed class TrayApp : ApplicationContext
             BeatCount = _beatTracker != null && _settings.BeatSync ? _beatTracker.BeatCount : 0,
             LyricsTheme = _settings.LyricsTheme ?? "siamese",
             LyricsEnabled = _settings.LyricsEnabled,
+            CoverNonce = _coverNonce,
+            VinylDir = VinylCover.DirectionCode(VinylCover.ResolveBrowserDirection("", VinylCover.ClampSetting(_settings.VinylPeekDirection))),
             LyricFontScale = _settings.LyricFontScale,
             LyricWidth = _settings.LyricWidth,
             LyricRadius = _settings.LyricRadius,
@@ -5246,6 +5413,7 @@ internal sealed class TrayApp : ApplicationContext
         if (_overlay == null)
         {
             _overlay = new OverlayServer(BuildOverlayState);
+            _overlay.CoverProvider = () => _coverBytes;
         }
 
         if (!_overlay.Start(_settings.OverlayPort))
@@ -6559,6 +6727,7 @@ internal sealed class TrayApp : ApplicationContext
                 }
             }
             if (!_hud.Visible) ShowHud();
+            UpdateVinylDirection();
             _hud.SetState(_latest, animate: false);
             if (_settings.Anchor == "top" && _settings.X < 0 && _settings.Y < 0)
                 MoveHudTo("top", fromUser: false);
@@ -6580,6 +6749,7 @@ internal sealed class TrayApp : ApplicationContext
             var clamped = ClampToWorkArea(_hud.Bounds);
             _hud.Location = clamped.Location;
             UpdateRingSide();
+            UpdateVinylDirection();
             if (_hud.IsRing) _hud.Location = ClampToWorkArea(_hud.Bounds).Location;
         }
     }

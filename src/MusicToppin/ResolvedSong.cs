@@ -14,4 +14,6 @@ internal sealed class ResolvedSong
     public string TrackId = "";
     /// <summary>本地音频文件绝对路径（仅本地曲库播放时填充，用于读取同名 .lrc）。</summary>
     public string LocalPath = "";
+    /// <summary>专辑封面图 URL（仅黑胶卡片样式使用；空 = 回退经典黑胶）。</summary>
+    public string CoverUrl = "";
 }

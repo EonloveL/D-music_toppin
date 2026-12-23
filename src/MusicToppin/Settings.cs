@@ -97,6 +97,8 @@ internal sealed class AppSettings
     public bool LocalFallbackExplicitPlatform;
     /// <summary>扫描本地目录时是否包含子文件夹（默认开启）。</summary>
     public bool LocalLibraryIncludeSubdirs = true;
+    /// <summary>黑胶斜探方向：0=自动（默认），1=左上，2=右上，3=左下，4=右下。</summary>
+    public int VinylPeekDirection;
     /// <summary>已添加的本地音乐文件夹（以 '|' 分隔存储）。</summary>
     public string LocalLibraryFoldersRaw = "";
 
@@ -326,6 +328,7 @@ internal sealed class AppSettings
                 s.LocalLibraryMode = Math.Max(0, Math.Min(2, ReadInt(key, "LocalLibraryMode", 0)));
                 s.LocalFallbackExplicitPlatform = ReadInt(key, "LocalFallbackExplicitPlatform", 0) == 1;
                 s.LocalLibraryIncludeSubdirs = ReadInt(key, "LocalLibraryIncludeSubdirs", 1) == 1;
+                s.VinylPeekDirection = Math.Max(0, Math.Min(4, ReadInt(key, "VinylPeekDirection", 0)));
                 s.LocalLibraryFoldersRaw = ReadString(key, "LocalLibraryFoldersRaw", "");
                 s.TaskbarLyricsEnabled = ReadInt(key, "TaskbarLyricsEnabled", 0) == 1;
                 s.TaskbarLyricsMonitor = Math.Max(0, Math.Min(2, ReadInt(key, "TaskbarLyricsMonitor", 0)));
@@ -524,6 +527,7 @@ internal sealed class AppSettings
                 WriteInt(key, "LocalLibraryMode", Math.Max(0, Math.Min(2, LocalLibraryMode)));
                 WriteInt(key, "LocalFallbackExplicitPlatform", LocalFallbackExplicitPlatform ? 1 : 0);
                 WriteInt(key, "LocalLibraryIncludeSubdirs", LocalLibraryIncludeSubdirs ? 1 : 0);
+                WriteInt(key, "VinylPeekDirection", Math.Max(0, Math.Min(4, VinylPeekDirection)));
                 WriteString(key, "LocalLibraryFoldersRaw", LocalLibraryFoldersRaw ?? "");
                 WriteInt(key, "TaskbarLyricsEnabled", TaskbarLyricsEnabled ? 1 : 0);
                 WriteInt(key, "TaskbarLyricsMonitor", TaskbarLyricsMonitor);

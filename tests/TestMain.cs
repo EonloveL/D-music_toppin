@@ -28,6 +28,7 @@ namespace MusicToppin.Tests
             UiScrollMathTests.Run();
             BlacklistTests.Run();
             LocalLibraryTests.Run();
+            VinylCoverTests.Run();
             return TestRun.Summarize();
         }
     }
