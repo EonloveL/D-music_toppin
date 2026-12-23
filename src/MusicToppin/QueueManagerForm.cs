@@ -54,9 +54,10 @@ internal sealed class QueueManagerForm : Form
         _list.Columns.Add("置顶", 44);
         UiTheme.StyleListView(_list);
 
-        // 歌曲列弹性伸缩铺满剩余客户宽度：最小窗口下也能完整显示「平台」「置顶」列，不出现横向裁切
-        _list.HandleCreated += (_, _) => FitLastColumnWidth();
-        _list.ClientSizeChanged += (_, _) => FitLastColumnWidth();
+        // 歌曲列弹性伸缩铺满剩余客户宽度：延迟一帧合并收口，避免自绘滚动条显隐/Dock 过程中按中间宽度计算导致末列被裁
+        _list.HandleCreated += (_, _) => ScheduleFitColumns();
+        _list.ClientSizeChanged += (_, _) => ScheduleFitColumns();
+        _list.Resize += (_, _) => ScheduleFitColumns();
 
         var listWrap = new Panel
         {
@@ -169,6 +170,24 @@ internal sealed class QueueManagerForm : Form
     }
 
     private bool _adjustingColumns;
+
+    private bool _fitPending;
+
+    private void ScheduleFitColumns()
+    {
+        FitLastColumnWidth();
+        if (_fitPending || IsDisposed || !IsHandleCreated) return;
+        _fitPending = true;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                _fitPending = false;
+                if (!IsDisposed) FitLastColumnWidth();
+            }));
+        }
+        catch { _fitPending = false; }
+    }
 
     private void FitLastColumnWidth()
     {

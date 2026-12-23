@@ -18,6 +18,7 @@ internal sealed class BlacklistForm : Form
     private readonly Label _statusLabel;
     private readonly Panel _emptyState;
     private bool _adjustingCols;
+    private bool _fitPending;
 
     public BlacklistForm(SongBlacklist blacklist, Action onChanged, Func<int> cleanQueue)
     {
@@ -104,8 +105,9 @@ internal sealed class BlacklistForm : Form
         _list.Columns.Add("内容", 360);
         _list.Columns.Add("适用平台", 100);
         UiTheme.StyleListView(_list);
-        _list.HandleCreated += (_, _) => FitColumns();
-        _list.ClientSizeChanged += (_, _) => FitColumns();
+        _list.HandleCreated += (_, _) => ScheduleFitColumns();
+        _list.ClientSizeChanged += (_, _) => ScheduleFitColumns();
+        _list.Resize += (_, _) => ScheduleFitColumns();
 
         _emptyState = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Surface, Visible = false };
         _emptyState.Controls.Add(new Label
@@ -197,6 +199,22 @@ internal sealed class BlacklistForm : Form
         btn.Margin = new Padding(0, 0, 8, 0);
         btn.Click += (_, _) => onClick();
         return btn;
+    }
+
+    private void ScheduleFitColumns()
+    {
+        FitColumns();
+        if (_fitPending || IsDisposed || !IsHandleCreated) return;
+        _fitPending = true;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                _fitPending = false;
+                if (!IsDisposed) FitColumns();
+            }));
+        }
+        catch { _fitPending = false; }
     }
 
     private void FitColumns()

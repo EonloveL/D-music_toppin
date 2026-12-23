@@ -48,6 +48,8 @@ namespace MusicToppin.Tests
                 "parse: 点歌 LOCAL 晴天");
             TestRun.Check(!SongRequestParser.TryParse("local 是什么意思", "u", 1, out req),
                 "parse: 裸 local 英文闲聊不触发");
+            TestRun.Check(!SongRequestParser.TryParse("点歌 local：", "u", 1, out req),
+                "parse: 点歌 local： 空内容不当作关键词 local 去搜");
             TestRun.Check(!SongRequestParser.TryParse("本地 天气不错", "u", 1, out req),
                 "parse: 裸 本地 不触发");
 

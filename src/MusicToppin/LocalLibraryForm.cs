@@ -24,6 +24,7 @@ internal sealed class LocalLibraryForm : Form
     private CancellationTokenSource _scanCts;
     private List<LocalTrack> _allTracks = new List<LocalTrack>();
     private bool _adjustingCols;
+    private bool _fitPending;
 
     public LocalLibraryForm(
         LocalLibrary library,
@@ -139,8 +140,9 @@ internal sealed class LocalLibraryForm : Form
         _trackList.Columns.Add("歌手", 160);
         _trackList.Columns.Add("所在目录", 280);
         UiTheme.StyleListView(_trackList);
-        _trackList.HandleCreated += (_, _) => FitColumns();
-        _trackList.ClientSizeChanged += (_, _) => FitColumns();
+        _trackList.HandleCreated += (_, _) => ScheduleFitColumns();
+        _trackList.ClientSizeChanged += (_, _) => ScheduleFitColumns();
+        _trackList.Resize += (_, _) => ScheduleFitColumns();
 
         _emptyState = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Surface, Visible = false };
         _emptyState.Controls.Add(new Label
@@ -186,6 +188,22 @@ internal sealed class LocalLibraryForm : Form
 
         ReloadFolders();
         ReloadTracks();
+    }
+
+    private void ScheduleFitColumns()
+    {
+        FitColumns();
+        if (_fitPending || IsDisposed || !IsHandleCreated) return;
+        _fitPending = true;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                _fitPending = false;
+                if (!IsDisposed) FitColumns();
+            }));
+        }
+        catch { _fitPending = false; }
     }
 
     private void FitColumns()

@@ -13,7 +13,7 @@ namespace MusicToppin;
 /// </summary>
 internal sealed class UiListView : ListView
 {
-    private const int SB_VERT = 1;
+    private const int SB_BOTH = 3;
     private const int WM_PAINT = 0x000F;
     private const int WM_SIZE = 0x0005;
     private const int WM_WINDOWPOSCHANGED = 0x0047;
@@ -71,8 +71,8 @@ internal sealed class UiListView : ListView
     public void HideNativeScrollBars()
     {
         if (!IsHandleCreated || IsDisposed) return;
-        // 只隐藏纵向原生滚动条；横向由列宽收口及 LiveConsoleForm 自身 SB_HORZ 逻辑管理
-        try { ShowScrollBar(Handle, SB_VERT, false); } catch { }
+        // 隐藏原生纵/横滚动条：滚轮已由 WndProc 的 WM_MOUSEWHEEL 手动按行驱动，不依赖原生滚动条可见性
+        try { ShowScrollBar(Handle, SB_BOTH, false); } catch { }
     }
 
     public void ScrollToTopIndex(int targetTop)
