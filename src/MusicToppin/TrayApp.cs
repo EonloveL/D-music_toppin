@@ -4138,12 +4138,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return -1;
     }
 
-    private void PersistBlacklist()
+    private bool PersistBlacklist()
     {
-        if (!_blacklist.SaveToFile())
-        {
-            ShowToast("黑名单已在本次运行中修改，但写入 blacklist.txt 失败（重启后可能丢失更改）", 3600, true);
-        }
+        if (_blacklist.SaveToFile()) return true;
+        // 保存失败只弹这一条完整警告，调用方不再追加成功 Toast 把警告关掉
+        ShowToast("黑名单规则本次运行已生效，但保存到 blacklist.txt 失败（重启后将恢复原名单）", 4200, true);
+        return false;
     }
 
     private void HandleBlacklistedQueueItemFeedback(QueueItem item, string reason, string sourceTag)
@@ -4209,9 +4209,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 if (res.Duplicate) { ShowToast("这首歌已在黑名单中"); return; }
                 if (res.Added)
                 {
-                    PersistBlacklist();
+                    var savedExact = PersistBlacklist();
                     _blacklistForm?.Reload();
-                    ShowToast("已按精确 ID 加入黑名单（不切断当前播放）：" + _activeSong.Title);
+                    if (savedExact) ShowToast("已按精确 ID 加入黑名单（不切断当前播放）：" + _activeSong.Title);
                 }
                 else if (!string.IsNullOrEmpty(res.Error))
                 {
@@ -4240,9 +4240,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (res.Duplicate) { ShowToast("这首歌已在黑名单中"); return; }
         if (res.Added)
         {
-            PersistBlacklist();
+            var savedTitle = PersistBlacklist();
             _blacklistForm?.Reload();
-            ShowToast("已按歌名加入黑名单（不切断当前播放）：" + title);
+            if (savedTitle) ShowToast("已按歌名加入黑名单（不切断当前播放）：" + title);
         }
         else if (!string.IsNullOrEmpty(res.Error))
         {
@@ -4266,9 +4266,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             ShowToast(res.Error, 2800, true);
             return; // 加黑规则无效/失败时绝不移除队列项、不假报成功
         }
+        var savedItem = true;
         if (res.Added || res.Duplicate)
         {
-            PersistBlacklist();
+            savedItem = PersistBlacklist();
             _blacklistForm?.Reload();
         }
         var removedOk = false;
@@ -4278,9 +4279,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (pos > 0) removedOk = _queue.RemoveAt(pos) != null;
             UpdateQueueMenu();
         }
-        ShowToast(res.Duplicate
-            ? (removedOk ? "已在黑名单中，已将该待播项移出队列" : "这首歌已在黑名单中")
-            : (removeFromQueue ? (removedOk ? "已加入黑名单并移出待播队列" : "已加入黑名单") : "已加入黑名单"));
+        if (savedItem)
+        {
+            ShowToast(res.Duplicate
+                ? (removedOk ? "已在黑名单中，已将该待播项移出队列" : "这首歌已在黑名单中")
+                : (removeFromQueue ? (removedOk ? "已加入黑名单并移出待播队列" : "已加入黑名单") : "已加入黑名单"));
+        }
     }
 
     private void ShowLiveStatus()
