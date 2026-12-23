@@ -441,7 +441,7 @@ Uninstall.exe /S                                      静默卸载
 ## 仓库
 
 - 源码：https://github.com/EonloveL/D-music_toppin
-- 计划：[V2 点歌姬架构评估](docs/v2-architecture.md)（含 BV 点播的可行性与方案对比）
+- 计划：[后续功能路线与需求池（Roadmap）](docs/roadmap.md)（下一批次排期、候选功能与已否决/搁置清单）、[V2 点歌姬架构评估](docs/v2-architecture.md)（含 BV 点播的可行性与方案对比）
 - 发布：GitHub Releases（内置更新器默认指向本仓库的 `releases/latest`）
 
 首次克隆后直接跑 `build.ps1` 即可：脚本会自动下载 Roslyn 编译器与 .NET Framework 引用程序集（约 45 MB，仅首次）。
@@ -518,6 +518,7 @@ toolchain.ps1           编译器与引用程序集定位
 docs/code-review-v1.md  V1 三轮独立评审与修复记录
 docs/v2-danmaku.md      B 站弹幕协议笔记（S2）
 docs/v2-sources.md      曲源与登录：接口、可行性与候选平台
+docs/roadmap.md         后续功能路线、需求池与排期（含已否决/搁置清单）
 ```
 
 ## 命令行
@@ -581,6 +582,7 @@ Uninstall.exe /S                              静默卸载
 播放依赖 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 安装）。「点歌播放设备」需要较新的 WebView2（Chromium 110+）；旧运行时会提示设备不可用，但点歌播放本身不受影响。不用点歌功能时不会加载它，纯显示模式仍是 **约 858.5 KB / 25–33 MB** 的轻量形态（弹幕 brotli 解码库约 +1.3 MB 只在安装包里）。
 ## 下一步（V2）
 
+- **最新功能排期与用户拍板规划**：[docs/roadmap.md](docs/roadmap.md)（下一批次组合：列表深色滚动条、禁歌黑名单、本地曲库点歌；抖音弹幕获取往后搁置）
 - S3 剩余：Apple Music（只有试听）；酷狗/酷我按需求先不做，见 [docs/v2-sources.md](docs/v2-sources.md)
 - 跨平台路线（v2 之后）：先抽 Core 类库 + 平台接口，Linux 用 MPRIS，macOS 用 MediaRemote/AppleScript；任务栏/Dock 歌词条按平台适配（macOS Dock 不支持内嵌，改用菜单栏/悬浮条）
 
