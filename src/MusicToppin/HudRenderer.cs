@@ -508,6 +508,16 @@ internal static class HudRenderer
     }
 
     /// <summary>黑胶卡片绘制（无封面经典回退）：圆盘按播放进度旋转，颜色跟随主题与背景透明度设置。</summary>
+    private static void FillGreenOpaque(Graphics g, int width, int height)
+    {
+        // AntiAlias 下填整数矩形会让顶行/左列边缘采样只有 50% 覆盖（alpha=128/64），切 None 并外扩 1px 确保纯绿 A=255
+        var prev = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.None;
+        using (var bg = new SolidBrush(Color.FromArgb(255, 0, 255, 0)))
+            g.FillRectangle(bg, -1, -1, width + 2, height + 2);
+        g.SmoothingMode = prev;
+    }
+
     public static void DrawVinyl(Graphics g, float s, NowPlaying np, VinylLayout l, bool green)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -515,8 +525,7 @@ internal static class HudRenderer
 
         if (green)
         {
-            using (var bg = new SolidBrush(Color.FromArgb(255, 0, 255, 0)))
-                g.FillRectangle(bg, 0, 0, l.Width, l.Height);
+            FillGreenOpaque(g, l.Width, l.Height);
         }
 
         var opacity = MF.Clamp(Theme.CardOpacity, 0.05f, 1f);
@@ -646,8 +655,7 @@ internal static class HudRenderer
 
         if (green)
         {
-            using (var bg = new SolidBrush(Color.FromArgb(255, 0, 255, 0)))
-                g.FillRectangle(bg, 0, 0, l.Width, l.Height);
+            FillGreenOpaque(g, l.Width, l.Height);
         }
 
         // 1) 后层：黑胶唱片圆盘（随 np.Position 旋转，暂停即停转）
@@ -697,27 +705,9 @@ internal static class HudRenderer
         using (var b = new SolidBrush(Color.FromArgb(255, 10, 12, 16)))
             g.FillEllipse(b, cx - labelR * 0.14f, cy - labelR * 0.14f, labelR * 0.28f, labelR * 0.28f);
 
-        // 2) 非绿幕模式下在圆盘上叠一层克制的封套接触内阴影（严格裁剪在圆盘内部，绝不外溢脏黑影）
+        // 2) 前层：正立圆角方形专辑封套（不旋转）
         var sleeve = ToRectF(geo.Sleeve);
         var sleeveRadius = 14f * s;
-        if (!green)
-        {
-            using (var oldClip = g.Clip)
-            using (var discClip = new GraphicsPath())
-            {
-                discClip.AddEllipse(disc);
-                g.SetClip(discClip, CombineMode.Intersect);
-                var shOffsetX = geo.DiscOnLeft ? -4f * s : 4f * s;
-                var shOffsetY = geo.DiscOnTop ? -4f * s : 4f * s;
-                var shRect = new RectangleF(sleeve.X + shOffsetX, sleeve.Y + shOffsetY, sleeve.Width, sleeve.Height);
-                using (var shPath = RoundRect(shRect, sleeveRadius))
-                using (var shBrush = new SolidBrush(Color.FromArgb(115, 0, 0, 0)))
-                    g.FillPath(shBrush, shPath);
-                g.Clip = oldClip;
-            }
-        }
-
-        // 3) 前层：正立圆角方形专辑封套（不旋转）
         using (var sleevePath = RoundRect(sleeve, sleeveRadius))
         {
             using (var oldClip = g.Clip)
@@ -730,6 +720,26 @@ internal static class HudRenderer
                 else
                 {
                     using (var fb = new SolidBrush(C_CardOpaque)) g.FillPath(fb, sleevePath);
+                }
+                // 封套内侧接触阴影：画完封面后裁剪在封套路径内、沿靠圆盘的内边缘轻压暗，与浏览器 inset 阴影一致（不外溢脏黑影）
+                if (!green)
+                {
+                    for (var k = 0; k < 4; k++)
+                    {
+                        var alpha = 34 - k * 7;
+                        // 画靠封套内侧的窄边矩形（严格裁剪在 sleevePath 内）
+                        var edgeRectX = geo.DiscOnLeft
+                            ? new RectangleF(sleeve.X + k * 1.5f * s, sleeve.Y, 1.6f * s, sleeve.Height)
+                            : new RectangleF(sleeve.Right - (k + 1) * 1.5f * s, sleeve.Y, 1.6f * s, sleeve.Height);
+                        var edgeRectY = geo.DiscOnTop
+                            ? new RectangleF(sleeve.X, sleeve.Y + k * 1.5f * s, sleeve.Width, 1.6f * s)
+                            : new RectangleF(sleeve.X, sleeve.Bottom - (k + 1) * 1.5f * s, sleeve.Width, 1.6f * s);
+                        using (var eb = new SolidBrush(Color.FromArgb(alpha, 0, 0, 0)))
+                        {
+                            g.FillRectangle(eb, edgeRectX);
+                            g.FillRectangle(eb, edgeRectY);
+                        }
+                    }
                 }
                 g.Clip = oldClip;
             }

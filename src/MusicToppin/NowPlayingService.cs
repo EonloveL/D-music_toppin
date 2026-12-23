@@ -37,6 +37,7 @@ internal sealed class NowPlayingService : IDisposable
     private int _playedCount;
 
     private NowPlaying? _own;
+    private bool _wasOwnPlayback;
     private SourceKind _activeKind = SourceKind.None;
     private SourceKind _candidateKind = SourceKind.None;
     private int _candidateHits;
@@ -100,12 +101,20 @@ internal sealed class NowPlayingService : IDisposable
             var own = _own;
             if (own != null)
             {
+                _wasOwnPlayback = true;
                 ResetEstimatedClock();
                 // 先更新持久化历史，再直接发布自家快照：
                 // 自家快照已经带会话历史，避免切歌第一帧被旧历史覆盖
                 UpdateHistory(own.Value.Title, own.Value.Artist);
                 if (generation == _pollGeneration) Publish(own.Value);
                 return;
+            }
+
+            if (_wasOwnPlayback)
+            {
+                // 刚从本应用播放切回外部 SMTC：外部曲可能未变（_propsDirty=false），强制重读一次封面避免一直无封面圆盘
+                _wasOwnPlayback = false;
+                _smtc.ForceRefreshThumbnail();
             }
 
             var smtc = await _smtc.ReadAsync();

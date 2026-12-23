@@ -608,7 +608,8 @@ internal sealed class WebView2Player : IDisposable
                 var failed = Failed;
                 if (failed != null)
                 {
-                    try { failed("音频加载失败（直链可能已过期，或这一条需要登录 B 站）"); }
+                    var isLocalAudio = !string.IsNullOrEmpty(_current.LocalPath);
+                    try { failed(isLocalAudio ? "本地音频播放失败（文件可能已被移动、删除或格式不受支持）" : "音频加载失败（直链可能已过期，或这一条需要登录 B 站）"); }
                     catch (Exception ex) { Logger.Write("player failed handler: " + ex.Message); }
                 }
 

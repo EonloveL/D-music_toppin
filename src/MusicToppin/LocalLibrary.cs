@@ -203,7 +203,17 @@ internal sealed class LocalLibrary
             try { subDirs = Directory.GetDirectories(cur); }
             catch { continue; }
 
-            for (var i = 0; i < subDirs.Length; i++) stack.Push(subDirs[i]);
+            for (var i = 0; i < subDirs.Length; i++)
+            {
+                // 跳过 junction / 目录符号链接（ReparsePoint），避免循环链接把同一文件重复索引几十次或触发云盘占位拉取
+                try
+                {
+                    var attr = File.GetAttributes(subDirs[i]);
+                    if ((attr & FileAttributes.ReparsePoint) != 0) continue;
+                }
+                catch { continue; }
+                stack.Push(subDirs[i]);
+            }
         }
     }
 
@@ -251,11 +261,34 @@ internal sealed class LocalLibrary
         var baseTitle = StripSuffix(normTitle);
         var hasSuffix = baseTitle.Length > 0 && baseTitle != normTitle;
 
-        // 1) 完全精确歌名匹配（原曲 1000）
+        // 1) 完全精确歌名匹配（原曲 1000；观众明确输入带「伴奏」的全名时也允许）
         if (normTitle == normQuery) return 1000;
 
-        // 2) 去括号后缀完全匹配（如查询 "晴天" 命中 "晴天 (Live)" → 860）
-        if (hasSuffix && baseTitle == normQuery) return 860;
+        // 伴奏 / 纯音乐过滤：观众没明确点伴奏时，绝不把无人声伴奏当原曲兜底播放
+        if (!QueryWantsInstrumental(normQuery) && IsInstrumentalCandidate(normTitle)) return 0;
+
+        // 1b) 查询自带版本说明（如 "晴天 Live"）与括号后缀吻合（"晴天 (Live)"）
+        if (hasSuffix)
+        {
+            var suffixText = GetTrailingSuffixContent(normTitle);
+            if (suffixText.Length > 0)
+            {
+                var versionQuery = baseTitle + " " + suffixText;
+                if (normQuery == versionQuery || normQuery == baseTitle + " " + suffixText.Replace(" ", ""))
+                    return IsLiveSuffix(suffixText) ? 910 : 880;
+                var compactQ = normQuery.Replace(" ", "");
+                var compactVer = (baseTitle + suffixText).Replace(" ", "");
+                if (compactQ.Length == compactVer.Length && compactQ == compactVer)
+                    return IsLiveSuffix(suffixText) ? 910 : 880;
+            }
+        }
+
+        // 2) 去括号后缀完全匹配：Live/现场优先于翻唱/DJ/Remix 等版本，但都在阈值之上作为无原曲时的次选
+        if (hasSuffix && baseTitle == normQuery)
+        {
+            var suffixText = GetTrailingSuffixContent(normTitle);
+            return IsLiveSuffix(suffixText) ? 860 : 800;
+        }
 
         // 3) 查询包含歌名 + 歌手（如 "晴天 周杰伦" 或 "周杰伦 晴天"）
         if (normArtist.Length > 0)
@@ -298,6 +331,46 @@ internal sealed class LocalLibrary
             if (!normArtist.Contains(tok)) return false;
         }
         return remTokens.Length > 0;
+    }
+
+    private static string GetTrailingSuffixContent(string normTitle)
+    {
+        var m = SuffixRegex.Match(normTitle ?? "");
+        return m.Success ? Normalize(m.Groups[1].Value) : "";
+    }
+
+    private static bool IsLiveSuffix(string suffixText)
+    {
+        if (string.IsNullOrEmpty(suffixText)) return false;
+        return suffixText.Contains("live") || suffixText.Contains("现场") || suffixText.Contains("演唱會") || suffixText.Contains("演唱会");
+    }
+
+    private static bool QueryWantsInstrumental(string normQuery)
+    {
+        return ContainsInstrumentalKeyword(normQuery);
+    }
+
+    private static bool ContainsInstrumentalKeyword(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return false;
+        return s.Contains("伴奏") || s.Contains("纯音乐") || s.Contains("消音") ||
+               s.Contains("instrumental") || s.Contains("karaoke");
+    }
+
+    private static bool IsInstrumentalCandidate(string normTitle)
+    {
+        if (string.IsNullOrEmpty(normTitle)) return false;
+        // 检查全部尾部括号段（处理「晴天 (Live) (伴奏)」这类多层尾缀），以及末尾「- 伴奏」非括号形式
+        var cur = normTitle;
+        for (var i = 0; i < 3; i++)
+        {
+            var m = SuffixRegex.Match(cur);
+            if (!m.Success) break;
+            if (ContainsInstrumentalKeyword(Normalize(m.Groups[1].Value))) return true;
+            cur = cur.Substring(0, m.Index).Trim();
+        }
+        return normTitle.EndsWith(" 伴奏") || normTitle.EndsWith("- 伴奏") || normTitle.EndsWith("纯音乐") ||
+               normTitle.EndsWith(" instrumental");
     }
 
     private static string StripSuffix(string normTitle)

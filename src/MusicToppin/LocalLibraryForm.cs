@@ -55,17 +55,16 @@ internal sealed class LocalLibraryForm : Form
         _folderList = new ListBox
         {
             Location = new Point(14, 30),
-            Size = new Size(566, 94),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+            Anchor = AnchorStyles.Top | AnchorStyles.Left
         };
         UiTheme.StyleListBox(_folderList, 22);
 
-        var addDirBtn = UiTheme.MakeButton("添加文件夹…", UiButtonKind.Secondary, new Size(134, 30), new Point(592, 30));
-        addDirBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var addDirBtn = UiTheme.MakeButton("添加文件夹…", UiButtonKind.Secondary, new Size(134, 30), new Point(0, 30));
+        addDirBtn.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         addDirBtn.Click += (_, _) => AddFolder();
 
-        var remDirBtn = UiTheme.MakeButton("移除选中目录", UiButtonKind.Danger, new Size(134, 30), new Point(592, 66));
-        remDirBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        var remDirBtn = UiTheme.MakeButton("移除选中目录", UiButtonKind.Danger, new Size(134, 30), new Point(0, 66));
+        remDirBtn.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         remDirBtn.Click += (_, _) => RemoveSelectedFolder();
 
         _includeSubdirs = new CheckBox
@@ -75,13 +74,28 @@ internal sealed class LocalLibraryForm : Form
             AutoSize = true,
             ForeColor = UiTheme.TextPrimary,
             BackColor = Color.Transparent,
-            Location = new Point(594, 104),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right
+            Anchor = AnchorStyles.Top | AnchorStyles.Left
         };
         _includeSubdirs.CheckedChanged += (_, _) => _saveFolders?.Invoke(new List<string>(_folders), _includeSubdirs.Checked);
 
         dirCard.Controls.AddRange(new Control[] { _folderList, addDirBtn, remDirBtn, _includeSubdirs });
+        // 统一由 Resize 按最终客户区尺寸排版（避免先加 Anchor 后 Dock 拉伸导致按钮被平移出界）
+        void LayoutDirCard()
+        {
+            var cw = dirCard.ClientSize.Width;
+            var ch = dirCard.ClientSize.Height;
+            if (cw <= 0 || ch <= 0) return;
+            var bx = Math.Max(160, cw - 14 - addDirBtn.Width);
+            addDirBtn.Location = new Point(bx, 30);
+            remDirBtn.Location = new Point(bx, 66);
+            _includeSubdirs.Location = new Point(bx + 2, 102);
+            var listW = Math.Max(80, bx - 14 - 10);
+            _folderList.SetBounds(14, 30, listW, Math.Max(40, ch - 30 - 8));
+        }
+        dirCard.Resize += (_, _) => LayoutDirCard();
+        dirCard.HandleCreated += (_, _) => LayoutDirCard();
         dirWrap.Controls.Add(dirCard);
+        LayoutDirCard();
 
         // 过滤栏
         var filterBar = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(16, 8, 16, 4), BackColor = UiTheme.Bg };
@@ -310,16 +324,18 @@ internal sealed class LocalLibraryForm : Form
             _trackList.Items.Clear();
             foreach (var t in _allTracks)
             {
+                var dirDisplay = Path.GetDirectoryName(t.Path);
+                if (string.IsNullOrEmpty(dirDisplay)) dirDisplay = t.Folder ?? "";
                 if (kw.Length > 0 &&
                     !LocalLibrary.Normalize(t.Title).Contains(kw) &&
                     !LocalLibrary.Normalize(t.Artist).Contains(kw) &&
-                    !LocalLibrary.Normalize(t.Folder).Contains(kw))
+                    !LocalLibrary.Normalize(dirDisplay).Contains(kw))
                 {
                     continue;
                 }
                 var row = new ListViewItem(t.Title);
                 row.SubItems.Add(t.Artist);
-                row.SubItems.Add(t.Folder);
+                row.SubItems.Add(dirDisplay);
                 row.Tag = t;
                 _trackList.Items.Add(row);
                 shown++;

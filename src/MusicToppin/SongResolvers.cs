@@ -15,8 +15,8 @@ internal static class SongResolvers
     public static bool LocalFallbackExplicitPlatform;
 
     // 仅供离线单元测试注入模拟在线解析器，生产环境为 null
-    internal static Func<SongRequest, ResolvedSong> OnlineNeteaseResolver;
-    internal static Func<SongRequest, ResolvedSong> OnlineQQResolver;
+    internal static Func<SongRequest, ResolvedSong> OnlineNeteaseResolver = null;
+    internal static Func<SongRequest, ResolvedSong> OnlineQQResolver = null;
 
     public static ResolvedSong Resolve(SongRequest request)
     {
@@ -128,8 +128,8 @@ internal static class SongResolvers
 
         var mode = Math.Max(0, Math.Min(2, LocalMode));
         var hasLocal = LocalLibrary != null && LocalLibrary.Count > 0 && !request.IsId;
-        if (mode == 2 && !request.IsId)
-            return PreviewLocal(request);
+        if (mode == 2)
+            return request.IsId ? null : PreviewLocal(request);
 
         if (mode == 1 && request.Source == SongSource.Auto && hasLocal)
         {

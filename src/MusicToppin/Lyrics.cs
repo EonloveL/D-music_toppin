@@ -41,6 +41,14 @@ internal static class LyricsParser
             }
 
             var text = DecodeTextAuto(bytes);
+            // 本地歌词文件常见行首缩进（空格/Tab），预处理去掉行首空白再交给严格 Parse，
+            // 保持全局 LyricsParser.Parse 的「行前空格不解析」契约与老测试不变。
+            if (!string.IsNullOrEmpty(text))
+            {
+                var parts = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+                for (var i = 0; i < parts.Length; i++) parts[i] = parts[i].TrimStart();
+                text = string.Join("\n", parts);
+            }
             return Parse(text);
         }
         catch (Exception ex)
@@ -172,7 +180,8 @@ internal static class LyricsService
     /// </summary>
     public static void SetLocalLyrics(string audioPath, string title, string artist)
     {
-        var key = string.IsNullOrWhiteSpace(audioPath) ? "" : "local:" + audioPath.Trim().ToLowerInvariant();
+        var key = string.IsNullOrWhiteSpace(audioPath) ? "" : LocalLyricKey(audioPath);
+        // key 仅做内容哈希指纹，避免 /lyrics/state 的 key 字段把本地音频绝对路径（含用户名）暴露出去
         lock (Sync)
         {
             if (key.Length > 0 && key == _key && _loading.Count == 0)
@@ -193,6 +202,17 @@ internal static class LyricsService
             _artist = artist ?? "";
             _lines = lines ?? new List<LyricLine>();
             _version++;
+        }
+    }
+
+    private static string LocalLyricKey(string audioPath)
+    {
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(audioPath.Trim().ToLowerInvariant()));
+            var sb = new StringBuilder("local:");
+            for (var i = 0; i < 12; i++) sb.Append(hash[i].ToString("x2"));
+            return sb.ToString();
         }
     }
 

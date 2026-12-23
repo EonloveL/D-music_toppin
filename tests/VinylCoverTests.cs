@@ -109,6 +109,29 @@ namespace MusicToppin.Tests
                           parsedJson["coverNonce"].AsInt == 7 &&
                           parsedJson["vinylDir"].AsString == "tl",
                 "overlay json: pageVersion=14, coverNonce, vinylDir valid");
+
+            // 9) 封面单调序号回归：反复「清空(0) → 有封面」绝不复用非零序号（防浏览器 400ms 轮询漏拉新图）
+            var seq = new CoverNonceSequence();
+            var seenNonZero = new HashSet<int>();
+            var lastActive = 0;
+            var allStrictlyIncreasing = true;
+            for (var i = 0; i < 100; i++)
+            {
+                // 模拟清空（对外 CoverNonce=0）与 400ms 内缓存命中立刻设置新封面
+                var nonce = seq.NextActiveNonce();
+                if (nonce <= lastActive || !seenNonZero.Add(nonce)) allStrictlyIncreasing = false;
+                lastActive = nonce;
+            }
+            TestRun.Check(allStrictlyIncreasing && lastActive == 100,
+                "cover nonce: 反复清空与快速重设时非零序号严格递增永不复用");
+
+            // 10) 默认歌单封面元数据传递回归（网易云 picUrl 与 QQ albummid 不再丢弃）
+            var nePl = Netease.ParsePlaylist("{\"playlist\":{\"name\":\"t\",\"tracks\":[{\"id\":12345,\"name\":\"晴天\",\"al\":{\"picUrl\":\"https://p1.music.126.net/cover/abc.jpg\"},\"artists\":[{\"name\":\"周杰伦\"}],\"duration\":200000}]}}", "1");
+            TestRun.Check(nePl != null && nePl.Tracks.Count == 1 && !string.IsNullOrEmpty(nePl.Tracks[0].CoverUrl),
+                "playlist netease: 歌单曲目解析封面 picUrl 保留到 PlaylistTrack");
+            var qqPl = QQMusic.ParsePlaylist("{\"cdlist\":[{\"dissname\":\"t\",\"songlist\":[{\"songmid\":\"0039MnYb0qxYhV\",\"songname\":\"晴天\",\"interval\":200,\"albummid\":\"002aBc123DefGh\",\"singer\":[{\"name\":\"周杰伦\"}]}]}]}", "1");
+            TestRun.Check(qqPl != null && qqPl.Tracks.Count == 1 && qqPl.Tracks[0].AlbumMid == "002aBc123DefGh",
+                "playlist qq: 歌单曲目解析 albummid 保留到 PlaylistTrack");
         }
     }
 }

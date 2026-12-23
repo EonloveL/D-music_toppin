@@ -30,7 +30,7 @@ internal sealed class BlacklistForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(700, 480);
-        MinimumSize = new Size(580, 380);
+        MinimumSize = new Size(640, 380);
         UiTheme.ApplyForm(this);
 
         var header = UiTheme.MakeHeader("点歌黑名单", "屏蔽指定歌名、歌手或精确平台歌曲 ID（不干预默认歌单与手动 BV）", 64);
@@ -61,7 +61,7 @@ internal sealed class BlacklistForm : Form
             if (_typeCombo.SelectedIndex == 1) _platformCombo.SelectedIndex = 0;
         };
 
-        _input = new TextBox { Font = new Font("Microsoft YaHei UI", 9f) };
+        _input = new TextBox(); // 继承窗体字体（由窗体统一管理生命周期），避免每次开窗额外 new Font 泄漏 GDI 句柄
         var inputHost = UiTheme.WrapInput(_input, new Point(252, 31), 300, 32);
         var addBtn = UiTheme.MakeButton("添加", UiButtonKind.Primary, new Size(78, 32), new Point(560, 31));
         addBtn.Click += (_, _) => AddCurrentRule();
@@ -169,8 +169,18 @@ internal sealed class BlacklistForm : Form
         var closeBtn = MakeBarBtn("关闭", UiButtonKind.Primary, 78, Close);
         closeBtn.Dock = DockStyle.Right;
         CancelButton = closeBtn;
+        // 动态约束 leftBar 宽度，保证任何窗口尺寸下都不与右侧「关闭」按钮重叠
+        void LayoutBottomBar()
+        {
+            var avail = bottom.ClientSize.Width - bottom.Padding.Horizontal;
+            var maxLeftW = Math.Max(120, avail - closeBtn.Width - closeBtn.Margin.Horizontal - 10);
+            if (leftBar.Width != maxLeftW) leftBar.Width = maxLeftW;
+        }
+        bottom.Resize += (_, _) => LayoutBottomBar();
+        bottom.HandleCreated += (_, _) => LayoutBottomBar();
         bottom.Controls.Add(leftBar);
         bottom.Controls.Add(closeBtn);
+        LayoutBottomBar();
 
         Controls.Add(listWrap);
         Controls.Add(_statusLabel);
@@ -299,6 +309,7 @@ internal sealed class BlacklistForm : Form
             ? "✓ 已从待播队列移除 " + removed + " 首命中黑名单的歌曲（当前播放不受影响）"
             : "当前待播队列中没有命中黑名单的歌曲";
         _statusLabel.ForeColor = removed > 0 ? UiTheme.Success : UiTheme.TextSecondary;
+        UiToast.ShowMessage(removed > 0 ? "已从待播队列移除 " + removed + " 首黑名单歌曲" : "待播队列中没有命中黑名单的歌曲", 2200, false);
     }
 
     private void ClearAllRules()

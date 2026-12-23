@@ -220,13 +220,20 @@ internal static class QQMusic
                 }
             }
 
+            var albumMid = "";
+            if (item["albummid"] != null && !string.IsNullOrWhiteSpace(item["albummid"].AsString))
+                albumMid = item["albummid"].AsString;
+            else if (item["album"] != null && item["album"]["mid"] != null)
+                albumMid = item["album"]["mid"].AsString ?? "";
+
             playlist.Tracks.Add(new PlaylistTrack
             {
                 Source = PlaylistSource.QQMusic,
                 Id = mid,
                 Title = name,
                 Artist = string.Join(" / ", names),
-                Duration = interval > 0 ? TimeSpan.FromSeconds(interval) : TimeSpan.Zero
+                Duration = interval > 0 ? TimeSpan.FromSeconds(interval) : TimeSpan.Zero,
+                AlbumMid = albumMid
             });
         }
 

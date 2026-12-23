@@ -1232,20 +1232,27 @@ internal sealed class OverlayServer : IDisposable
   .vpanel .vbar{margin-top:7px;}
   .vpanel .vtimes{margin-top:4px;}
   .vpanel .vnext{margin-top:4px;}
-  #vinyl.dir-tl .vdisc{left:10px;top:18px;}
-  #vinyl.dir-tl .vsleeve{left:48px;top:56px;box-shadow:inset 4px 4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
-  #vinyl.dir-tl .vpanel{left:186px;}
-  #vinyl.dir-bl .vdisc{left:10px;top:70px;}
-  #vinyl.dir-bl .vsleeve{left:48px;top:32px;box-shadow:inset 4px -4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
-  #vinyl.dir-bl .vpanel{left:186px;}
-  #vinyl.dir-tr .vdisc{left:290px;top:18px;}
-  #vinyl.dir-tr .vsleeve{left:252px;top:56px;box-shadow:inset -4px 4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
-  #vinyl.dir-tr .vpanel{left:10px;}
-  #vinyl.dir-br .vdisc{left:290px;top:70px;}
-  #vinyl.dir-br .vsleeve{left:252px;top:32px;box-shadow:inset -4px -4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
-  #vinyl.dir-br .vpanel{left:10px;}
+  #vinyl.dir-tl .vpeek .vdisc{left:10px;top:18px;}
+  #vinyl.dir-tl .vpeek .vsleeve{left:48px;top:56px;box-shadow:inset 4px 4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-tl .vpeek .vpanel{left:186px;}
+  #vinyl.dir-bl .vpeek .vdisc{left:10px;top:70px;}
+  #vinyl.dir-bl .vpeek .vsleeve{left:48px;top:32px;box-shadow:inset 4px -4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-bl .vpeek .vpanel{left:186px;}
+  #vinyl.dir-tr .vpeek .vdisc{left:290px;top:18px;}
+  #vinyl.dir-tr .vpeek .vsleeve{left:252px;top:56px;box-shadow:inset -4px 4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-tr .vpeek .vpanel{left:10px;}
+  #vinyl.dir-br .vpeek .vdisc{left:290px;top:70px;}
+  #vinyl.dir-br .vpeek .vsleeve{left:252px;top:32px;box-shadow:inset -4px -4px 10px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.28);}
+  #vinyl.dir-br .vpeek .vpanel{left:10px;}
   @keyframes vinylspin{to{transform:rotate(360deg)}}
   @keyframes veq{0%,100%{height:25%}50%{height:95%}}
+  /* 放在样式表末尾 + 更高特异性，防止后面的 #lyricsGlobal.below-vinyl{top:calc(50%+135px)} 覆盖小源歌词定位 */
+  @media (max-height:260px){
+    body.style-vinyl #lyricsGlobal.below-vinyl{top:auto;bottom:6px;transform:translateX(-50%);width:min(var(--lyric-width,480px),94vw);padding:3px 10px;border-radius:10px;}
+    body.style-vinyl #lyricsGlobal.below-vinyl .gl-lyric{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    body.style-vinyl #lyricsGlobal.below-vinyl .gl-lyric.next{font-size:10.5px;margin-top:1px;}
+    body.style-vinyl #owQueue{max-height:144px;}
+  }
 </style>
 </head>
 <body>

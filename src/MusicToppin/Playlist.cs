@@ -16,6 +16,8 @@ internal sealed class PlaylistTrack
     public string Title = "";
     public string Artist = "";
     public TimeSpan Duration = TimeSpan.Zero;
+    public string CoverUrl = "";
+    public string AlbumMid = "";
     public string DisplayName
     {
         get { return Title + (string.IsNullOrWhiteSpace(Artist) ? "" : " - " + Artist); }
@@ -54,10 +56,10 @@ internal static class DefaultPlaylist
             case PlaylistSource.Netease:
                 long neteaseId;
                 if (!long.TryParse(track.Id, out neteaseId)) return null;
-                return Netease.ResolveById(neteaseId, track.Title, track.Artist, track.Duration);
+                return Netease.ResolveById(neteaseId, track.Title, track.Artist, track.Duration, -1, track.CoverUrl);
 
             case PlaylistSource.QQMusic:
-                return QQMusic.ResolveByMid(track.Id, track.Title, track.Artist, track.Duration);
+                return QQMusic.ResolveByMid(track.Id, track.Title, track.Artist, track.Duration, track.AlbumMid);
 
             default:
                 return null;

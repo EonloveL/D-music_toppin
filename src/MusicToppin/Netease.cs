@@ -242,7 +242,8 @@ internal static class Netease
                     Id = candidate.Id.ToString(),
                     Title = candidate.Name,
                     Artist = candidate.Artist,
-                    Duration = candidate.Duration
+                    Duration = candidate.Duration,
+                    CoverUrl = candidate.CoverUrl ?? ""
                 });
             }
         }

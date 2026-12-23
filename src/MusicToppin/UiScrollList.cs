@@ -13,7 +13,7 @@ namespace MusicToppin;
 /// </summary>
 internal sealed class UiListView : ListView
 {
-    private const int SB_BOTH = 3;
+    private const int SB_VERT = 1;
     private const int WM_PAINT = 0x000F;
     private const int WM_SIZE = 0x0005;
     private const int WM_WINDOWPOSCHANGED = 0x0047;
@@ -42,6 +42,7 @@ internal sealed class UiListView : ListView
     private int _lastVisible = -1;
     private int _lastCount = -1;
     private bool _suppressNotify;
+    private int _wheelRemainder;
 
     public int GetTopIndex()
     {
@@ -70,7 +71,8 @@ internal sealed class UiListView : ListView
     public void HideNativeScrollBars()
     {
         if (!IsHandleCreated || IsDisposed) return;
-        try { ShowScrollBar(Handle, SB_BOTH, false); } catch { }
+        // 只隐藏纵向原生滚动条；横向由列宽收口及 LiveConsoleForm 自身 SB_HORZ 逻辑管理
+        try { ShowScrollBar(Handle, SB_VERT, false); } catch { }
     }
 
     public void ScrollToTopIndex(int targetTop)
@@ -137,7 +139,7 @@ internal sealed class UiListView : ListView
     {
         if (m.Msg == WM_NCCALCSIZE)
         {
-            HideNativeScrollBars();
+            // 避免在 WM_NCCALCSIZE 处理前调用 ShowScrollBar 造成非客户区重入重算
             base.WndProc(ref m);
             HideNativeScrollBars();
             return;
@@ -145,10 +147,21 @@ internal sealed class UiListView : ListView
 
         if (m.Msg == WM_MOUSEWHEEL)
         {
-            // 先让 ListView 按系统滚轮行滚动，再隐藏原生滚动条并同步滑块
-            base.WndProc(ref m);
+            // 实测：ShowScrollBar 隐藏原生纵滚动条后原生 ListView 不再处理滚轮，必须自行按行滚动
+            var rawDelta = (short)((m.WParam.ToInt64() >> 16) & 0xFFFF);
+            if (rawDelta != 0)
+            {
+                var lines = SystemInformation.MouseWheelScrollLines;
+                if (lines == -1) lines = Math.Max(1, GetVisibleRowCount() - 1); // 系统设为整页滚动
+                if (lines <= 0) lines = 3;
+                _wheelRemainder += rawDelta;
+                var steps = _wheelRemainder / 120; // 向上滚 rawDelta>0 → steps>0 → TopIndex 减小
+                _wheelRemainder %= 120;
+                if (steps != 0) ScrollByRows(-steps * lines);
+            }
             HideNativeScrollBars();
-            NotifyViewport();
+            NotifyViewport(force: true);
+            m.Result = IntPtr.Zero;
             return;
         }
 
@@ -190,7 +203,14 @@ internal sealed class UiVScrollBar : Control
                  ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Cursor = Cursors.Default;
         Width = 12;
-        Visible = false;
+        Height = 100;
+        // 初始保持可见交由 Sync() 按内容决定显隐，避免 Visible=false → Dock 跳过 → Height=0 的死锁
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible) Sync();
     }
 
     public void Attach(UiListView target)
@@ -245,18 +265,22 @@ internal sealed class UiVScrollBar : Control
         var total = _target.Items.Count;
         var visible = _target.GetVisibleRowCount();
         var top = _target.GetTopIndex();
-        var trackH = TrackHeight();
 
-        // 若句柄尚未创建或可见行未知，先隐藏不闪烁
-        var needed = _target.IsHandleCreated && total > 0 && visible > 0 && total > visible && trackH > 12;
+        // needed 依据目标 ListView（Dock=Fill 可见）的真实高度计算，绝不依赖自身可能因隐藏而未布局的高度
+        var targetH = _target.Height;
+        var availTrackH = Math.Max(0, targetH - TrackTopPad() - TrackBottomPad());
+        var needed = _target.IsHandleCreated && total > 0 && visible > 0 && total > visible && availTrackH > 12;
         if (Visible != needed)
         {
             Visible = needed;
+            if (Parent != null) Parent.PerformLayout();
         }
 
-        if (!needed)
+        var trackH = TrackHeight();
+        if (!needed || trackH <= 12)
         {
             _metrics = new ScrollThumbMetrics();
+            Invalidate();
             return;
         }
 
@@ -351,12 +375,14 @@ internal sealed class UiVScrollBar : Control
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        if (_target != null && _metrics.Needed)
+        if (_target != null && _metrics.Needed && e.Delta != 0)
         {
-            var rows = e.Delta > 0 ? -3 : 3;
-            _target.ScrollByRows(rows);
+            var lines = SystemInformation.MouseWheelScrollLines;
+            if (lines == -1) lines = Math.Max(1, _target.GetVisibleRowCount() - 1);
+            if (lines <= 0) lines = 3;
+            _target.ScrollByRows(e.Delta > 0 ? -lines : lines);
         }
-        base.OnMouseWheel(e);
+        if (e is HandledMouseEventArgs handled) handled.Handled = true;
     }
 
     protected override void OnResize(EventArgs e)
@@ -386,14 +412,22 @@ internal sealed class UiVScrollBar : Control
         if (!_metrics.Needed) return;
 
         var thumb = ThumbRect();
-        var color = _dragging
-            ? UiTheme.Accent
-            : (_hoverThumb ? UiTheme.BorderStrong : UiTheme.TextMuted);
+        // 滑块对比度非文字 ≥3.0 保底；hover 朝 TextPrimary 混合使深色变亮、浅色变深（修复 hover 反向变淡变暗）
+        Color color;
+        if (_dragging)
+        {
+            color = UiTheme.EnsureContrast(UiTheme.Accent, UiTheme.Surface, 3.2);
+        }
+        else
+        {
+            var blendBase = UiTheme.Blend(UiTheme.TextMuted, UiTheme.TextPrimary, _hoverThumb ? 0.45f : 0f);
+            color = UiTheme.EnsureContrast(blendBase, UiTheme.Surface, _hoverThumb ? 4.2 : 3.3);
+        }
 
         var radius = Math.Min(thumb.Width / 2f, 4f);
         var rectF = new RectangleF(thumb.X, thumb.Y, thumb.Width, thumb.Height);
         using (var path = UiTheme.RoundRect(rectF, radius))
-        using (var brush = new SolidBrush(_dragging ? color : Color.FromArgb(UiTheme.IsDark ? 165 : 145, color)))
+        using (var brush = new SolidBrush(Color.FromArgb(255, color)))
         {
             g.FillPath(brush, path);
         }

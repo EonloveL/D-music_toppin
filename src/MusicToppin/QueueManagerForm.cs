@@ -47,14 +47,14 @@ internal sealed class QueueManagerForm : Form
             AllowDrop = true,
             HeaderStyle = ColumnHeaderStyle.Nonclickable
         };
-        _list.Columns.Add("#", 42);
+        _list.Columns.Add("#", 36);
         _list.Columns.Add("歌曲", 320);
-        _list.Columns.Add("点歌人", 130);
-        _list.Columns.Add("平台", 95);
-        _list.Columns.Add("置顶", 40);
+        _list.Columns.Add("点歌人", 120);
+        _list.Columns.Add("平台", 84);
+        _list.Columns.Add("置顶", 44);
         UiTheme.StyleListView(_list);
 
-        // 末列自适应铺满剩余客户宽度：既消除表头右侧原生白块，也避免纵滚动条出现导致 2px 溢出弹出整条白色横向滚动条
+        // 歌曲列弹性伸缩铺满剩余客户宽度：最小窗口下也能完整显示「平台」「置顶」列，不出现横向裁切
         _list.HandleCreated += (_, _) => FitLastColumnWidth();
         _list.ClientSizeChanged += (_, _) => FitLastColumnWidth();
 
@@ -172,15 +172,22 @@ internal sealed class QueueManagerForm : Form
 
     private void FitLastColumnWidth()
     {
-        if (_adjustingColumns || _list == null || _list.Columns.Count == 0 || _list.ClientSize.Width <= 0) return;
+        if (_adjustingColumns || _list == null || _list.Columns.Count < 2 || _list.ClientSize.Width <= 0) return;
         _adjustingColumns = true;
         try
         {
             var others = 0;
-            for (var i = 0; i < _list.Columns.Count - 1; i++) others += _list.Columns[i].Width;
-            var w = Math.Max(40, _list.ClientSize.Width - others);
-            var last = _list.Columns[_list.Columns.Count - 1];
-            if (last.Width != w) last.Width = w;
+            for (var i = 0; i < _list.Columns.Count; i++)
+            {
+                if (i != 1) others += _list.Columns[i].Width; // 索引 1「歌曲」列为弹性列
+            }
+            var w = Math.Max(100, _list.ClientSize.Width - others);
+            var songCol = _list.Columns[1];
+            if (songCol.Width != w)
+            {
+                songCol.Width = w;
+            }
+            _list.HideNativeScrollBars();
         }
         finally
         {

@@ -133,6 +133,11 @@ internal static class SongRequestParser
     {
         request = null;
 
+        // 本地曲库前缀兼容紧贴冒号写法（点歌 local：晴天 / 点歌 LOCAL:晴天 / 点歌 本地：歌名）；不改 wy/qq 旧冒号行为
+        var lr = (rest ?? "").ToLowerInvariant();
+        if (lr.StartsWith("local:") || lr.StartsWith("local：")) rest = "local " + rest.Substring(6).Trim();
+        else if (rest != null && (rest.StartsWith("本地：") || rest.StartsWith("本地:"))) rest = "本地 " + rest.Substring(3).Trim();
+
         var space = rest.IndexOfAny(Separators);
         var head = space > 0 ? rest.Substring(0, space) : rest;
         var tail = space > 0 ? rest.Substring(space + 1).Trim() : "";

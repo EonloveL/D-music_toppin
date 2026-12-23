@@ -42,6 +42,10 @@ internal sealed class QueueItem
 
     /// <summary>来源付费留言的 B 站 id（0 = 普通点歌）；撤回 SC 时用来撤歌。</summary>
     public long SourceSuperChatId;
+    /// <summary>是否为本地测试点歌（由入队调用方显式标记，不靠昵称/UID 猜测）。</summary>
+    public bool IsLocalTestRequest;
+    /// <summary>是否豁免黑名单检查（热更新升级恢复队列专用）。</summary>
+    public bool SkipBlacklistCheck;
 
     /// <summary>队列列表显示的平台：已解析用实际平台，未解析按请求前缀推断。</summary>
     public string Platform
@@ -321,7 +325,7 @@ internal sealed class RequestQueue
     private static string NormalizeSongToken(string s)
     {
         if (string.IsNullOrWhiteSpace(s)) return "";
-        return System.Text.RegularExpressions.Regex.Replace(s.Trim(), @"\s+", " ").ToLowerInvariant();
+        return System.Text.RegularExpressions.Regex.Replace(s.Trim(), @"\s+", "").ToLowerInvariant();
     }
 
     private static bool IsStrictSameSong(SongRequest req, QueueItem existing)
@@ -330,31 +334,46 @@ internal sealed class RequestQueue
         var normReq = NormalizeSongToken(req.Query);
         if (normReq.Length == 0) return false;
 
-        // 精确平台 ID 相同
-        if (req.IsId && !string.IsNullOrEmpty(existing.TrackId))
+        // BV 视频只与视频互比（BV 号大小写敏感，直接原文比较）
+        if (req.IsVideo)
         {
-            if (string.Equals(normReq, NormalizeSongToken(existing.TrackId), StringComparison.OrdinalIgnoreCase))
-                return true;
+            return existing.Request != null && existing.Request.IsVideo &&
+                   string.Equals((req.Query ?? "").Trim(), (existing.Request.Query ?? "").Trim(), StringComparison.Ordinal);
         }
-        if (req.IsVideo && existing.Request != null && existing.Request.IsVideo)
+
+        // 精确 ID 请求：与已有 TrackId 或已有 IsId 请求双向匹配
+        if (req.IsId)
         {
-            if (string.Equals(normReq, NormalizeSongToken(existing.Request.Query), StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(existing.TrackId) &&
+                string.Equals(req.Query.Trim(), existing.TrackId.Trim(), StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (existing.Request != null && existing.Request.IsId &&
+                string.Equals(normReq, NormalizeSongToken(existing.Request.Query), StringComparison.Ordinal))
                 return true;
         }
 
-        // 跨前缀规范化关键词相同
-        if (existing.Request != null && !req.IsId && !existing.Request.IsId && !req.IsVideo && !existing.Request.IsVideo)
+        // 跨前缀规范化关键词相同（Auto 与 wy/qq 前缀同一关键词）
+        if (existing.Request != null && !existing.Request.IsId && !existing.Request.IsVideo)
         {
             var normExistQ = NormalizeSongToken(existing.Request.Query);
-            if (normExistQ.Length > 0 && string.Equals(normReq, normExistQ, StringComparison.OrdinalIgnoreCase))
+            if (normExistQ.Length > 0 && string.Equals(normReq, normExistQ, StringComparison.Ordinal))
                 return true;
         }
 
-        // 与已解析/预览出的真实歌名严格匹配
-        if (!string.IsNullOrWhiteSpace(existing.Title) && !req.IsId && !req.IsVideo)
+        // 与已解析/预览出的真实歌名（或歌名+歌手组合）严格相等匹配，不误伤《晴天娃娃》
+        if (!req.IsId && !string.IsNullOrWhiteSpace(existing.Title))
         {
-            if (string.Equals(normReq, NormalizeSongToken(existing.Title), StringComparison.OrdinalIgnoreCase))
+            var compactTitle = NormalizeSongToken(existing.Title);
+            if (string.Equals(normReq, compactTitle, StringComparison.Ordinal))
                 return true;
+            if (!string.IsNullOrWhiteSpace(existing.Artist))
+            {
+                var compactArtist = NormalizeSongToken(existing.Artist);
+                if (compactArtist.Length > 0 &&
+                    (string.Equals(normReq, compactTitle + compactArtist, StringComparison.Ordinal) ||
+                     string.Equals(normReq, compactArtist + compactTitle, StringComparison.Ordinal)))
+                    return true;
+            }
         }
         return false;
     }

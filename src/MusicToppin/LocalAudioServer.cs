@@ -20,6 +20,7 @@ internal struct HttpByteRange
 internal sealed class LocalAudioServer : IDisposable
 {
     private readonly LocalLibrary _library;
+    private readonly object _lifecycleLock = new object();
     private HttpListener _listener;
     private Thread _thread;
     private volatile bool _running;
@@ -34,30 +35,33 @@ internal sealed class LocalAudioServer : IDisposable
 
     public bool EnsureStarted()
     {
-        if (IsRunning) return true;
-        Stop();
-
-        for (var port = 4760; port <= 4820; port++)
+        lock (_lifecycleLock)
         {
-            var listener = new HttpListener();
-            try
+            if (IsRunning) return true;
+            Stop();
+
+            for (var port = 4760; port <= 4820; port++)
             {
-                listener.Prefixes.Add("http://127.0.0.1:" + port + "/");
-                listener.Start();
-                Port = port;
-                _listener = listener;
-                _running = true;
-                _thread = new Thread(Loop) { IsBackground = true, Name = "LocalAudioServer" };
-                _thread.Start();
-                Logger.Write("local audio server started on 127.0.0.1:" + port);
-                return true;
+                var listener = new HttpListener();
+                try
+                {
+                    listener.Prefixes.Add("http://127.0.0.1:" + port + "/");
+                    listener.Start();
+                    Port = port;
+                    _listener = listener;
+                    _running = true;
+                    _thread = new Thread(Loop) { IsBackground = true, Name = "LocalAudioServer" };
+                    _thread.Start();
+                    Logger.Write("local audio server started on 127.0.0.1:" + port);
+                    return true;
+                }
+                catch
+                {
+                    try { listener.Close(); } catch { }
+                }
             }
-            catch
-            {
-                try { listener.Close(); } catch { }
-            }
+            return false;
         }
-        return false;
     }
 
     public string UrlForTrack(string trackId)
@@ -271,11 +275,14 @@ internal sealed class LocalAudioServer : IDisposable
 
     public void Stop()
     {
-        _running = false;
-        try { _listener?.Stop(); } catch { }
-        try { _listener?.Close(); } catch { }
-        _listener = null;
-        _thread = null;
+        lock (_lifecycleLock)
+        {
+            _running = false;
+            try { _listener?.Stop(); } catch { }
+            try { _listener?.Close(); } catch { }
+            _listener = null;
+            _thread = null;
+        }
     }
 
     public void Dispose()

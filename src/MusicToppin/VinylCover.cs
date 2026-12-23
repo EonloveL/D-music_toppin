@@ -365,3 +365,14 @@ internal sealed class VinylCoverCache
         }
     }
 }
+
+/// <summary>
+/// 封面内容版本序号：严格单调递增、绝不归零复用。
+/// 外层在无封面时把对外 CoverNonce 置 0（前端据此回退经典黑胶），每次有新封面时调 NextActiveNonce() 取全新序号，
+/// 避免「清空归零→加载完又 +1 回到 1」导致浏览器 400ms 轮询认为版本未变而一直显示旧封面。
+/// </summary>
+internal sealed class CoverNonceSequence
+{
+    private int _last;
+    public int NextActiveNonce() { return ++_last; }
+}

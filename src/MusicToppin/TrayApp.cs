@@ -34,6 +34,7 @@ internal sealed class TrayApp : ApplicationContext
     private QueueManagerForm _queueManager;
     private BlacklistForm _blacklistForm;
     private readonly SongBlacklist _blacklist = new SongBlacklist();
+    private int _requestResultEpoch;
     private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
     private ToolStripMenuItem _itemBlacklistMenu;
     private ToolStripMenuItem _itemBlacklistCurrent;
@@ -45,6 +46,7 @@ internal sealed class TrayApp : ApplicationContext
     private string _coverKey = "";
     private int _coverGeneration;
     private int _coverNonce;
+private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private volatile byte[] _coverBytes;
     private QuickControlPanel _quickPanel;
     private readonly TrayClickState _trayClickState = new TrayClickState();
@@ -1579,6 +1581,7 @@ internal sealed class TrayApp : ApplicationContext
             var currentResult = _queue.Enqueue(snapshot.CurrentRequest, ignoreLimits: true, ignoreRequesterLimit: true);
             if (currentResult.Accepted)
             {
+                currentResult.Item.SkipBlacklistCheck = true; // 升级恢复队列按需求 4.3 不受黑名单拦截
                 restored++;
                 _resumeSeekSeconds = Math.Max(0, snapshot.CurrentPositionSeconds);
             }
@@ -1588,7 +1591,11 @@ internal sealed class TrayApp : ApplicationContext
         {
             if (request == null || string.IsNullOrWhiteSpace(request.Query)) continue;
             var result = _queue.Enqueue(request, ignoreLimits: true, ignoreRequesterLimit: true);
-            if (result.Accepted) restored++;
+            if (result.Accepted)
+            {
+                result.Item.SkipBlacklistCheck = true; // 升级恢复队列豁免黑名单
+                restored++;
+            }
         }
         _queue.MaxSize = savedMaxSize;
         QueuePersistence.Clear();
@@ -1851,8 +1858,9 @@ internal sealed class TrayApp : ApplicationContext
         _coverGeneration++;
         _coverKey = "";
         _coverBytes = null;
-        _coverNonce = 0;
+        _coverNonce = 0; // 无封面信号固定为 0；下一次有封面由 _coverNonceSeq.NextActiveNonce() 给全新单调序号
         if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+        RefreshOverlaySnapshot();
     }
 
     private void ApplyCoverBytes(int generation, string key, byte[] pngBytes)
@@ -1878,7 +1886,7 @@ internal sealed class TrayApp : ApplicationContext
         }
 
         _coverBytes = pngBytes;
-        _coverNonce++;
+        _coverNonce = _coverNonceSeq.NextActiveNonce(); // 严格递增不复用，保证浏览器 400ms 轮询必检测到版本变化重拉新图
         if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(bmp);
         else bmp.Dispose();
         RefreshOverlaySnapshot();
@@ -1896,12 +1904,13 @@ internal sealed class TrayApp : ApplicationContext
         var key = "url:" + song.CoverUrl.Trim();
         if (string.Equals(key, _coverKey, StringComparison.Ordinal)) return;
 
-        // 切歌立刻清掉旧封面，避免「新歌名配旧封面」闪帧
+        // 切歌立刻清掉旧封面，避免「新歌名配旧封面」闪帧，并立即同步给浏览器源
         _coverKey = key;
         var generation = ++_coverGeneration;
         _coverBytes = null;
         _coverNonce = 0;
         if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+        RefreshOverlaySnapshot();
 
         byte[] cached;
         if (_coverCache.TryGet(key, out cached))
@@ -1946,6 +1955,7 @@ internal sealed class TrayApp : ApplicationContext
             _coverBytes = null;
             _coverNonce = 0;
             if (_hud != null && !_hud.IsDisposed) _hud.SetVinylCover(null);
+            RefreshOverlaySnapshot();
 
             System.Threading.ThreadPool.QueueUserWorkItem(__ =>
             {
@@ -3994,7 +4004,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         _blacklistForm = new BlacklistForm(
             _blacklist,
-            () => _blacklist.SaveToFile(),
+            () => PersistBlacklist(),
             CleanBlacklistedQueueItems);
         _blacklistForm.FormClosed += (sender, _) =>
         {
@@ -4103,9 +4113,9 @@ internal sealed class TrayApp : ApplicationContext
 
     private bool IsQueueItemBlacklisted(QueueItem item, ResolvedSong resolved)
     {
-        if (item == null) return false;
+        if (item == null || item.SkipBlacklistCheck) return false;
         var req = item.Request;
-        var isLocalTest = req != null && req.RequesterUid == 1 && string.Equals(req.Requester, "本地测试", StringComparison.Ordinal);
+        var isLocalTest = item.IsLocalTestRequest;
         if (isLocalTest && !_settings.BlacklistApplyToLocalTest) return false;
         if (item.SourceSuperChatId != 0 && !_settings.BlacklistApplyToSuperChat) return false;
 
@@ -4126,6 +4136,41 @@ internal sealed class TrayApp : ApplicationContext
             if (ReferenceEquals(items[i], target)) return i + 1;
         }
         return -1;
+    }
+
+    private void PersistBlacklist()
+    {
+        if (!_blacklist.SaveToFile())
+        {
+            ShowToast("黑名单已在本次运行中修改，但写入 blacklist.txt 失败（重启后可能丢失更改）", 3600, true);
+        }
+    }
+
+    private void HandleBlacklistedQueueItemFeedback(QueueItem item, string reason, string sourceTag)
+    {
+        ++_requestResultEpoch; // 使先前排队的预览回调不再覆盖这条最新拒绝原因
+        if (item != null && item.SourceSuperChatId != 0 && _settings.BlacklistApplyToSuperChat)
+        {
+            // SC 第二道防线被拒：与第一关格式一致直接提示（不受普通弹幕提示开关和 3s 节流影响），并清除画面横幅的置顶/点歌残留
+            _lastRequestResult = "付费留言点歌未加入：" + reason + "（" + item.Requester + "）";
+            foreach (var sc in _superChats)
+            {
+                if (sc != null && sc.RemoteId == item.SourceSuperChatId)
+                {
+                    sc.Pinned = false;
+                    sc.Song = "";
+                }
+            }
+            Logger.Write("blacklist " + sourceTag + " sc rejected: " + item.DisplayName + " | " + reason);
+            ShowOverlayToast("付费留言点歌未加入：" + reason);
+            RefreshOverlaySnapshot();
+        }
+        else if (item != null)
+        {
+            _lastRequestResult = "被拒绝（" + reason + "）：" + item.DisplayName;
+            Logger.Write("blacklist " + sourceTag + " skip/remove: " + item.DisplayName + " | " + reason);
+            NotifyBlacklistOverlay(reason, item.Requester);
+        }
     }
 
     private int CleanBlacklistedQueueItems()
@@ -4164,9 +4209,13 @@ internal sealed class TrayApp : ApplicationContext
                 if (res.Duplicate) { ShowToast("这首歌已在黑名单中"); return; }
                 if (res.Added)
                 {
-                    _blacklist.SaveToFile();
+                    PersistBlacklist();
                     _blacklistForm?.Reload();
                     ShowToast("已按精确 ID 加入黑名单（不切断当前播放）：" + _activeSong.Title);
+                }
+                else if (!string.IsNullOrEmpty(res.Error))
+                {
+                    ShowToast(res.Error, 2800, true);
                 }
                 return;
             }
@@ -4184,16 +4233,20 @@ internal sealed class TrayApp : ApplicationContext
     {
         var answer = UiDialog.Show(null,
             "无法获取当前歌曲的精确平台 ID，将按歌名关键字拉黑：\n\n「" + title + "」\n\n同名歌曲也会受影响；不会自动切断当前正在播放的歌。确定加入吗？",
-            "加入黑名单", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            "加入黑名单", MessageBoxButtons.YesNo, MessageBoxIcon.Question, defaultCancel: true);
         if (answer != DialogResult.Yes) return;
 
         var res = _blacklist.AddRule(BlacklistRuleType.TitleKeyword, BlacklistPlatform.Any, title);
         if (res.Duplicate) { ShowToast("这首歌已在黑名单中"); return; }
         if (res.Added)
         {
-            _blacklist.SaveToFile();
+            PersistBlacklist();
             _blacklistForm?.Reload();
             ShowToast("已按歌名加入黑名单（不切断当前播放）：" + title);
+        }
+        else if (!string.IsNullOrEmpty(res.Error))
+        {
+            ShowToast(res.Error, 2800, true);
         }
     }
 
@@ -4208,18 +4261,26 @@ internal sealed class TrayApp : ApplicationContext
             res = _blacklist.AddRule(BlacklistRuleType.TitleKeyword, BlacklistPlatform.Any,
                 !string.IsNullOrWhiteSpace(item.Title) ? item.Title : (item.Request != null ? item.Request.Query : ""));
 
-        if (res.Added)
+        if (!string.IsNullOrEmpty(res.Error))
         {
-            _blacklist.SaveToFile();
+            ShowToast(res.Error, 2800, true);
+            return; // 加黑规则无效/失败时绝不移除队列项、不假报成功
+        }
+        if (res.Added || res.Duplicate)
+        {
+            PersistBlacklist();
             _blacklistForm?.Reload();
         }
+        var removedOk = false;
         if (removeFromQueue)
         {
             var pos = FindPendingPosition(item);
-            if (pos > 0) _queue.RemoveAt(pos);
+            if (pos > 0) removedOk = _queue.RemoveAt(pos) != null;
             UpdateQueueMenu();
         }
-        ShowToast(res.Duplicate ? "已在黑名单中，已从队列移除" : "已加入黑名单并移出待播队列");
+        ShowToast(res.Duplicate
+            ? (removedOk ? "已在黑名单中，已将该待播项移出队列" : "这首歌已在黑名单中")
+            : (removeFromQueue ? (removedOk ? "已加入黑名单并移出待播队列" : "已加入黑名单") : "已加入黑名单"));
     }
 
     private void ShowLiveStatus()
@@ -4448,6 +4509,7 @@ internal sealed class TrayApp : ApplicationContext
             if (blHit != null)
             {
                 var reason = SongBlacklist.FormatRejectMessage(blHit);
+                ++_requestResultEpoch;
                 _lastRequestResult = "付费留言点歌未加入：" + reason + "（" + sc.UserName + "）";
                 Logger.Write("superchat request blacklisted: " + sc.UserName + " | " + request.Query + " | " + blHit.Key);
                 ShowOverlayToast("付费留言点歌未加入：" + reason);
@@ -4483,7 +4545,8 @@ internal sealed class TrayApp : ApplicationContext
         TriggerPetEvent("request", sc.UserName + " 付费点歌");
         UpdateQueueMenu();
         StartNextQueuedSong();
-        _ = ResolveQueueDisplayAsync(result.Item);
+        var scPreviewEpoch = ++_requestResultEpoch;
+        _ = ResolveQueueDisplayAsync(result.Item, scPreviewEpoch);
     }
 
     /// <summary>触发一次宠物互动事件（礼物/上舰/击杀/点歌/切歌/投票切歌）。</summary>
@@ -4577,6 +4640,7 @@ internal sealed class TrayApp : ApplicationContext
             if (blHit != null)
             {
                 var reason = SongBlacklist.FormatRejectMessage(blHit);
+                ++_requestResultEpoch;
                 _lastRequestResult = "被拒绝（" + reason + "）：" + request.Query;
                 Logger.Write("song request blacklisted: " + message.UserName + " -> " + request.Query + " | " + blHit.Key);
                 NotifyBlacklistOverlay(reason, message.UserName);
@@ -4587,6 +4651,7 @@ internal sealed class TrayApp : ApplicationContext
         var result = _queue.Enqueue(request, ignoreLimits: message.IsLocalTest, ignoreRequesterLimit: message.IsLocalTest);
         if (result.Accepted)
         {
+            result.Item.IsLocalTestRequest = message.IsLocalTest;
             _lastRequestResult = "已入队（第 " + result.Position + " 位）：" + request.SourceLabel + " " + request.Query;
             Logger.Write("song request: " + message.UserName + " -> " + request.SourceLabel + " " + request.Query + " (#" + result.Position + ")");
             var pendingPlatform = result.Item.Platform;
@@ -4599,10 +4664,12 @@ internal sealed class TrayApp : ApplicationContext
             UpdateQueueMenu();
             StartNextQueuedSong();
             // 无论是否开启点歌列表都解析一次歌名：成功提示要显示歌曲信息，不能回显弹幕原文
-            _ = ResolveQueueDisplayAsync(result.Item);
+            var danmakuPreviewEpoch = ++_requestResultEpoch;
+            _ = ResolveQueueDisplayAsync(result.Item, danmakuPreviewEpoch);
         }
         else
         {
+            ++_requestResultEpoch;
             _lastRequestResult = "被拒绝（" + result.Message + "）：" + request.Query;
             Logger.Write("song request rejected: " + result.Message + " | " + message.UserName + ": " + message.Text);
         }
@@ -5085,9 +5152,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             var blHit = _blacklist.MatchResolved(song.Title, song.Artist, song.SourceLabel, song.TrackId);
             var reason = SongBlacklist.FormatRejectMessage(blHit);
-            _lastRequestResult = "起播前黑名单跳过：" + reason + " · " + item.DisplayName;
-            Logger.Write("queue skip blacklist: " + item.DisplayName + " | " + (blHit != null ? blHit.Key : ""));
-            NotifyBlacklistOverlay(reason, item.Requester);
+            HandleBlacklistedQueueItemFeedback(item, reason, "preplay");
             _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
             _playingFromQueue = false;
@@ -5199,7 +5264,7 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>入队后只搜元信息，更新列表并用「歌名 - 歌手（平台）」弹成功提示，不回显原始弹幕。</summary>
-    private async Task ResolveQueueDisplayAsync(QueueItem item)
+    private async Task ResolveQueueDisplayAsync(QueueItem item, int epochAtEnqueue = 0)
     {
         if (item == null) return;
 
@@ -5228,9 +5293,11 @@ internal sealed class TrayApp : ApplicationContext
             // 与正式解析同在 UI 线程执行：迟到的预览绝不能覆盖已正式解析/正在播放的 QueueItem 元数据
             var previewApplied = item.ApplyPreview(previewTitle, previewArtist, previewLabel, previewId);
 
-            // 第二道防线（预览阶段）：若待播项命中歌手/ID 黑名单，提前从待播队列剔除
+            // 第二道防线（预览阶段剔除）：仅对网易云数字 IsId（Preview 与 Resolve 指向同一唯一歌曲 ID，无多候选误删风险）提前剔除；
+            // 普通关键词多候选（预览取候选1而正式解析会跳过无版权候选取候选2）不在这里不可逆删除，统一交给起播前终检精准拦截（绝不出声）。
             if (previewApplied && !item.Resolved && _settings.BlacklistEnabled &&
-                !ReferenceEquals(_queue.Current, item) && IsQueueItemBlacklisted(item, null))
+                item.Request != null && item.Request.IsId && item.Request.Source != SongSource.QQ &&
+                !item.SkipBlacklistCheck && !ReferenceEquals(_queue.Current, item) && IsQueueItemBlacklisted(item, null))
             {
                 var blHit = _blacklist.MatchResolved(item.Title, item.Artist, item.Platform, item.TrackId);
                 var reason = SongBlacklist.FormatRejectMessage(blHit);
@@ -5238,9 +5305,7 @@ internal sealed class TrayApp : ApplicationContext
                 if (pos > 0)
                 {
                     _queue.RemoveAt(pos);
-                    _lastRequestResult = "预检黑名单移除：" + reason + " · " + item.DisplayName;
-                    Logger.Write("queue preview blacklist removed: " + item.DisplayName + " | " + (blHit != null ? blHit.Key : ""));
-                    NotifyBlacklistOverlay(reason, item.Requester);
+                    HandleBlacklistedQueueItemFeedback(item, reason, "preview-id");
                     UpdateQueueMenu();
                     return;
                 }
@@ -5266,6 +5331,8 @@ internal sealed class TrayApp : ApplicationContext
                 RefreshOverlaySnapshot();
             }
             if (item.Resolved) return;
+            // 若预览期间用户已经产生了新的点歌/拒绝结果（如黑名单拒绝），迟到的预览只更新列表歌名，不覆盖「最近点歌结果」也不弹过期成功提示
+            if (epochAtEnqueue != 0 && epochAtEnqueue != _requestResultEpoch) return;
             var name = string.IsNullOrWhiteSpace(item.DisplayName) ? (item.Request != null ? item.Request.Query : "") : item.DisplayName;
             var platform = item.Platform;
             var text = "已加入队列：" + name + (string.IsNullOrWhiteSpace(platform) ? "" : "（" + platform + "）");
@@ -6083,7 +6150,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 try { bar.Dispose(); } catch { }
             }
-            if (_settings.Style != 3) LyricsService.Clear();
+            if (_settings.Style != 3) UpdateLyrics(_activeSong);
             RefreshOverlaySnapshot();
         }
 
@@ -6698,7 +6765,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         else
         {
-            if (!LyricsWanted) LyricsService.Clear();
+            if (!LyricsWanted) UpdateLyrics(_activeSong);
             else if (HasOwnPlayback && _activeSong != null) UpdateLyrics(_activeSong);
             // 离开浏览器源样式后，若没显式开「直播叠加层」就停掉服务器，不白占端口
             if (!_settings.Overlay && _overlay != null) StopOverlay();

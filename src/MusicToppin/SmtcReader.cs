@@ -268,6 +268,15 @@ internal sealed class SmtcReader : IDisposable
         }
     }
 
+    /// <summary>从本应用播放切回外部播放器（或外部源被暂停轮询后恢复）时调用：强制下次 ReadAsync 重新读取当前曲缩略图。</summary>
+    public void ForceRefreshThumbnail()
+    {
+        if (_disposed) return;
+        _thumbKey = "";
+        _propsDirty = true;
+        _propsRetryAfterUtc = DateTime.MinValue;
+    }
+
     public async Task<bool> SkipNextAsync()
     {
         var session = _session;

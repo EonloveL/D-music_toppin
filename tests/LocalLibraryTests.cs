@@ -38,8 +38,12 @@ namespace MusicToppin.Tests
                 "parse: 点歌 local 晴天");
             TestRun.Check(SongRequestParser.TryParse("点歌 本地 晴天", "u", 1, out req) && req.Source == SongSource.Local && req.Query == "晴天",
                 "parse: 点歌 本地 晴天");
-            TestRun.Check(SongRequestParser.TryParse("点歌 LOCAL:晴天", "u", 1, out req) == false || req.Source != SongSource.Local || req.Query == "晴天",
-                "parse: 点歌 LOCAL 大小写兼容");
+            TestRun.Check(SongRequestParser.TryParse("点歌 LOCAL:晴天", "u", 1, out req) && req.Source == SongSource.Local && req.Query == "晴天",
+                "parse: 点歌 LOCAL:晴天 冒号紧贴");
+            TestRun.Check(SongRequestParser.TryParse("点歌 local：晴天", "u", 1, out req) && req.Source == SongSource.Local && req.Query == "晴天",
+                "parse: 点歌 local：晴天 中文冒号紧贴");
+            TestRun.Check(SongRequestParser.TryParse("点歌 本地：晴天", "u", 1, out req) && req.Source == SongSource.Local && req.Query == "晴天",
+                "parse: 点歌 本地：晴天 中文冒号紧贴");
             TestRun.Check(SongRequestParser.TryParse("点歌 LOCAL 晴天", "u", 1, out req) && req.Source == SongSource.Local && req.Query == "晴天",
                 "parse: 点歌 LOCAL 晴天");
             TestRun.Check(!SongRequestParser.TryParse("local 是什么意思", "u", 1, out req),
@@ -83,6 +87,41 @@ namespace MusicToppin.Tests
             });
             var liveFallback = onlyDoll.FindBestMatch("晴天");
             TestRun.Check(liveFallback != null && liveFallback.Id == "x2", "match: 无原曲时可退选 晴天 (Live)");
+            var liveExplicit = onlyDoll.FindBestMatch("晴天 Live");
+            TestRun.Check(liveExplicit != null && liveExplicit.Id == "x2", "match: 无括号查询 晴天 Live 命中括号版本");
+
+            // 伴奏过滤回归：观众没明确点伴奏时绝不把无人声伴奏兜底播出去
+            onlyDoll.ReplaceAll(new List<LocalTrack>
+            {
+                new LocalTrack { Id = "inst1", Path = @"C:\m\晴天 (伴奏).mp3", Title = "晴天 (伴奏)", Artist = "伴奏库", Folder = @"C:\m" },
+                new LocalTrack { Id = "inst2", Path = @"C:\m\晴天 (Instrumental).mp3", Title = "晴天 (Instrumental)", Artist = "伴奏库", Folder = @"C:\m" }
+            });
+            TestRun.Check(onlyDoll.FindBestMatch("晴天") == null, "match: 只有伴奏时绝不把伴奏当晴天原曲播放");
+            var explicitInst = onlyDoll.FindBestMatch("晴天 伴奏");
+            TestRun.Check(explicitInst != null && explicitInst.Id == "inst1", "match: 观众明确点伴奏时可匹配 (伴奏)");
+
+            // 本地 .lrc 行首缩进与歌词 key 不含磁盘路径回归
+            var lrcTmpDir = Path.Combine(Path.GetTempPath(), "mt-lrc-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(lrcTmpDir);
+                var wavPath = Path.Combine(lrcTmpDir, "歌手 - 晴天.wav");
+                File.WriteAllBytes(wavPath, new byte[] { 0x52, 0x49, 0x46, 0x46 });
+                var lrcPath = Path.ChangeExtension(wavPath, ".lrc");
+                File.WriteAllText(lrcPath, "  [00:00.50]第一句缩进\r\n\t[00:01.50]第二句Tab缩进\r\n", Encoding.GetEncoding(936));
+                var localLines = LyricsParser.LoadLocalLrc(wavPath);
+                TestRun.Check(localLines.Count == 2 && localLines[0].Text == "第一句缩进" && localLines[1].Text == "第二句Tab缩进",
+                    "local lrc: 行首空格/Tab 缩进与 GBK 编码正确解析");
+                LyricsService.SetLocalLyrics(wavPath, "晴天", "歌手");
+                var snap = LyricsService.Snapshot();
+                TestRun.Check(snap.Lines.Count == 2 && snap.Key.StartsWith("local:", StringComparison.Ordinal) && snap.Key.IndexOf(":\\", StringComparison.Ordinal) < 0 && snap.Key.Length < 40,
+                    "local lrc: /lyrics/state key 为哈希指纹不泄露绝对路径");
+            }
+            finally
+            {
+                LyricsService.Clear();
+                try { Directory.Delete(lrcTmpDir, true); } catch { }
+            }
 
             // 6) 三种模式 + 显式平台兜底开关 + BV 不受拦截
             var prevLib = SongResolvers.LocalLibrary;
