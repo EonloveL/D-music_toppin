@@ -69,7 +69,10 @@ internal sealed class RequestCommandConfig
         "local", "本地",
         "id",
         "bv", "bili", "bilibili", "b站",
-        "切歌", "撤回"
+        "切歌", "撤回",
+        // 弹幕撤回同义词与 Spotify 前置处理器截胡词（HandleDanmaku 在 TryParse 前处理）
+        "取消", "删歌", "删除", "撤销", "remove", "del",
+        "sp", "spotify"
     };
 
     public static readonly RequestCommandConfig Default = new RequestCommandConfig("", new List<string>());
@@ -114,15 +117,52 @@ internal sealed class RequestCommandConfig
         return _sortedTriggers;
     }
 
+    /// <summary>当前生效主触发词的显示名（未自定义时默认「点歌」）。</summary>
+    public string EffectivePrimaryLabel()
+    {
+        return PrimaryTrigger.Length > 0 ? PrimaryTrigger : "点歌";
+    }
+
+    /// <summary>判断文本（trim 后）是否以任一当前口令开头（长度排序无关，仅做前缀门槛）。</summary>
+    public bool HasCommandPrefix(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        var t = text.Trim();
+        foreach (var trig in _sortedTriggers)
+        {
+            if (t.StartsWith(trig, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>判断字符串本身是否恰好等于一个当前口令（用于 SC 尾部客套话保护）。</summary>
+    public bool IsExactTrigger(string token)
+    {
+        if (string.IsNullOrEmpty(token)) return false;
+        foreach (var trig in _sortedTriggers)
+        {
+            if (string.Equals(token, trig, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     public string SerializeAliases()
     {
         return string.Join("|", Aliases);
     }
 
+    /// <summary>持久化字段（以 | 分隔并兼容历史逗号/顿号）切分，仅供反序列化使用。</summary>
     public static string[] SplitAliasInput(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return new string[0];
         return raw.Split(new[] { '\r', '\n', '|', ',', '，', '、', ';', '；' }, StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    /// <summary>UI 用户输入切分：只按换行/逗号/顿号/分号切，不把 | 当分隔符（让 | 留给 Validate 明确报错）。</summary>
+    public static string[] SplitUserAliasInput(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return new string[0];
+        return raw.Split(new[] { '\r', '\n', ',', '，', '、', ';', '；' }, StringSplitOptions.RemoveEmptyEntries);
     }
 
     /// <summary>严格校验：失败时返回 false 与原因，不改变旧配置。</summary>
@@ -158,21 +198,30 @@ internal sealed class RequestCommandConfig
                     return false;
                 }
 
-                // 与当前生效的主触发词重复则去重跳过
+                // 严格校验：重复别名或与当前生效主触发词重复时明确报错，不静默丢弃后假报全量成功
                 if (primary.Length > 0)
                 {
-                    if (string.Equals(item, primary, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(item, primary, StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "别名「" + item + "」与主触发词重复，请去掉重复的别名。";
+                        return false;
+                    }
                 }
                 else
                 {
                     if (string.Equals(item, "点歌", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(item, "點歌", StringComparison.OrdinalIgnoreCase))
                     {
-                        continue;
+                        error = "别名「" + item + "」与当前默认主触发词重复（默认已包含「点歌/點歌」）。";
+                        return false;
                     }
                 }
 
-                if (!seen.Add(item)) continue;
+                if (!seen.Add(item))
+                {
+                    error = "别名「" + item + "」重复，请删除重复的别名。";
+                    return false;
+                }
 
                 if (aliases.Count >= MaxAliases)
                 {
@@ -227,15 +276,17 @@ internal sealed class RequestCommandConfig
         }
         foreach (var ch in token)
         {
-            if (char.IsWhiteSpace(ch) || ch == ':' || ch == '：' || ch == '|' || ch == '\r' || ch == '\n')
+            // 禁止一切输入/持久化分隔符出现在单词内部，保证 Validate→Serialize→FromPersisted 100% 无损往返
+            if (char.IsWhiteSpace(ch) || ch == ':' || ch == '：' || ch == '|' ||
+                ch == ',' || ch == '，' || ch == '、' || ch == ';' || ch == '；' || ch == '\r' || ch == '\n')
             {
-                error = kind + "「" + token + "」不能包含空格、冒号、竖线或换行。";
+                error = kind + "「" + token + "」不能包含空格、冒号、竖线、逗号、顿号、分号或换行。";
                 return false;
             }
         }
         if (ReservedPrefixes.Contains(token))
         {
-            error = kind + "「" + token + "」与保留前缀/切歌撤回指令冲突，请换一个词。";
+            error = kind + "「" + token + "」与平台前缀、切歌/撤回（含取消/删除等）或 sp/spotify 指令冲突。";
             return false;
         }
         return true;

@@ -4256,11 +4256,27 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             () => SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default,
             cfg =>
             {
-                SongRequestParser.ActiveCommands = cfg;
+                var prevCfg = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
+                var prevPrimary = _settings.RequestPrimaryCommand;
+                var prevAliases = _settings.RequestCommandAliases;
+
                 _settings.RequestPrimaryCommand = cfg.PrimaryTrigger;
                 _settings.RequestCommandAliases = cfg.SerializeAliases();
                 _settings.Save();
+
+                // Save 内部逐条吞异常，回读确认两个口令键确实写入；失败时回滚并保留旧配置（E-M2）
+                if (!_settings.VerifyCommandSettingsSaved())
+                {
+                    _settings.RequestPrimaryCommand = prevPrimary;
+                    _settings.RequestCommandAliases = prevAliases;
+                    _settings.Save();
+                    SongRequestParser.ActiveCommands = prevCfg;
+                    return false;
+                }
+
+                SongRequestParser.ActiveCommands = cfg;
                 ShowToast("点歌口令已更新：" + string.Join("、", cfg.GetActiveTriggers()));
+                return true;
             });
         _requestCommandForm.FormClosed += (sender, _) =>
         {
@@ -4566,13 +4582,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void ShowLiveStatus()
     {
+        var sampleText = (SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default).EffectivePrimaryLabel() + " 起风了";
         using (var form = new LiveStatusForm(BuildLiveSnapshot, () =>
         {
             var room = _settings.LiveRoomId > 0
                 ? _settings.LiveRoomId
                 : (int)(_danmaku != null ? _danmaku.RoomId : 0);
             if (room > 0) ConnectLive(room, remember: false);
-        }, () => HandleDanmaku(new DanmakuMessage { Text = "点歌 起风了", UserName = "本地测试", Uid = 1, IsLocalTest = true })))
+        }, () => HandleDanmaku(new DanmakuMessage { Text = sampleText, UserName = "本地测试", Uid = 1, IsLocalTest = true }), sampleText))
         {
             form.ShowDialog(_hud);
         }
@@ -4767,12 +4784,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         SongRequest request;
         bool pin;
-        if (!SuperChatPolicy.TryParseRequest(sc.Text, sc.UserName, sc.Uid, out request, out pin))
+        var scCmdCfg = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
+        if (!SuperChatPolicy.TryParseRequest(sc.Text, sc.UserName, sc.Uid, out request, out pin, scCmdCfg))
         {
-            if (!string.IsNullOrEmpty(sc.Text) &&
-                (sc.Text.Contains("点歌") || sc.Text.Contains("點歌")))
+            // 输入里出现了任一当前口令但格式不合法时给提示（自定义口令失败不再静默吞掉）
+            var hasCmdHint = !string.IsNullOrEmpty(sc.Text) &&
+                scCmdCfg.GetActiveTriggers().Any(t => sc.Text.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (hasCmdHint || (!string.IsNullOrEmpty(sc.Text) && (sc.Text.Contains("点歌") || sc.Text.Contains("點歌"))))
             {
-                ShowOverlayToast("付费留言点歌格式没认出来（发「点歌 歌名」，可加「置顶」）");
+                var prim = scCmdCfg.EffectivePrimaryLabel();
+                ShowOverlayToast("付费留言点歌格式没认出来（发「" + prim + " 歌名」，可加「置顶」）");
             }
             return;
         }
@@ -4886,7 +4907,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (!SongRequestParser.TryParse(message.Text, message.UserName, message.Uid, out request))
         {
             var text = message.Text ?? "";
+            var cmdCfg = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
+            var prim = cmdCfg.EffectivePrimaryLabel();
             var looksLikeRequest = text.Contains("点歌") || text.Contains("點歌") ||
+                                   cmdCfg.HasCommandPrefix(text) ||
                                    text.StartsWith("qq ", StringComparison.OrdinalIgnoreCase) ||
                                    text.StartsWith("wy ", StringComparison.OrdinalIgnoreCase) ||
                                    text.StartsWith("am ", StringComparison.OrdinalIgnoreCase) ||
@@ -4894,11 +4918,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
             if (looksLikeRequest)
             {
-                _lastRequestResult = "格式没认出来（必须以「点歌 」开头）：" + text;
+                _lastRequestResult = "格式没认出来（请以「" + prim + " 歌名」等口令开头）：" + text;
                 Logger.Write("danmaku parse miss: " + message.UserName + ": " + text);
 
                 var hint = text.Length > 24 ? text.Substring(0, 24) + "…" : text;
-                ShowOverlayToast("没听懂这条点歌：" + hint + "（格式：点歌 + 空格 + 歌名）");
+                ShowOverlayToast("没听懂这条点歌：" + hint + "（格式：" + prim + " + 空格 + 歌名）");
             }
             return;
         }
@@ -5386,16 +5410,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (song == null)
         {
-            var label = item.Request != null ? item.Request.SourceLabel : "未知来源";
+            var label = item.Request != null ? item.Request.SourceLabel : "";
+            if (label == "自动" || label == "未知来源") label = "";
+            if (string.IsNullOrWhiteSpace(label) && !string.IsNullOrWhiteSpace(item.Platform) && item.Platform != "自动") label = item.Platform;
+            var tag = string.IsNullOrWhiteSpace(label) ? "" : (label + " ");
             var query = item.Request != null ? item.Request.Query : item.DisplayName;
             var reason = DescribeResolveFailure(item.Request);
 
-            _lastRequestResult = "已入队但放不了：" + label + " " + query + "（" + reason + "）";
+            _lastRequestResult = "已入队但放不了：" + tag + query + "（" + reason + "）";
             Logger.Write("queue skip: " + label + " " + item.DisplayName + " | " + reason);
             LiveNotify("Music Toppin",
-                "这首放不了：" + label + " " + query + "\n" + reason,
+                "这首放不了：" + tag + query + "\n" + reason,
                 ToolTipIcon.Warning);
-            ShowOverlayToast("放不了：" + label + " " + query);
+            ShowOverlayToast("放不了：" + tag + query);
 
             _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
@@ -6004,13 +6031,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 var q = (query ?? "").Trim();
                 if (q.Length == 0) return "请输入歌名 / wy / qq / BV 号";
-                // 只有已经是「点歌 / 點歌」指令才原样送入；其余统一补前缀，裸 BV 号 / b23 链接才会走视频解析
-                var text = q.StartsWith("点歌", StringComparison.Ordinal) || q.StartsWith("點歌", StringComparison.Ordinal)
-                    ? q
-                    : "点歌 " + q;
+                var cmdCfg = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
                 SongRequest parsed;
-                if (!SongRequestParser.TryParse(text, "本地测试", 1, out parsed))
-                    return "无法解析：请输入歌名 / wy / qq / BV 号";
+                string text = q;
+                // 先按原文试解析：已带当前口令（点歌/DJ/听歌…）或平台前缀时原样送入，避免把别名拼进歌名
+                if (!SongRequestParser.TryParse(q, "本地测试", 1, cmdCfg, out parsed))
+                {
+                    // 裸歌名 / 裸 BV / 裸 b23 输入：补当前生效主触发词（默认点歌）
+                    text = cmdCfg.EffectivePrimaryLabel() + " " + q;
+                    if (!SongRequestParser.TryParse(text, "本地测试", 1, cmdCfg, out parsed))
+                        return "无法解析：请输入歌名、当前口令（" + cmdCfg.EffectivePrimaryLabel() + "）或 wy / qq 前缀";
+                }
                 if (parsed.IsVideo && !_settings.VideoRequestEnabled) return "视频点播已关闭";
                 _lastRequestResult = "";
                 HandleDanmaku(new DanmakuMessage { Text = text, UserName = "本地测试", Uid = 1, IsLocalTest = true });

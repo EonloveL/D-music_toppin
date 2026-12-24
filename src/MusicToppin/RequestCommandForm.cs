@@ -4,54 +4,59 @@ namespace MusicToppin;
 internal sealed class RequestCommandForm : Form
 {
     private readonly Func<RequestCommandConfig> _getCurrent;
-    private readonly Action<RequestCommandConfig> _onSaved;
+    private readonly Func<RequestCommandConfig, bool> _onSaveTry;
     private readonly TextBox _primaryBox;
     private readonly TextBox _aliasBox;
     private readonly Label _statusLabel;
+    private readonly Label _tipLabel;
+    private readonly UiCard _card;
+    private readonly Panel _aHost;
+    private readonly List<Font> _ownedFonts = new List<Font>();
 
-    public RequestCommandForm(Func<RequestCommandConfig> getCurrent, Action<RequestCommandConfig> onSaved)
+    public RequestCommandForm(Func<RequestCommandConfig> getCurrent, Func<RequestCommandConfig, bool> onSaveTry)
     {
         _getCurrent = getCurrent;
-        _onSaved = onSaved;
+        _onSaveTry = onSaveTry;
 
         Text = "点歌口令与别名 · Music Toppin";
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(520, 410);
-        MinimumSize = new Size(460, 380);
+        ClientSize = new Size(560, 450);
+        MinimumSize = new Size(520, 420);
         UiTheme.ApplyForm(this);
 
-        var header = UiTheme.MakeHeader("点歌口令与别名", "仅自定义「点歌」触发词（不影响切歌、撤回与平台前缀）", 62);
+        var header = UiTheme.MakeHeader("点歌口令与别名", "仅自定义「点歌」触发词（弹幕与 SC 均生效，不影响切歌/撤回）", 62);
 
-        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 8), BackColor = UiTheme.Bg };
-        var card = new UiCard { Dock = DockStyle.Fill, HeaderText = "口令配置", ShowAccentBar = true };
+        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 8), BackColor = UiTheme.Bg };
+        _card = new UiCard { Dock = DockStyle.Fill, HeaderText = "口令配置", ShowAccentBar = true };
 
         var pLabel = new Label
         {
-            Text = "主触发词（留空 = 默认「点歌 / 點歌」，填写后将替换默认主触发词）",
+            Name = "pLabel",
+            Text = "主触发词（留空 = 默认「点歌 / 點歌」，填写后替换默认）",
             ForeColor = UiTheme.TextPrimary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 30),
-            Size = new Size(456, 20),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            AutoEllipsis = true
         };
-        _primaryBox = new TextBox { Font = new Font("Microsoft YaHei UI", 9.5f) };
-        var pHost = UiTheme.WrapInput(_primaryBox, new Point(14, 54), 456, 32);
-        pHost.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        _primaryBox = new TextBox { Font = OwnedFont(9.5f) };
+        var pHost = UiTheme.WrapInput(_primaryBox, new Point(0, 0), 100, 32);
+        pHost.Name = "pHost";
+        pHost.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
         var aLabel = new Label
         {
-            Text = "额外别名（最多 5 个，每行一个，或用逗号/顿号分隔；须带空格或冒号触发）",
+            Name = "aLabel",
+            Text = "额外别名（最多 5 个，每行一个或逗号/顿号分隔）",
             ForeColor = UiTheme.TextPrimary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 98),
-            Size = new Size(456, 20),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            AutoEllipsis = true
         };
         _aliasBox = new TextBox
         {
-            Font = new Font("Microsoft YaHei UI", 9.5f),
+            Font = OwnedFont(9.5f),
             Multiline = true,
             AcceptsReturn = true,
             ScrollBars = ScrollBars.Vertical,
@@ -59,34 +64,39 @@ internal sealed class RequestCommandForm : Form
             BackColor = UiTheme.SurfaceAlt,
             ForeColor = UiTheme.TextPrimary
         };
-        var aHost = new Panel
+        _aHost = new Panel
         {
-            Location = new Point(14, 122),
-            Size = new Size(456, 108),
+            Name = "aHost",
             Padding = new Padding(8),
             BackColor = UiTheme.SurfaceAlt,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+            Anchor = AnchorStyles.Top | AnchorStyles.Left
         };
-        aHost.Paint += (_, e) =>
+        _aHost.Paint += (_, e) =>
         {
             using var pen = new Pen(UiTheme.Border, 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, aHost.Width - 1, aHost.Height - 1);
+            e.Graphics.DrawRectangle(pen, 0, 0, _aHost.Width - 1, _aHost.Height - 1);
         };
         _aliasBox.Dock = DockStyle.Fill;
-        aHost.Controls.Add(_aliasBox);
+        _aHost.Controls.Add(_aliasBox);
 
-        var tip = new Label
+        _tipLabel = new Label
         {
-            Text = "禁用冲突词：wy / qq / am / local / 本地 / id / bv / b站 / 切歌 / 撤回。\n单字别名（如「点」）仅在后接空格或冒号时生效，避免「点关注 / 点的炸鸡」误触。",
+            Name = "tip",
+            Font = OwnedFont(8.5f),
+            Text = "禁用：平台前缀(wy/qq/am等)、切歌/撤回及同义词、sp/spotify、|和逗号\n后接空格/冒号/逗号触发（紧贴平台前缀或 BV 也可），防单字误触",
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
-            Location = new Point(14, 238),
-            Size = new Size(456, 36),
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
+            Anchor = AnchorStyles.Top | AnchorStyles.Left
         };
 
-        card.Controls.AddRange(new Control[] { pLabel, pHost, aLabel, aHost, tip });
-        body.Controls.Add(card);
+        // 所有子控件只设 Top|Left 锚点，位置统一由 LayoutCardContent 按 card.ClientSize 计算，
+        // 杜绝「先加子控件后拉伸父卡片」造成 WinForms Anchor 偏移累积（E-B1）
+        _card.SuspendLayout();
+        _card.Controls.AddRange(new Control[] { pLabel, pHost, aLabel, _aHost, _tipLabel });
+        _card.ResumeLayout(false);
+        _card.Resize += (_, _) => LayoutCardContent();
+
+        body.Controls.Add(_card);
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 50, BackColor = UiTheme.Surface, Padding = new Padding(16, 9, 16, 9) };
         bottom.Paint += (_, e) =>
@@ -136,7 +146,40 @@ internal sealed class RequestCommandForm : Form
         Controls.Add(bottom);
         Controls.Add(header);
 
+        LayoutCardContent();
         Reload();
+    }
+
+    private Font OwnedFont(float size)
+    {
+        var f = new Font("Microsoft YaHei UI", size);
+        _ownedFonts.Add(f);
+        return f;
+    }
+
+    private void LayoutCardContent()
+    {
+        if (_card == null || _card.IsDisposed) return;
+        var clientW = _card.ClientSize.Width;
+        var clientH = _card.ClientSize.Height;
+        if (clientW <= 0 || clientH <= 0) return;
+
+        var w = Math.Max(200, clientW - 24);
+        Control pLabel = null, pHost = null, aLabel = null;
+        foreach (Control c in _card.Controls)
+        {
+            if (c.Name == "pLabel") pLabel = c;
+            else if (c.Name == "pHost") pHost = c;
+            else if (c.Name == "aLabel") aLabel = c;
+        }
+        if (pLabel != null) pLabel.Bounds = new Rectangle(12, 30, w, 20);
+        if (pHost != null) pHost.Bounds = new Rectangle(12, 54, w, 32);
+        if (aLabel != null) aLabel.Bounds = new Rectangle(12, 94, w, 20);
+
+        var aH = Math.Max(48, clientH - 174);
+        _aHost.Bounds = new Rectangle(12, 118, w, aH);
+        var tipY = 118 + aH + 8;
+        _tipLabel.Bounds = new Rectangle(12, tipY, w, 38);
     }
 
     public void Reload()
@@ -151,7 +194,7 @@ internal sealed class RequestCommandForm : Form
 
     private void Save()
     {
-        var rawAliases = RequestCommandConfig.SplitAliasInput(_aliasBox.Text);
+        var rawAliases = RequestCommandConfig.SplitUserAliasInput(_aliasBox.Text);
         RequestCommandConfig config;
         string error;
         if (!RequestCommandConfig.Validate(_primaryBox.Text, rawAliases, out config, out error))
@@ -161,8 +204,27 @@ internal sealed class RequestCommandForm : Form
             return;
         }
 
-        _onSaved?.Invoke(config);
-        _statusLabel.Text = "✓ 已保存，生效：" + string.Join("、", config.GetActiveTriggers());
-        _statusLabel.ForeColor = UiTheme.Success;
+        var saved = _onSaveTry != null && _onSaveTry(config);
+        if (saved)
+        {
+            _statusLabel.Text = "✓ 已保存，生效：" + string.Join("、", config.GetActiveTriggers());
+            _statusLabel.ForeColor = UiTheme.Success;
+        }
+        else
+        {
+            _statusLabel.Text = "保存失败：未写入配置目录，已保留旧设置";
+            _statusLabel.ForeColor = UiTheme.Danger;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        foreach (var f in _ownedFonts)
+        {
+            try { f.Dispose(); } catch { }
+        }
+        _ownedFonts.Clear();
     }
 }

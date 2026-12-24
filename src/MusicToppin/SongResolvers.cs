@@ -37,11 +37,11 @@ internal static class SongResolvers
 
         if (request.Source == SongSource.Auto)
         {
+            if (mode == 2) return ResolveLocal(request);
+
             // 网易数字 id: 即使只登录 QQ 也绝不能交给 QQ songmid 分支
             if (request.IsId)
                 return InvokeNetease(request);
-
-            if (mode == 2) return ResolveLocal(request);
             if (mode == 1 && hasLocal)
             {
                 var localFirst = ResolveLocal(request);

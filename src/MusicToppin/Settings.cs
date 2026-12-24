@@ -509,6 +509,24 @@ internal sealed class AppSettings
         try { key.SetValue(name, value ?? "", RegistryValueKind.String); } catch { }
     }
 
+    /// <summary>验证口令配置两个键是否真实落盘（Save 内部逐条吞异常，需回读确认写入未失败）。</summary>
+    public bool VerifyCommandSettingsSaved()
+    {
+        try
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(KeyPath, false))
+            {
+                if (key == null) return false;
+                var p = ReadString(key, "RequestPrimaryCommand", null);
+                var a = ReadString(key, "RequestCommandAliases", null);
+                return p != null && a != null &&
+                       string.Equals(p, RequestPrimaryCommand ?? "", StringComparison.Ordinal) &&
+                       string.Equals(a, RequestCommandAliases ?? "", StringComparison.Ordinal);
+            }
+        }
+        catch { return false; }
+    }
+
     public void Save()
     {
         try

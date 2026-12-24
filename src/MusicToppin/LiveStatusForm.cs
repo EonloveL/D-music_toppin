@@ -41,8 +41,9 @@ internal sealed class LiveStatusForm : Form
     private int _lastRecentVersion = -1;
     private readonly System.Windows.Forms.Timer _timer;
 
-    public LiveStatusForm(Func<LiveStatusSnapshot> snapshot, Action reconnect, Action testPlay)
+    public LiveStatusForm(Func<LiveStatusSnapshot> snapshot, Action reconnect, Action testPlay, string sampleRequestText = null)
     {
+        if (string.IsNullOrWhiteSpace(sampleRequestText)) sampleRequestText = "点歌 起风了";
         _snapshot = snapshot;
         _reconnect = reconnect;
         _testPlay = testPlay;
@@ -94,7 +95,7 @@ internal sealed class LiveStatusForm : Form
         var hint = new Label
         {
             Text = "没收到弹幕 → 看「开播状态」和「弹幕连接」；收到了但没入队 → 看「最近点歌」的解析结果。\n" +
-                   "「测试点歌」会在本地模拟发一条「点歌 起风了」，用来单独验证播放链路。",
+                   "「测试点歌」会在本地模拟发一条「" + sampleRequestText + "」，用来单独验证播放链路。",
             Location = new Point(22, 478),
             Size = new Size(536, 34),
             ForeColor = UiTheme.TextMuted

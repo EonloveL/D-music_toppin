@@ -40,7 +40,7 @@ namespace MusicToppin.Tests
             // 3) 下游子解析复用
             TestRun.Check(TryParse(cfg, "DJ qq 晴天", out req) && req.Source == SongSource.QQ && req.Query == "晴天", "DJ qq 晴天");
             TestRun.Check(TryParse(cfg, "DJ local 晴天", out req) && req.Source == SongSource.Local && req.Query == "晴天", "DJ local 晴天");
-            TestRun.Check(TryParse(cfg, "DJ id:1330348068", out req) && req.IsId && req.Query == "1330348068", "DJ id:1330348068");
+            TestRun.Check(TryParse(cfg, "DJ id:1330348068", out req) && req.IsId && req.Query == "1330348068" && req.Source == SongSource.Netease, "DJ id:1330348068（Source=Netease 与原生一致）");
             TestRun.Check(TryParse(cfg, "DJ BV1xx411c7mD", out req) && req.IsVideo && req.Source == SongSource.Bilibili, "DJ BV1xx411c7mD");
             TestRun.Check(TryParse(cfg, "DJqq 晴天", out req) && req.Source == SongSource.QQ && req.Query == "晴天", "DJqq 紧贴合法平台头");
             TestRun.Check(TryParse(cfg, "DJBV1xx411c7mD", out req) && req.IsVideo && req.Source == SongSource.Bilibili, "DJBV 紧贴 BV 号");
@@ -97,6 +97,57 @@ namespace MusicToppin.Tests
             var recovered = RequestCommandConfig.FromPersisted("bad:trigger", "qq|ok词|bad词:x|切歌|a2|a3|a4|a5|a6");
             TestRun.Check(recovered.PrimaryTrigger == "" && recovered.Aliases.Count == 5 && recovered.Aliases[0] == "ok词",
                 "损坏持久化回退默认主触发词并过滤非法/超上限别名");
+
+            // 9) 返修回归：撤回同义词/sp 禁用词、竖线与逗号分隔契约、严格拒重、SC 自定义口令与客套话保护
+            var badWords = new[] { "取消", "删歌", "删除", "撤销", "remove", "del", "sp", "spotify", "DEL", "SP", "SPOTIFY" };
+            bool allReservedRejected = true;
+            foreach (var w in badWords)
+            {
+                if (RequestCommandConfig.Validate("", new[] { w }, out cfg, out err)) allReservedRejected = false;
+                if (RequestCommandConfig.Validate(w, new string[0], out cfg, out err)) allReservedRejected = false;
+            }
+            TestRun.Check(allReservedRejected, "保留词拦截：撤回全部同义词与 sp/spotify（含大小写）主词与别名均拒绝");
+
+            var pipeParts = RequestCommandConfig.SplitUserAliasInput("点|歌");
+            TestRun.Check(pipeParts.Length == 1 && pipeParts[0] == "点|歌" &&
+                          !RequestCommandConfig.Validate("", pipeParts, out cfg, out err) &&
+                          RequestCommandConfig.Validate("", RequestCommandConfig.SplitUserAliasInput("DJ, 点、听歌"), out cfg, out err) && cfg.Aliases.Count == 3,
+                "UI 切分不把 | 当分隔符（点|歌 原样送 Validate 拒绝），逗号/顿号正常分隔");
+
+            bool roundtripOk = true;
+            for (int i = 0; i < 50; i++)
+            {
+                var als = new[] { "DJ" + i, "点歌" + i, "听歌" + i }.Take(1 + (i % 3)).ToArray();
+                if (!RequestCommandConfig.Validate(i % 2 == 0 ? "唱" + i : "", als, out var c1, out _)) { roundtripOk = false; break; }
+                var c2 = RequestCommandConfig.FromPersisted(c1.PrimaryTrigger, c1.SerializeAliases());
+                if (c2.PrimaryTrigger != c1.PrimaryTrigger || c2.Aliases.Count != c1.Aliases.Count) { roundtripOk = false; break; }
+                for (int j = 0; j < c1.Aliases.Count; j++) if (c2.Aliases[j] != c1.Aliases[j]) roundtripOk = false;
+            }
+            TestRun.Check(roundtripOk, "50 组合法配置 Validate→Serialize→FromPersisted 100% 无损往返");
+
+            TestRun.Check(!RequestCommandConfig.Validate("DJ", new[] { "dj" }, out cfg, out err) &&
+                          !RequestCommandConfig.Validate("", new[] { "点歌" }, out cfg, out err) &&
+                          !RequestCommandConfig.Validate("", new[] { "DJ", "dj" }, out cfg, out err) &&
+                          RequestCommandConfig.FromPersisted("", "DJ|dj|点|点").Aliases.Count == 2,
+                "严格 Validate 拒绝重复别名/与主词重复（报错不静默丢弃），FromPersisted 仍容错去重");
+
+            // SC 点歌：默认与自定义口令统一走同一 active config，裸平台前缀仍禁，客套话不误删歌名
+            TestRun.Check(SuperChatPolicy.TryParseRequest("点歌 起风了", "老板", 1, out req, out _, RequestCommandConfig.Default) && req.Query == "起风了" &&
+                          !SuperChatPolicy.TryParseRequest("qq 起风了", "老板", 1, out req, out _, RequestCommandConfig.Default) &&
+                          SuperChatPolicy.TryParseRequest("点歌 谢谢", "老板", 1, out req, out _, RequestCommandConfig.Default) && req.Query == "谢谢",
+                "SC 默认口令不变：认点歌、禁裸 qq、保护歌名「谢谢」");
+
+            RequestCommandConfig.Validate("听歌", new[] { "DJ" }, out var scCfg, out _);
+            TestRun.Check(SuperChatPolicy.TryParseRequest("听歌 晴天", "老板", 1, out req, out _, scCfg) && req.Query == "晴天" &&
+                          SuperChatPolicy.TryParseRequest("DJ 晴天", "老板", 1, out req, out _, scCfg) && req.Query == "晴天" &&
+                          SuperChatPolicy.TryParseRequest("【置顶】DJ 夜曲", "老板", 1, out req, out var scPin, scCfg) && scPin && req.Query == "夜曲" &&
+                          SuperChatPolicy.TryParseRequest("DJ 谢谢", "老板", 1, out req, out _, scCfg) && req.Query == "谢谢" &&
+                          !SuperChatPolicy.TryParseRequest("点歌 晴天", "老板", 1, out req, out _, scCfg) &&
+                          !SuperChatPolicy.TryParseRequest("qq 晴天", "老板", 1, out req, out _, scCfg),
+                "SC 自定义口令：认主词/别名/置顶与客套话保护，替换后原「点歌」与裸 qq 不触发");
+
+            TestRun.Check(scCfg.EffectivePrimaryLabel() == "听歌" && RequestCommandConfig.Default.EffectivePrimaryLabel() == "点歌",
+                "EffectivePrimaryLabel 自定义返回自定义词、默认返回点歌");
         }
     }
 }

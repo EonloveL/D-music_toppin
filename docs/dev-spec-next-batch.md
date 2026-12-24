@@ -102,9 +102,9 @@ README 现行宣传承诺（须兑现并保持文档一致）：
 - 队列项/点歌台的「平台」展示：未确定平台时可显示「自动」或与当前优先顺序一致的中性提示（不得硬编码谎报「网易云」）；预览或正式解析确定平台后，展示真实平台名（如 `QQ音乐`、`网易云`、`本地`）。
 
 #### R121-4 `id:` / BV / `local` 指令边界
-- `点歌 id:123`（`Source=Auto, IsId=true`）的 `Query` 是**网易云数字歌曲 ID**：
+- `点歌 id:123`（解析器实际产出 `Source=Netease, IsId=true`；若合成构造 `Source=Auto, IsId=true` 亦同理）的 `Query` 是**网易云数字歌曲 ID**：
   - 无论在「仅 QQ 可用」还是其他登录组合下，**都不得把该数字交给 QQ songmid 取流分支**（`Auto` 且 `IsId=true` 直接按网易 `id` 路径处理，不调用 QQ 关键词/songmid 解析）。
-  - 验收断言：注入/包装 `OnlineQQResolver` 计数，调用 `Resolve` 处理 `new SongRequest { Source=SongSource.Auto, IsId=true, Query="1330348068" }` 时，QQ 解析器调用次数为 **0**（测试结束后恢复静态注入器）。
+  - 验收断言：注入/包装 `OnlineQQResolver` 计数，分别处理真实解析产物 `点歌 id:1330348068`（`Source=Netease`）与合成 `new SongRequest { Source=SongSource.Auto, IsId=true, Query="1330348068" }` 时，QQ 解析器调用次数均为 **0**（`LocalMode=0/1` 下网易路径按原规则处理，`LocalMode=2` 仅本地不走在线；测试结束后恢复静态注入器）。
 - `BV` / `b23` 视频点歌仍走 B 站视频链路，不受 QQ 优先或本地模式拦截。
 
 #### R121-5 预览顺序一致与失败提示准确
@@ -166,7 +166,7 @@ README 现行宣传承诺（须兑现并保持文档一致）：
 下游子解析与原生 `点歌` **完全共用同一规则**：
 - `口令 qq 歌名` → `Source=QQ, Query="歌名"`；`口令 wy 歌名` → `Source=Netease`；
 - `口令 local 歌名` / `口令 本地 歌名`（及 `口令 local：歌名`）→ `Source=Local`；仍禁止裸 `local 歌名`；
-- `口令 id:123` → `Source=Auto, IsId=true, Query="123"`（后续路由按 R121-4 走网易 id）；
+- `口令 id:123` → `Source=Netease, IsId=true, Query="123"`（与原生 `点歌 id:123` 解析产物完全一致，走网易数字 ID 路径；原稿括号误写为 `Auto` 在此更正）；
 - `口令 BV1xx411c7mD` → `Source=Bilibili, IsVideo=true`；
 - `口令` 解析出的 `SongRequest` 进入队列后，权限、冷却、同曲去重、每人上限、SC 特权、黑名单两道防线、T-121 自动路由、本地曲库兜底全部按普通点歌规则执行（权限/上限与 `点歌` 一致，不给别名任何特权或绕过）。
 
