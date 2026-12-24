@@ -243,6 +243,8 @@ internal sealed class PlaylistManagerForm : Form
         {
             var fixedW = _list.Columns[0].Width + _list.Columns[1].Width + _list.Columns[3].Width;
             _list.Columns[2].Width = Math.Max(140, _list.ClientSize.Width - fixedW);
+            // 改列宽后系统可能重新露出原生横向滚动条，立即再次隐藏（与队列/黑名单同一收口）
+            _list.HideNativeScrollBars();
         }
         finally { _adjustingCols = false; }
     }
@@ -346,8 +348,8 @@ internal sealed class PlaylistManagerForm : Form
 
         _emptyState.Visible = _working.Playlists.Count == 0;
         if (_emptyState.Visible) _emptyState.BringToFront();
-        _listHost?.SyncScrollBar();
         FitColumns();
+        _listHost?.SyncScrollBar();
 
         if (!updateStatus) return;
         var st = _getActiveStatus != null ? _getActiveStatus() : "";
