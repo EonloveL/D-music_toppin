@@ -197,6 +197,25 @@ namespace MusicToppin.Tests
                 Bilibili.TestGetOverride = prevHook;
                 ClearTestEntries();
             }
+
+            // N-L1：流 URL 带显式会话 qn 时，即使切档改了全局画质，旧 <video> 的 Range/seek 请求仍读原画质缓存键
+            var prevGlobalQ = Bilibili.VideoQuality;
+            Bilibili.TestGetOverride = u => u.Contains("/playurl?") ? EmptyDurlJson() : ViewJson();
+            try
+            {
+                Bilibili.VideoQuality = 64; // 用户已切回或切到别的画质
+                var eSession = VideoCache.Get("BV1xx411c7mD", true, 16); // 旧小窗流 URL 带 qn=16
+                bool okSession = eSession != null && eSession.Quality == 16 && eSession.CacheKey.EndsWith("_16") && eSession.Foreground;
+                bool settled = eSession != null && WaitUntil(() => eSession.Failed, 3000);
+                Check(okSession && settled, "显式会话 qn=16 的流请求在全局已改时不串画质（seek 锁定原文件）",
+                      eSession == null ? "null" : ("Q=" + eSession.Quality + " key=" + eSession.CacheKey + " failed=" + eSession.Failed));
+            }
+            finally
+            {
+                Bilibili.TestGetOverride = prevHook;
+                Bilibili.VideoQuality = prevGlobalQ;
+                ClearTestEntries();
+            }
         }
 
         private static void TestHeartbeatMonotonicAndTtl()

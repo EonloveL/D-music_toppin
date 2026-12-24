@@ -77,9 +77,14 @@ internal static class VideoCache
 
     public static VideoCacheEntry Get(string bvid, bool foreground)
     {
+        return Get(bvid, foreground, Bilibili.VideoQuality);
+    }
+
+    public static VideoCacheEntry Get(string bvid, bool foreground, int quality)
+    {
         if (!OverlayServer.IsValidBvid(bvid)) return null;
-        // 入队瞬间只读取一次画质快照，缓存键、文件名和后续下载取流都用同一个 qn
-        var qn = Bilibili.ClampVideoQuality(Bilibili.VideoQuality);
+        // 入队瞬间固定画质（显式指定会话画质或当前全局快照），缓存键、文件名和后续下载取流都用同一个 qn
+        var qn = Bilibili.ClampVideoQuality(quality);
         var key = CacheKeyFor(bvid, qn);
         bool needQueue = false;
         VideoCacheEntry result;
@@ -140,7 +145,7 @@ internal static class VideoCache
                 var e = Entries[k];
                 if (!e.Complete && !e.Failed)
                 {
-                    // 在途下载只标记废弃，保留在 Entries 里直到自身清理，避免脱离 TrimToLimit 的 busy 保护
+                    // 在途下载只标记废弃，由持有槽的下载任务自身在退出槽前清理半成品文件
                     SignalSupersede(e);
                 }
                 else

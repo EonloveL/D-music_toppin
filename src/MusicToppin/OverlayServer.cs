@@ -596,8 +596,13 @@ internal sealed class OverlayServer : IDisposable
         var isHead = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
         if (!isHead) MarkVideoClientSeen(DateTime.UtcNow);
 
-        // 来自 /video/stream 的请求是前台实际播放流：优先级高于后台预下载，入队画质与取流画质一致
-        var entry = VideoCache.Get(bvid, true);
+        // 来自 /video/stream 的请求是前台实际播放流：优先按 URL 显式会话画质 qn 读取（切档后未重播前手动 seek 也不换文件）；
+        // 旧链接无 qn 参数时用当前画质；优先级高于后台预下载
+        int reqQn;
+        var quality = int.TryParse(ExtractQueryValue(request.Path, "qn"), out reqQn)
+            ? Bilibili.ClampVideoQuality(reqQn)
+            : Bilibili.ClampVideoQuality(Bilibili.VideoQuality);
+        var entry = VideoCache.Get(bvid, true, quality);
         if (entry == null || entry.Failed)
         {
             VideoCache.RemoveIfSame(bvid, entry);
@@ -668,7 +673,7 @@ internal sealed class OverlayServer : IDisposable
         FileStream file = null;
         if (!isHead)
         {
-            file = OpenCacheFileWithRetry(entry, TimeSpan.FromSeconds(5));
+            file = OpenCacheFileWithRetry(entry, TimeSpan.FromSeconds(2));
             if (file == null)
             {
                 VideoCache.RemoveIfSame(bvid, entry);
@@ -700,7 +705,16 @@ internal sealed class OverlayServer : IDisposable
         header.Append("Connection: close\r\n\r\n");
 
         var headerBytes = Encoding.ASCII.GetBytes(header.ToString());
-        client.Write(headerBytes, 0, headerBytes.Length);
+        try
+        {
+            client.Write(headerBytes, 0, headerBytes.Length);
+        }
+        catch
+        {
+            // 写响应头失败时立即释放已打开的缓存文件句柄（N-L2）
+            try { if (file != null) file.Dispose(); } catch { }
+            throw;
+        }
 
         if (isHead) return;
 
@@ -2454,7 +2468,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     resetStage();
     hideFallback();
     player.muted=!sound;
-    player.src='/video/stream?bvid='+encodeURIComponent(bv);
+    player.src='/video/stream?bvid='+encodeURIComponent(bv)+'&qn='+(currentVideoQn||64);
     var p=player.play();
     if(p&&p.catch)p.catch(function(){});
   }
