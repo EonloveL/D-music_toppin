@@ -70,6 +70,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private readonly ToolStripMenuItem _itemRing;
     private readonly ToolStripMenuItem _itemOverwatch;
     private readonly ToolStripMenuItem _itemVinyl;
+    private readonly ToolStripMenuItem[] _extStyleItems = new ToolStripMenuItem[HudStyleInfo.StyleCount];
     private ToolStripMenuItem _itemSafeMedia;
     private ToolStripMenuItem _itemTaskbarLyrics;
     private ToolStripMenuItem _taskbarLyricsMenu;
@@ -299,6 +300,18 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         styleMenu.DropDownItems.Add(_itemRing);
         styleMenu.DropDownItems.Add(_itemOverwatch);
         styleMenu.DropDownItems.Add(_itemVinyl);
+        styleMenu.DropDownItems.Add(new ToolStripSeparator());
+        for (var si = 5; si <= HudStyleInfo.MaxStyle; si++)
+        {
+            var styleId = si;
+            var mi = new ToolStripMenuItem(HudStyleInfo.GetName(styleId), null, (_, _) => SetStyle(styleId))
+            {
+                Checked = _settings.Style == styleId
+            };
+            _extStyleItems[styleId] = mi;
+            styleMenu.DropDownItems.Add(mi);
+        }
+        styleMenu.DropDownItems.Add(new ToolStripSeparator());
         styleMenu.DropDownItems.Add(BuildVinylDirectionMenu());
         styleMenu.DropDownItems.Add(BuildLyricsThemeMenu());
         styleMenu.DropDownItems.Add(BuildAlignMenu());
@@ -1841,6 +1854,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             prevTitles, prevArtists, prevCount, _ownPlayedCount);
         np.RingReverse = _ringReverseOnce;
         np.Requester = voteRequester;
+        if (HudStyleInfo.HasBuiltInLyrics(_settings.Style))
+        {
+            HudStyleInfo.FillLyrics(LyricsService.Snapshot(), np.Position, np.HasTimeline, np.TimelineEstimated,
+                out np.LyricLine, out np.NextLyricLine, out np.LyricProgress);
+        }
 
         // 「下一首」必须先和点歌列表编号对齐：有点歌队列时总是显示/播放队列第 1 首。
         // 只有队列为空、且刚回过上一首时，才把前进栈里的歌作为下一首。
@@ -7250,7 +7268,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private bool LyricsWanted
     {
-        get { return _settings.Style == 3 || _settings.TaskbarLyricsEnabled; }
+        get { return _settings.Style == 3 || HudStyleInfo.HasBuiltInLyrics(_settings.Style) || _settings.TaskbarLyricsEnabled; }
     }
 
     private void ShowLyricStyleDialog()
@@ -7934,22 +7952,24 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private static bool BrowserOnly(int style)
     {
-        return style == 3;
+        return HudStyleInfo.IsBrowserOnly(style);
     }
 
     private void SetStyle(int style)
     {
-        style = Math.Max(0, Math.Min(4, style));
+        style = HudStyleInfo.Clamp(style);
         _settings.Style = style;
-        _hud.SetCompact(style == 1);
-        _hud.SetRing(style == 2);
-        _hud.SetVinyl(style == 4);
+        _hud.SetStyle(style);
         SyncInteractionTimers();
         _itemCompact.Checked = style == 1;
         _itemKillfeed.Checked = style == 0;
         _itemRing.Checked = style == 2;
         _itemOverwatch.Checked = style == 3;
         _itemVinyl.Checked = style == 4;
+        for (var si = 5; si <= HudStyleInfo.MaxStyle; si++)
+        {
+            if (_extStyleItems[si] != null) _extStyleItems[si].Checked = style == si;
+        }
         _settings.Save();
 
         if (BrowserOnly(style))
@@ -7997,6 +8017,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 ShowHud();
                 _hud.SetState(_latest, animate: false);
             }
+        }
+
+        if (HudStyleInfo.NeedsCover(style) && HasOwnPlayback && _activeSong != null)
+        {
+            UpdateOwnCover(_activeSong);
         }
 
         if (style == 4)
@@ -8299,10 +8324,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void CycleStyle()
     {
-        var next = (_settings.Style + 1) % 5;
+        var next = (_settings.Style + 1) % HudStyleInfo.StyleCount;
         SetStyle(next);
-        var names = new[] { "击杀播报", "极简", "环状毛玻璃", "守望先锋模式", "黑胶卡片" };
-        ShowToast("样式：" + names[next], 1500);
+        ShowToast("样式：" + HudStyleInfo.GetName(next), 1500);
     }
 
     private void CheckRelock()
@@ -8575,6 +8599,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (_exiting) return;
 
         _latest = np;
+        if (HudStyleInfo.HasBuiltInLyrics(_settings.Style) && np.HasSession)
+        {
+            HudStyleInfo.FillLyrics(LyricsService.Snapshot(), np.Position, np.HasTimeline, np.TimelineEstimated,
+                out np.LyricLine, out np.NextLyricLine, out np.LyricProgress);
+            _latest = np;
+        }
         if (_beatTracker != null)
         {
             var songKey = np.HasSession ? np.Title + "|" + np.Artist : "";

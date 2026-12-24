@@ -105,7 +105,7 @@ namespace MusicToppin.Tests
             var json = st.ToJson();
             var parsedJson = Json.Parse(json);
             TestRun.Check(parsedJson != null &&
-                          parsedJson["pageVersion"].AsInt == 14 &&
+                          parsedJson["pageVersion"].AsInt == OverlayState.PageVersion &&
                           parsedJson["coverNonce"].AsInt == 7 &&
                           parsedJson["vinylDir"].AsString == "tl",
                 "overlay json: pageVersion=14, coverNonce, vinylDir valid");

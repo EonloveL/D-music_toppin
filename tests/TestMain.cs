@@ -34,6 +34,7 @@ namespace MusicToppin.Tests
             RequestCommandTests.Run();
             PlaylistSchedulerTests.Run();
             VideoCacheTests.Run();
+            HudStylesTests.Run();
             RemoteControlTests.Run();
             return TestRun.Summarize();
         }

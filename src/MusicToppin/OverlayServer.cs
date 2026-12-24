@@ -78,7 +78,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 14;
+    public const int PageVersion = 15;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -1434,6 +1434,123 @@ internal sealed class OverlayServer : IDisposable
     body.style-vinyl #lyricsGlobal.below-vinyl .gl-lyric.next{font-size:10.5px;margin-top:1px;}
     body.style-vinyl #owQueue{max-height:122px;}
   }
+  /* ---- 扩展样式 5..12（与桌面浮窗同构，零外链）---- */
+  #extStyle{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:12px;pointer-events:none;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;}
+  #extStyle.on{display:flex;}
+  #extStyle .ext-card{display:none;}
+  #extStyle .ext-card.on{display:block;}
+  @keyframes extEq{0%,100%{transform:scaleY(.28)}50%{transform:scaleY(1)}}
+  @keyframes extBlink{0%,49%{opacity:1}50%,100%{opacity:.28}}
+  @keyframes extPx{0%,100%{height:22%}50%{height:96%}}
+  @keyframes extVfd{0%,100%{transform:scaleY(.28)}35%{transform:scaleY(.92)}68%{transform:scaleY(.55)}}
+  #extStyle.is-paused .ext-anim{animation-play-state:paused !important;}
+  #extStyle.is-paused .ext-eq-bar{transform:scaleY(.2) !important;}
+  /* 5: 液态玻璃封面卡 */
+  .ext-lg{position:relative;width:388px;max-width:96vw;border-radius:22px;padding:15px 16px 14px;background:linear-gradient(145deg,rgba(20,28,48,.82),rgba(24,26,46,.76));backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border:1px solid rgba(255,255,255,.38);box-shadow:0 18px 40px rgba(8,12,26,.45),inset 0 1px 0 rgba(255,255,255,.58);overflow:hidden;color:#fff;}
+  .ext-lg-glow{position:absolute;inset:-35%;background:radial-gradient(circle at 24% 30%,rgba(96,165,250,.50),transparent 44%),radial-gradient(circle at 80% 72%,rgba(244,114,182,.40),transparent 46%),radial-gradient(circle at 52% 95%,rgba(56,189,248,.28),transparent 40%);filter:blur(26px);pointer-events:none;}
+  .ext-lg-top{position:relative;z-index:1;display:flex;align-items:center;gap:13px;}
+  .ext-lg-cov{width:62px;height:62px;border-radius:14px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#38bdf8,#6366f1 55%,#ec4899);box-shadow:0 8px 20px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.4);}
+  .ext-lg-cov img,.ext-di-cov img,.ext-k-cov img{width:100%;height:100%;object-fit:cover;display:none;}
+  .ext-lg-cov img.ok,.ext-di-cov img.ok,.ext-k-cov img.ok{display:block;}
+  .ext-lg-meta{min-width:0;flex:1;}
+  .ext-lg-tag{font-size:11px;color:rgba(224,242,254,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-title{font-size:17px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-artist{font-size:12.5px;color:rgba(241,245,249,.80);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-lyr{position:relative;z-index:1;margin-top:12px;}
+  .ext-lg-l1{font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-l2{font-size:11.5px;color:rgba(255,255,255,.65);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px;}
+  .ext-lg-bar{position:relative;z-index:1;height:5px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden;margin-top:11px;}
+  .ext-lg-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e0f2fe,#fff);}
+  .ext-lg-times{position:relative;z-index:1;display:flex;justify-content:space-between;font-size:11px;font-family:Consolas,monospace;color:rgba(241,245,249,.78);margin-top:4px;}
+  /* 6: 灵动岛音浪胶囊 */
+  .ext-di{position:relative;display:none;align-items:center;gap:11px;width:336px;max-width:96vw;height:62px;padding:0 15px 0 11px;border-radius:999px;background:rgba(11,13,19,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 32px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.16);color:#f8fafc;overflow:hidden;}
+  .ext-di.on{display:flex !important;}
+  .ext-di-cov{width:40px;height:40px;border-radius:50%;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#f97316,#ec4899);border:1px solid rgba(255,255,255,.25);}
+  .ext-di-mid{min-width:0;flex:1;}
+  .ext-di-title{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-di-sub{font-size:11.5px;color:rgba(125,211,252,.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+  .ext-di-eq{display:flex;align-items:flex-end;gap:3px;height:20px;flex-shrink:0;}
+  .ext-di-eq span{width:3px;height:20px;border-radius:99px;transform-origin:bottom;animation:extEq .95s ease-in-out infinite;}
+  .ext-di-prog{position:absolute;left:24px;right:24px;bottom:0;height:2.5px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;}
+  .ext-di-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#a78bfa,#f472b6);}
+  /* 7: 极简电影字幕 */
+  .ext-cine{width:400px;max-width:96vw;text-align:center;color:#f8fafc;text-shadow:0 2px 14px rgba(0,0,0,.78);}
+  .ext-cine-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:99px;background:rgba(15,23,42,.54);border:1px solid rgba(255,255,255,.24);font-size:11.5px;color:#f1f5f9;max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-cine-dot{width:6px;height:6px;border-radius:50%;background:#38bdf8;flex-shrink:0;animation:extBlink 1.2s steps(2,end) infinite;}
+  .ext-cine-l1{font-size:21px;font-weight:700;margin-top:10px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-cine-l2{font-size:13.5px;color:rgba(241,245,249,.76);margin-top:4px;min-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-cine-foot{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:10px;font-size:11px;font-family:Consolas,monospace;color:rgba(241,245,249,.82);}
+  .ext-cine-bar{width:160px;height:2.5px;border-radius:99px;background:rgba(255,255,255,.28);overflow:hidden;}
+  .ext-cine-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7dd3fc,#fff);}
+  /* 8: 日系杂志侧标 */
+  .ext-ed{display:none;align-items:stretch;gap:14px;width:392px;max-width:96vw;color:#f8fafc;text-shadow:0 2px 12px rgba(0,0,0,.72);}
+  .ext-ed.on{display:flex !important;}
+  .ext-ed-rail{display:flex;flex-direction:column;align-items:center;padding:2px 0;flex-shrink:0;}
+  .ext-ed-dot{width:8px;height:8px;border-radius:50%;background:#fb7185;box-shadow:0 0 8px rgba(251,113,133,.8);}
+  .ext-ed-line{width:2px;flex:1;margin:6px 0;background:linear-gradient(180deg,rgba(251,113,133,.88),rgba(255,255,255,.12));}
+  .ext-ed-no{font-size:10.5px;font-family:Consolas,monospace;font-weight:700;color:rgba(248,250,252,.86);}
+  .ext-ed-body{min-width:0;flex:1;}
+  .ext-ed-eye{font-size:10.5px;font-weight:700;letter-spacing:1.2px;color:#fda4af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-ed-l1{font-size:21px;font-weight:700;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-ed-l2{font-size:13px;color:rgba(241,245,249,.78);margin-top:5px;padding-left:10px;border-left:2px solid rgba(255,255,255,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:18px;}
+  .ext-ed-bar{height:2.5px;border-radius:99px;background:rgba(255,255,255,.26);overflow:hidden;margin-top:11px;}
+  .ext-ed-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#fb7185,#fda4af);}
+  .ext-ed-foot{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;margin-top:5px;color:rgba(248,250,252,.88);}
+  .ext-ed-foot span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-ed-foot span:last-child{font-family:Consolas,monospace;flex-shrink:0;}
+  /* 9: 逐字流光歌词 */
+  .ext-karaoke{width:392px;max-width:96vw;color:#f8fafc;}
+  .ext-k-top{display:flex;align-items:center;gap:10px;}
+  .ext-k-cov{width:28px;height:28px;border-radius:7px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#38bdf8,#818cf8);border:1px solid rgba(255,255,255,.35);}
+  .ext-k-info{min-width:0;flex:1;text-shadow:0 1px 10px rgba(0,0,0,.72);}
+  .ext-k-title{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-k-meta{font-size:10.5px;color:rgba(226,232,240,.82);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-k-l1{font-size:23px;font-weight:700;margin-top:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background-image:linear-gradient(90deg,#38bdf8 0%,#e0f2fe var(--k-fill,0%),rgba(255,255,255,.46) var(--k-fill,0%),rgba(255,255,255,.46) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 10px rgba(0,0,0,.72));}
+  .ext-k-l2{font-size:13px;color:rgba(241,245,249,.76);margin-top:4px;min-height:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 10px rgba(0,0,0,.72);}
+  .ext-k-bar{height:2.5px;border-radius:99px;background:rgba(255,255,255,.26);overflow:hidden;margin-top:10px;}
+  .ext-k-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#bae6fd);}
+  /* 10: 无框 LED 点阵灯牌 */
+  .ext-led{width:342px;max-width:96vw;border-radius:12px;padding:13px 16px;background:rgba(5,7,12,.80);border:1px solid rgba(255,176,0,.32);color:#ffb000;font-family:Consolas,ui-monospace,monospace;text-shadow:0 0 8px rgba(255,176,0,.45);}
+  .ext-led-top{display:flex;justify-content:space-between;font-size:10.5px;opacity:.9;}
+  .ext-led-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffb000;margin-right:6px;animation:extBlink 1.2s steps(2,end) infinite;}
+  .ext-led-mid{display:flex;align-items:center;gap:12px;margin-top:9px;}
+  .ext-led-eq{display:flex;align-items:flex-end;gap:4px;height:28px;flex-shrink:0;}
+  .ext-led-eq span{width:6px;background:#ffb000;animation:extPx .78s steps(4,end) infinite;}
+  .ext-led-info{min-width:0;flex:1;font-family:""Microsoft YaHei UI"",sans-serif;}
+  .ext-led-title{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-led-sub{font-size:11px;font-family:Consolas,monospace;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-led-lyr{font-size:12px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:""Microsoft YaHei UI"",sans-serif;}
+  .ext-led-dots{display:grid;grid-template-columns:repeat(16,1fr);gap:4px;margin-top:10px;}
+  .ext-led-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,176,0,.24);display:block;}
+  .ext-led-dots i.on{background:#ffb000;box-shadow:0 0 7px rgba(255,176,0,.6);}
+  /* 11: 经典 GameBoy LCD */
+  .ext-gb{width:326px;max-width:96vw;border-radius:10px 10px 24px 10px;padding:12px 14px 14px;background:linear-gradient(160deg,#646b77,#4b515c);border:1.5px solid rgba(255,255,255,.24);box-shadow:0 18px 34px rgba(0,0,0,.48);}
+  .ext-gb-hdr{display:flex;justify-content:space-between;font-size:10px;font-family:Consolas,monospace;color:#e2e8f0;margin-bottom:7px;letter-spacing:.6px;}
+  .ext-gb-batt{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;box-shadow:0 0 6px #ef4444;margin-right:5px;animation:extBlink 1.2s steps(2,end) infinite;}
+  .ext-gb-lcd{border-radius:4px;padding:10px 11px;background:#9bbc0f;border:2px solid #306230;color:#0f380f;font-family:Consolas,ui-monospace,monospace;}
+  .ext-gb-top{display:flex;justify-content:space-between;font-size:11px;font-weight:700;border-bottom:2px solid rgba(15,56,15,.38);padding-bottom:4px;}
+  .ext-gb-title{font-size:14.5px;font-weight:700;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:""Microsoft YaHei UI"",sans-serif;}
+  .ext-gb-artist{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:""Microsoft YaHei UI"",sans-serif;}
+  .ext-gb-lyr{font-size:11.5px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:""Microsoft YaHei UI"",sans-serif;}
+  .ext-gb-bar{display:grid;grid-template-columns:repeat(14,1fr);gap:2px;border:2px solid #0f380f;padding:2px;background:#8bac0f;margin-top:8px;}
+  .ext-gb-bar i{height:7px;background:rgba(15,56,15,.18);display:block;}
+  .ext-gb-bar i.on{background:#0f380f;}
+  .ext-gb-foot{display:flex;justify-content:space-between;font-size:10px;font-weight:700;margin-top:5px;}
+  /* 12: Hi-Fi 荧光管功放屏 */
+  .ext-vfd{width:342px;max-width:96vw;border-radius:10px;padding:8px;background:linear-gradient(180deg,#1d2129,#0d1014);border:1px solid rgba(148,163,184,.3);box-shadow:0 18px 34px rgba(0,0,0,.55);}
+  .ext-vfd-scr{border-radius:6px;padding:11px 13px;background:linear-gradient(180deg,#030a0c,#071316);border:1px solid rgba(56,249,215,.25);color:#38f9d7;font-family:Consolas,ui-monospace,monospace;text-shadow:0 0 8px rgba(56,249,215,.45);}
+  .ext-vfd-top{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;border-bottom:1px solid rgba(56,249,215,.25);padding-bottom:5px;}
+  .ext-vfd-badge{background:#38f9d7;color:#041214;font-weight:700;padding:0 4px;border-radius:2px;margin-right:5px;text-shadow:none;}
+  .ext-vfd-mid{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:8px;}
+  .ext-vfd-info{min-width:0;flex:1;font-family:""Microsoft YaHei UI"",sans-serif;}
+  .ext-vfd-title{font-size:15.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-vfd-artist{font-size:11.5px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-vfd-lyr{font-size:11.5px;opacity:.92;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-vfd-eq{display:flex;align-items:flex-end;gap:3px;flex-shrink:0;}
+  .ext-vfd-bar{width:9px;height:36px;border-radius:1px;transform-origin:bottom;background:linear-gradient(180deg,#ef4444 0%,#ef4444 16%,#fbbf24 18%,#fbbf24 38%,#38f9d7 40%,#10b981 100%);animation:extVfd .9s steps(6,end) infinite;}
+  .ext-vfd-prog{height:5px;background:rgba(56,249,215,.16);margin-top:9px;border-radius:1px;overflow:hidden;}
+  .ext-vfd-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#10b981,#38f9d7,#a5f3fc);}
+  .ext-vfd-foot{display:flex;justify-content:space-between;font-size:10px;opacity:.8;margin-top:5px;}
 </style>
 </head>
 <body>
@@ -1523,6 +1640,118 @@ internal sealed class OverlayServer : IDisposable
     </div>
   </div>
 </div>
+<div id=""extStyle"">
+  <div class=""ext-card ext-lg"" id=""ext5"">
+    <div class=""ext-lg-glow""></div>
+    <div class=""ext-lg-top"">
+      <div class=""ext-lg-cov""><img id=""e5Cov"" alt="""" /></div>
+      <div class=""ext-lg-meta"">
+        <div class=""ext-lg-tag"" id=""e5Tag""></div>
+        <div class=""ext-lg-title"" id=""e5Title""></div>
+        <div class=""ext-lg-artist"" id=""e5Artist""></div>
+      </div>
+    </div>
+    <div class=""ext-lg-lyr"">
+      <div class=""ext-lg-l1"" id=""e5L1""></div>
+      <div class=""ext-lg-l2"" id=""e5L2""></div>
+    </div>
+    <div class=""ext-lg-bar""><i id=""e5Fill""></i></div>
+    <div class=""ext-lg-times""><span id=""e5Pos"">0:00</span><span id=""e5Dur"">0:00</span></div>
+  </div>
+  <div class=""ext-card ext-di"" id=""ext6"">
+    <div class=""ext-di-cov""><img id=""e6Cov"" alt="""" /></div>
+    <div class=""ext-di-mid"">
+      <div class=""ext-di-title"" id=""e6Title""></div>
+      <div class=""ext-di-sub"" id=""e6Sub""></div>
+    </div>
+    <div class=""ext-di-eq"">
+      <span class=""ext-anim ext-eq-bar"" style=""background:#38bdf8;animation-delay:0s""></span>
+      <span class=""ext-anim ext-eq-bar"" style=""background:#818cf8;animation-delay:-.3s""></span>
+      <span class=""ext-anim ext-eq-bar"" style=""background:#a78bfa;animation-delay:-.55s""></span>
+      <span class=""ext-anim ext-eq-bar"" style=""background:#f472b6;animation-delay:-.18s""></span>
+      <span class=""ext-anim ext-eq-bar"" style=""background:#fb7185;animation-delay:-.42s""></span>
+    </div>
+    <div class=""ext-di-prog""><i id=""e6Fill""></i></div>
+  </div>
+  <div class=""ext-card ext-cine"" id=""ext7"">
+    <div class=""ext-cine-pill""><span class=""ext-cine-dot ext-anim""></span><span id=""e7Meta""></span></div>
+    <div class=""ext-cine-l1"" id=""e7L1""></div>
+    <div class=""ext-cine-l2"" id=""e7L2""></div>
+    <div class=""ext-cine-foot""><span id=""e7Pos"">0:00</span><div class=""ext-cine-bar""><i id=""e7Fill""></i></div><span id=""e7Dur"">0:00</span></div>
+  </div>
+  <div class=""ext-card ext-ed"" id=""ext8"">
+    <div class=""ext-ed-rail""><span class=""ext-ed-dot""></span><span class=""ext-ed-line""></span><span class=""ext-ed-no"" id=""e8No"">NO.01</span></div>
+    <div class=""ext-ed-body"">
+      <div class=""ext-ed-eye"" id=""e8Eye""></div>
+      <div class=""ext-ed-l1"" id=""e8L1""></div>
+      <div class=""ext-ed-l2"" id=""e8L2""></div>
+      <div class=""ext-ed-bar""><i id=""e8Fill""></i></div>
+      <div class=""ext-ed-foot""><span id=""e8Track""></span><span id=""e8Time""></span></div>
+    </div>
+  </div>
+  <div class=""ext-card ext-karaoke"" id=""ext9"">
+    <div class=""ext-k-top"">
+      <div class=""ext-k-cov""><img id=""e9Cov"" alt="""" /></div>
+      <div class=""ext-k-info"">
+        <div class=""ext-k-title"" id=""e9Title""></div>
+        <div class=""ext-k-meta"" id=""e9Meta""></div>
+      </div>
+    </div>
+    <div class=""ext-k-l1"" id=""e9L1""></div>
+    <div class=""ext-k-l2"" id=""e9L2""></div>
+    <div class=""ext-k-bar""><i id=""e9Fill""></i></div>
+  </div>
+  <div class=""ext-card ext-led"" id=""ext10"">
+    <div class=""ext-led-top""><span><span class=""ext-led-dot ext-anim""></span><span id=""e10St"">ON AIR · 16-BIT</span></span><span id=""e10Time""></span></div>
+    <div class=""ext-led-mid"">
+      <div class=""ext-led-eq"">
+        <span class=""ext-anim"" style=""animation-delay:0s""></span>
+        <span class=""ext-anim"" style=""animation-delay:-.3s""></span>
+        <span class=""ext-anim"" style=""animation-delay:-.55s""></span>
+        <span class=""ext-anim"" style=""animation-delay:-.18s""></span>
+      </div>
+      <div class=""ext-led-info"">
+        <div class=""ext-led-title"" id=""e10Title""></div>
+        <div class=""ext-led-sub"" id=""e10Sub""></div>
+      </div>
+    </div>
+    <div class=""ext-led-lyr"" id=""e10Lyr""></div>
+    <div class=""ext-led-dots"" id=""e10Dots""></div>
+  </div>
+  <div class=""ext-card ext-gb"" id=""ext11"">
+    <div class=""ext-gb-hdr""><span><span class=""ext-gb-batt ext-anim""></span>BATTERY</span><span>DOT MATRIX</span></div>
+    <div class=""ext-gb-lcd"">
+      <div class=""ext-gb-top""><span id=""e11Stage"">♪ STAGE 01</span><span id=""e11Pos"">0:00</span></div>
+      <div class=""ext-gb-title"" id=""e11Title""></div>
+      <div class=""ext-gb-artist"" id=""e11Artist""></div>
+      <div class=""ext-gb-lyr"" id=""e11Lyr""></div>
+      <div class=""ext-gb-bar"" id=""e11Bar""></div>
+      <div class=""ext-gb-foot""><span id=""e11Req"">REQ:--</span><span id=""e11Q"">Q:00</span></div>
+    </div>
+  </div>
+  <div class=""ext-card ext-vfd"" id=""ext12"">
+    <div class=""ext-vfd-scr"">
+      <div class=""ext-vfd-top""><span><span class=""ext-vfd-badge"">HI-FI</span>STEREO</span><span id=""e12Time""></span></div>
+      <div class=""ext-vfd-mid"">
+        <div class=""ext-vfd-info"">
+          <div class=""ext-vfd-title"" id=""e12Title""></div>
+          <div class=""ext-vfd-artist"" id=""e12Artist""></div>
+          <div class=""ext-vfd-lyr"" id=""e12Lyr""></div>
+        </div>
+        <div class=""ext-vfd-eq"">
+          <span class=""ext-vfd-bar ext-anim ext-eq-bar"" style=""animation-delay:0s""></span>
+          <span class=""ext-vfd-bar ext-anim ext-eq-bar"" style=""animation-delay:-.28s""></span>
+          <span class=""ext-vfd-bar ext-anim ext-eq-bar"" style=""animation-delay:-.52s""></span>
+          <span class=""ext-vfd-bar ext-anim ext-eq-bar"" style=""animation-delay:-.14s""></span>
+          <span class=""ext-vfd-bar ext-anim ext-eq-bar"" style=""animation-delay:-.42s""></span>
+          <span class=""ext-vfd-bar ext-anim ext-eq-bar"" style=""animation-delay:-.66s""></span>
+        </div>
+      </div>
+      <div class=""ext-vfd-prog""><i id=""e12Fill""></i></div>
+      <div class=""ext-vfd-foot""><span>CH: MUSIC</span><span id=""e12Meta""></span></div>
+    </div>
+  </div>
+</div>
 <script>
 // 从旧版页面升级时，旧页面的 reload 会丢掉原 query；这里从 referrer 补回 ow/align/pet/sc 等参数
 (function(){
@@ -1545,6 +1774,122 @@ internal sealed class OverlayServer : IDisposable
   var wrap=document.getElementById('wrap');
   var ow=document.getElementById('ow');
   var vinyl=document.getElementById('vinyl');
+  var extStyle=document.getElementById('extStyle');
+  var extLastCoverNonce=0;
+  function extSetCover(imgId, nonce){
+    var im=document.getElementById(imgId);
+    if(!im) return;
+    if(!nonce){ im.classList.remove('ok'); im.removeAttribute('src'); return; }
+    if(extLastCoverNonce!==nonce || !im.getAttribute('src')){
+      im.onload=function(){ im.classList.add('ok'); };
+      im.onerror=function(){ im.classList.remove('ok'); };
+      im.src='/cover?n='+encodeURIComponent(String(nonce));
+    }
+  }
+  function extFindLyrics(st){
+    var lines=(st&&st.lines)||[];
+    var pos=Number(st&&st.position)||0;
+    if(!lines.length) return {l1:'',l2:'',fill:0};
+    if(pos<(lines[0].t||0)) return {l1:'',l2:lines[0].text||'',fill:0};
+    var idx=0;
+    for(var i=0;i<lines.length;i++){
+      if(lines[i].t<=pos+0.15) idx=i;
+      else if(lines[i].t>pos) break;
+    }
+    var next=idx+1;
+    while(next<lines.length && lines[next].t===lines[idx].t) next++;
+    var start=Number(lines[idx].t)||0;
+    var end=next<lines.length?(Number(lines[next].t)||start+6):start+6;
+    if(!(end>start)) end=start+6;
+    var fill=Math.max(0,Math.min(100,((pos-start)/(end-start))*100));
+    return {l1:lines[idx].text||'',l2:next<lines.length?(lines[next].text||''):'',fill:fill};
+  }
+  function extFillSegs(hostId, count, pct){
+    var host=document.getElementById(hostId);
+    if(!host) return;
+    if(host.children.length!==count){
+      host.textContent='';
+      for(var i=0;i<count;i++) host.appendChild(document.createElement('i'));
+    }
+    var on=Math.round((Math.max(0,Math.min(100,pct))/100)*count);
+    for(var j=0;j<host.children.length;j++) host.children[j].className=j<on?'on':'';
+  }
+  function applyExtended(st){
+    if(!extStyle) return;
+    if(!st || !st.show){ extStyle.className=''; return; }
+    var s=st.style;
+    extStyle.className='on'+(st.playing?'':' is-paused');
+    for(var k=5;k<=12;k++){
+      var cardEl=document.getElementById('ext'+k);
+      if(cardEl) cardEl.classList.toggle('on', k===s);
+    }
+    var lyr=extFindLyrics(st);
+    var title=st.title||'当前没有播放';
+    var artist=st.artist||'';
+    var req=st.requester||'';
+    var pct=(st.hasTimeline&&st.duration>0)?Math.max(0,Math.min(100,st.position/st.duration*100)):0;
+    var timeStr=st.hasTimeline?(fmt(st.position)+' / '+fmt(st.duration)):'';
+    var cNonce=Number(st.coverNonce)||0;
+    var setT=function(id,val){ var e=document.getElementById(id); if(e) e.textContent=val; };
+    var setW=function(id,val){ var e=document.getElementById(id); if(e) e.style.width=val.toFixed(1)+'%'; };
+    if(s===5){
+      extSetCover('e5Cov', cNonce);
+      setT('e5Tag', req?('点歌 · '+req):(st.playing?'正在播放':'已暂停'));
+      setT('e5Title', title); setT('e5Artist', artist);
+      setT('e5L1', lyr.l1||(st.playing?'♪ 正在播放…':'已暂停'));
+      setT('e5L2', lyr.l2); setW('e5Fill', pct);
+      setT('e5Pos', st.hasTimeline?fmt(st.position):'');
+      setT('e5Dur', st.hasTimeline?fmt(st.duration):'');
+    } else if(s===6){
+      extSetCover('e6Cov', cNonce);
+      setT('e6Title', title);
+      setT('e6Sub', lyr.l1||(req?('点歌：'+req):artist));
+      setW('e6Fill', pct);
+    } else if(s===7){
+      setT('e7Meta', title+(artist?' · '+artist:'')+(req?' · 点歌：'+req:''));
+      setT('e7L1', lyr.l1||title); setT('e7L2', lyr.l2||artist);
+      setT('e7Pos', st.hasTimeline?fmt(st.position):'');
+      setT('e7Dur', st.hasTimeline?fmt(st.duration):'');
+      setW('e7Fill', pct);
+    } else if(s===8){
+      var pc=Math.max(1, Number(st.playedCount)||1);
+      setT('e8No', 'NO.'+(pc<10?'0':'')+pc);
+      setT('e8Eye', (st.playing?'PLAYING':'PAUSED')+(req?' · 点歌 / '+req:''));
+      setT('e8L1', lyr.l1||title); setT('e8L2', lyr.l2||artist);
+      setT('e8Track', title+(artist?' — '+artist:''));
+      setT('e8Time', timeStr); setW('e8Fill', pct);
+    } else if(s===9){
+      extSetCover('e9Cov', cNonce);
+      setT('e9Title', title+(artist?' · '+artist:''));
+      setT('e9Meta', (req?('点歌：'+req+' · '):'')+timeStr);
+      var k1=document.getElementById('e9L1');
+      if(k1){ k1.textContent=lyr.l1||title; k1.style.setProperty('--k-fill', lyr.fill.toFixed(1)+'%'); }
+      setT('e9L2', lyr.l2); setW('e9Fill', pct);
+    } else if(s===10){
+      setT('e10St', st.playing?'ON AIR · 16-BIT':'PAUSED · 16-BIT');
+      setT('e10Time', timeStr); setT('e10Title', title);
+      setT('e10Sub', artist+(req?' · REQ:'+req:''));
+      setT('e10Lyr', '> '+(lyr.l1||(st.playing?'NOW PLAYING':'PAUSED')));
+      extFillSegs('e10Dots', 16, pct);
+    } else if(s===11){
+      var stg=Math.max(1, Number(st.playedCount)||1);
+      setT('e11Stage', '♪ STAGE '+(stg<10?'0':'')+stg);
+      setT('e11Pos', st.hasTimeline?fmt(st.position):'--:--');
+      setT('e11Title', title); setT('e11Artist', artist);
+      setT('e11Lyr', '» '+(lyr.l1||(st.playing?'PLAYING':'PAUSED')));
+      extFillSegs('e11Bar', 14, pct);
+      setT('e11Req', 'REQ:'+(req||'--'));
+      var qc=Number(st.queueCount)||0;
+      setT('e11Q', 'Q:'+(qc<10?'0':'')+qc);
+    } else if(s===12){
+      setT('e12Time', timeStr); setT('e12Title', title); setT('e12Artist', artist);
+      setT('e12Lyr', '> '+(lyr.l1||(st.playing?'PLAYING':'PAUSED')));
+      setW('e12Fill', pct);
+      var q12=Number(st.queueCount)||0;
+      setT('e12Meta', (req?('REQ:'+req+' · '):'')+'Q:'+(q12<10?'0':'')+q12);
+    }
+    extLastCoverNonce=cNonce;
+  }
   var vCard=document.getElementById('vCard');
   var vPanel=document.getElementById('vPanel');
   var vCover=document.getElementById('vCover');
@@ -1878,7 +2223,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 14){
+      if(st.pageVersion !== 15){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -1905,19 +2250,25 @@ var lastGlLyricKey='', lastOwLyricKey='';
     }
 
     if(document.body) document.body.classList.toggle('style-vinyl', !!(st && st.style === 4));
-    if(st && st.style === 4){
-      wrap.className=''; ow.className='';
+    if(st && st.style >= 5 && st.style <= 12){
+      wrap.className=''; ow.className=''; vinyl.className='';
+      var owToastExt=document.getElementById('owToast');
+      if(owToastExt){ owToastExt.classList.remove('on'); owToastExt.textContent=''; }
+      applyExtended(st);
+    }
+    else if(st && st.style === 4){
+      wrap.className=''; ow.className=''; if(extStyle) extStyle.className='';
       var owToastEl4=document.getElementById('owToast');
       if(owToastEl4){ owToastEl4.classList.remove('on'); owToastEl4.textContent=''; }
       applyVinyl(st);
     }
     else if(st && st.style === 3){
-      wrap.className=''; vinyl.className='';
+      wrap.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       ow.className='on';
       applyOw();
     }
     else{
-      ow.className=''; vinyl.className='';
+      ow.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       var owToastEl=document.getElementById('owToast');
       owToastEl.classList.remove('on');
       owToastEl.textContent='';
@@ -1988,7 +2339,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   // 全局歌词浮层：样式 0/2/4 用；样式 3 用 ow-right 内歌词；样式 1 不显示
   function updateGlobalLyrics(st){
     if(!lyricsGlobal) return;
-    var enabled = !!(st && st.lyricsEnabled && st.style !== 1 && st.style !== 3 && st.show && (st.lines||[]).length > 0);
+    var enabled = !!(st && st.lyricsEnabled && st.style !== 1 && st.style !== 3 && !(st.style >= 5 && st.style <= 12) && st.show && (st.lines||[]).length > 0);
     if(!enabled){
       lyricsGlobal.className='hidden'; lastGlLyricKey='';
       if(document.body) document.body.classList.remove('has-vinyl-lyrics');
@@ -2108,7 +2459,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=14' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=15' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

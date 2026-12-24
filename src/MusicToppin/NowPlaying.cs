@@ -38,6 +38,13 @@ internal struct NowPlaying
     /// <summary>本应用回退到上一首时为 true，环状动画反向滚动。</summary>
     public bool RingReverse;
 
+    /// <summary>当前歌词行（样式 5–12 桌面浮窗使用）。</summary>
+    public string LyricLine;
+    /// <summary>下一句歌词行（样式 5–12 桌面浮窗使用）。</summary>
+    public string NextLyricLine;
+    /// <summary>当前句内逐字进度 0..1（样式 9 逐字流光使用）。</summary>
+    public float LyricProgress;
+
     public NowPlaying(bool hasSession, string title, string artist, TimeSpan position, TimeSpan duration,
         bool playing, bool hasTimeline, string[] prevTitles, string[] prevArtists, int prevCount, int playedCount)
     {

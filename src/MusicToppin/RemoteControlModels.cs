@@ -354,15 +354,7 @@ internal sealed class RemoteStateSnapshot
 
     public static string StyleLabel(int style)
     {
-        switch (style)
-        {
-            case 0: return "击杀播报";
-            case 1: return "极简";
-            case 2: return "环状毛玻璃";
-            case 3: return "守望先锋模式";
-            case 4: return "黑胶卡片";
-            default: return "未知样式";
-        }
+        return HudStyleInfo.GetName(style);
     }
 
     public static bool CanPausePlayback(bool hasOwnAudio, bool isBilibiliVideo, bool hasActiveSession)
@@ -448,7 +440,7 @@ internal sealed class RemoteStateSnapshot
 
         sb.Append(",\"controls\":{");
         sb.Append("\"volume\":").Append(Math.Max(0, Math.Min(100, Volume)));
-        sb.Append(",\"style\":").Append(Math.Max(0, Math.Min(4, Style)));
+        sb.Append(",\"style\":").Append(HudStyleInfo.Clamp(Style));
         AppendStr(sb, "styleName", string.IsNullOrEmpty(StyleName) ? StyleLabel(Style) : StyleName, true);
         sb.Append(",\"hudVisible\":").Append(HudVisible ? "true" : "false");
         sb.Append(",\"canToggleHud\":").Append((isHost && CanToggleHud) ? "true" : "false");
@@ -651,8 +643,8 @@ internal static class RemoteValidation
             case "/api/action/style":
                 var sNode = root["value"];
                 int style;
-                if (sNode == null || !TryReadStrictInt(sNode, out style) || style < 0 || style > 4)
-                { error = "样式编号必须是 0–4 的整数"; return false; }
+                if (sNode == null || !TryReadStrictInt(sNode, out style) || style < 0 || style > HudStyleInfo.MaxStyle)
+                { error = "样式编号必须是 0–" + HudStyleInfo.MaxStyle + " 的整数"; return false; }
                 input.Style = style;
                 return true;
 

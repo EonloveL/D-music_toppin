@@ -123,7 +123,7 @@ namespace MusicToppin.Tests
             TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/volume", "{\"value\":101}", out inp, out err), "val: 音量越界拒绝");
             TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/volume", "{\"value\":50.5}", out inp, out err), "val: 音量非整数拒绝");
             TestRun.Check(RemoteValidation.ParseActionBody("/api/action/volume", "{\"value\":0}", out inp, out err) && inp.Volume == 0, "val: 音量 0 合法");
-            TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/style", "{\"value\":5}", out inp, out err), "val: 样式越界拒绝");
+            TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/style", "{\"value\":13}", out inp, out err), "val: 样式越界拒绝");
             TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/request", new string('[', 20) + new string(']', 20), out inp, out err), "val: 深层嵌套 JSON 拒绝防爆栈");
             TestRun.Check(RemoteValidation.IsForbiddenRequestQuery("切歌") &&
                           RemoteValidation.IsForbiddenRequestQuery("切歌 2") &&

@@ -57,6 +57,7 @@ internal sealed class HudForm : Form
     private bool _compact;
     private bool _ring;
     private bool _vinyl;
+    private int _style;
     private Bitmap _coverBmp;
     private VinylPeekDirection _vinylDir = VinylPeekDirection.TopRight;
     private int _ringSide = 1;
@@ -174,7 +175,10 @@ internal sealed class HudForm : Form
             .Append('\u0001').Append(np.PlayedCount)
             .Append('\u0001').Append(np.NextTitle ?? "")
             .Append('\u0002').Append(np.NextArtist ?? "")
-            .Append('\u0001').Append(np.QueueCount);
+            .Append('\u0001').Append(np.QueueCount)
+            .Append('\u0001').Append(np.LyricLine ?? "")
+            .Append('\u0002').Append(np.NextLyricLine ?? "")
+            .Append('\u0001').Append((int)(np.LyricProgress * 50f));
 
         for (var i = 0; i < NowPlaying.HistorySlots; i++)
         {
@@ -188,23 +192,40 @@ internal sealed class HudForm : Form
 
     public void SetCompact(bool compact)
     {
-        if (_compact == compact) return;
+        if (_compact == compact && !HudStyleInfo.IsExtended(_style)) return;
         _compact = compact;
+        if (compact) { _style = 1; _ring = false; _vinyl = false; }
+        else if (_style == 1) _style = 0;
         Render();
     }
 
     public void SetRing(bool ring)
     {
-        if (_ring == ring) return;
+        if (_ring == ring && !HudStyleInfo.IsExtended(_style)) return;
         _ring = ring;
+        if (ring) { _style = 2; _compact = false; _vinyl = false; }
+        else if (_style == 2) _style = 0;
         Render();
     }
 
     public void SetVinyl(bool vinyl)
     {
-        if (_vinyl == vinyl) return;
+        if (_vinyl == vinyl && !HudStyleInfo.IsExtended(_style)) return;
         _vinyl = vinyl;
+        if (vinyl) { _style = 4; _compact = false; _ring = false; }
+        else if (_style == 4) _style = 0;
         Render();
+    }
+
+    public void SetStyle(int style)
+    {
+        style = HudStyleInfo.Clamp(style);
+        var changed = _style != style || _compact != (style == 1) || _ring != (style == 2) || _vinyl != (style == 4);
+        _style = style;
+        _compact = style == 1;
+        _ring = style == 2;
+        _vinyl = style == 4;
+        if (changed) Render();
     }
 
     public void SetVinylCover(Bitmap cover)
@@ -212,7 +233,7 @@ internal sealed class HudForm : Form
         var old = _coverBmp;
         _coverBmp = cover;
         if (old != null && !ReferenceEquals(old, cover)) old.Dispose();
-        if (_vinyl) Render();
+        if (HudStyleInfo.NeedsCover(_style)) Render();
     }
 
     public void SetVinylDirection(VinylPeekDirection dir)
@@ -433,7 +454,16 @@ internal sealed class HudForm : Form
             int width;
             int height;
 
-            if (_vinyl)
+            var isExt = HudStyleInfo.IsExtended(_style);
+            if (isExt)
+            {
+                var extSize = HudStylesRenderer.MeasureExtended(_style, s, _green);
+                width = extSize.Width;
+                height = extSize.Height;
+                _layout = null;
+                _ringLayout = null;
+            }
+            else if (_vinyl)
             {
                 vinylLayout = HudRenderer.MeasureVinyl(s, _green);
                 width = vinylLayout.Width;
@@ -467,7 +497,11 @@ internal sealed class HudForm : Form
             using (var g = Graphics.FromImage(_bmp))
             {
                 g.Clear(Color.Transparent);
-                if (_vinyl)
+                if (isExt)
+                {
+                    HudStylesRenderer.DrawExtended(g, _style, s, _state, _coverBmp, width, height, _green);
+                }
+                else if (_vinyl)
                 {
                     if (_coverBmp != null)
                         HudRenderer.DrawVinylPeek(g, s, _state, _coverBmp, _vinylDir, vinylLayout, _green);

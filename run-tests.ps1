@@ -29,6 +29,7 @@ $sources = @(
     'Sqlite.cs',
     'ResolvedSong.cs',
     'NowPlaying.cs',
+    'HudStyleInfo.cs',
     'SmtcTimeline.cs',
     'TaskbarLyricsModel.cs',
     'TrayClickState.cs',
