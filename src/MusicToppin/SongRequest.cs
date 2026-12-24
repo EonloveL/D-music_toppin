@@ -55,12 +55,198 @@ internal sealed class SongRequest
     }
 }
 
+/// <summary>自定义点歌口令与触发词别名配置（纯逻辑、无 UI 依赖、可离线单测）。</summary>
+internal sealed class RequestCommandConfig
+{
+    public const int MaxAliases = 5;
+    public const int MaxTriggerLength = 12;
+
+    private static readonly HashSet<string> ReservedPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "wy", "wyy", "网易", "网易云",
+        "qq", "qqmusic", "qq音乐",
+        "am", "apple", "applemusic", "apple music",
+        "local", "本地",
+        "id",
+        "bv", "bili", "bilibili", "b站",
+        "切歌", "撤回"
+    };
+
+    public static readonly RequestCommandConfig Default = new RequestCommandConfig("", new List<string>());
+
+    public string PrimaryTrigger { get; private set; }
+    public IReadOnlyList<string> Aliases { get; private set; }
+
+    private readonly string[] _sortedTriggers;
+
+    private RequestCommandConfig(string primaryTrigger, List<string> aliases)
+    {
+        PrimaryTrigger = primaryTrigger ?? "";
+        var copy = aliases != null ? new List<string>(aliases) : new List<string>();
+        Aliases = copy.AsReadOnly();
+
+        var set = new List<string>();
+        if (PrimaryTrigger.Length > 0)
+        {
+            set.Add(PrimaryTrigger);
+        }
+        else
+        {
+            set.Add("点歌");
+            set.Add("點歌");
+        }
+        foreach (var a in copy)
+        {
+            if (!set.Exists(x => string.Equals(x, a, StringComparison.OrdinalIgnoreCase)))
+                set.Add(a);
+        }
+        // 最长口令优先匹配（如「我要听」优先于「点」）
+        set.Sort((a, b) =>
+        {
+            var len = b.Length.CompareTo(a.Length);
+            return len != 0 ? len : string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        });
+        _sortedTriggers = set.ToArray();
+    }
+
+    public IReadOnlyList<string> GetActiveTriggers()
+    {
+        return _sortedTriggers;
+    }
+
+    public string SerializeAliases()
+    {
+        return string.Join("|", Aliases);
+    }
+
+    public static string[] SplitAliasInput(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return new string[0];
+        return raw.Split(new[] { '\r', '\n', '|', ',', '，', '、', ';', '；' }, StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    /// <summary>严格校验：失败时返回 false 与原因，不改变旧配置。</summary>
+    public static bool Validate(string primaryRaw, IEnumerable<string> aliasRaw, out RequestCommandConfig config, out string error)
+    {
+        config = null;
+        error = "";
+
+        var primary = (primaryRaw ?? "").Trim();
+        if (primary.Length > 0)
+        {
+            string pErr;
+            if (!ValidateSingleTrigger(primary, "主触发词", out pErr))
+            {
+                error = pErr;
+                return false;
+            }
+        }
+
+        var aliases = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (aliasRaw != null)
+        {
+            foreach (var raw in aliasRaw)
+            {
+                var item = (raw ?? "").Trim();
+                if (item.Length == 0) continue;
+
+                string aErr;
+                if (!ValidateSingleTrigger(item, "别名", out aErr))
+                {
+                    error = aErr;
+                    return false;
+                }
+
+                // 与当前生效的主触发词重复则去重跳过
+                if (primary.Length > 0)
+                {
+                    if (string.Equals(item, primary, StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                else
+                {
+                    if (string.Equals(item, "点歌", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(item, "點歌", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                if (!seen.Add(item)) continue;
+
+                if (aliases.Count >= MaxAliases)
+                {
+                    error = "额外点歌别名最多支持 " + MaxAliases + " 个，请精简后再保存。";
+                    return false;
+                }
+                aliases.Add(item);
+            }
+        }
+
+        config = new RequestCommandConfig(primary, aliases);
+        return true;
+    }
+
+    /// <summary>容错反序列化：损坏或非法项安全回退，绝不导致启动崩溃或把默认「点歌」弄丢。</summary>
+    public static RequestCommandConfig FromPersisted(string primaryRaw, string aliasesRaw)
+    {
+        var primary = (primaryRaw ?? "").Trim();
+        string ignored;
+        if (primary.Length == 0 || !ValidateSingleTrigger(primary, "主触发词", out ignored))
+            primary = "";
+
+        var aliases = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in SplitAliasInput(aliasesRaw))
+        {
+            var item = (raw ?? "").Trim();
+            if (item.Length == 0 || !ValidateSingleTrigger(item, "别名", out ignored)) continue;
+            if (primary.Length > 0)
+            {
+                if (string.Equals(item, primary, StringComparison.OrdinalIgnoreCase)) continue;
+            }
+            else if (item == "点歌" || item == "點歌")
+            {
+                continue;
+            }
+            if (!seen.Add(item)) continue;
+            aliases.Add(item);
+            if (aliases.Count >= MaxAliases) break;
+        }
+
+        return new RequestCommandConfig(primary, aliases);
+    }
+
+    private static bool ValidateSingleTrigger(string token, string kind, out string error)
+    {
+        error = "";
+        if (token.Length < 1 || token.Length > MaxTriggerLength)
+        {
+            error = kind + "「" + token + "」长度须为 1–" + MaxTriggerLength + " 个字符。";
+            return false;
+        }
+        foreach (var ch in token)
+        {
+            if (char.IsWhiteSpace(ch) || ch == ':' || ch == '：' || ch == '|' || ch == '\r' || ch == '\n')
+            {
+                error = kind + "「" + token + "」不能包含空格、冒号、竖线或换行。";
+                return false;
+            }
+        }
+        if (ReservedPrefixes.Contains(token))
+        {
+            error = kind + "「" + token + "」与保留前缀/切歌撤回指令冲突，请换一个词。";
+            return false;
+        }
+        return true;
+    }
+}
+
 /// <summary>
 /// 点歌指令解析。两种写法都认：
 ///   点歌 起风了 / 點歌 qq 夜に駆ける / 点歌 id:123 / 点歌 BV1xx411c7mD / 点歌 b23.tv/xxxx
 ///   qq I don't care Ed Sheeran    ← 平台前缀直接开头（不带「点歌」）
-/// 平台前缀：wy/网易云、qq/qq音乐、am/apple music、bv/bili/b站。
-/// 都以「前缀 + 空格 + 内容」分隔，纯表情/纯空白不处理；「点歌姬」这类词不会被误判。
+/// 支持自定义主触发词与 1–5 个触发别名（默认空配置下行为与 v1.12.0 完全一致）。
 /// </summary>
 internal static class SongRequestParser
 {
@@ -69,21 +255,30 @@ internal static class SongRequestParser
     private static readonly Regex IdPattern = new Regex(@"^id[:：](\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly char[] Separators = { ' ', '\t', '\u3000' };
 
+    public static RequestCommandConfig ActiveCommands { get; set; } = RequestCommandConfig.Default;
+
     public static bool TryParse(string text, string requester, long requesterUid, out SongRequest request)
+    {
+        return TryParse(text, requester, requesterUid, ActiveCommands ?? RequestCommandConfig.Default, out request);
+    }
+
+    public static bool TryParse(string text, string requester, long requesterUid, RequestCommandConfig config, out SongRequest request)
     {
         request = null;
         if (string.IsNullOrWhiteSpace(text)) return false;
 
         var trimmed = text.Trim();
+        var active = config ?? RequestCommandConfig.Default;
 
-        // 1) 「点歌 xxx」/「點歌 xxx」
-        if (trimmed.StartsWith("点歌", StringComparison.Ordinal) ||
-            trimmed.StartsWith("點歌", StringComparison.Ordinal))
+        // 1) 主触发词 / 额外别名（按长度降序匹配，最长优先）
+        var triggers = active.GetActiveTriggers();
+        for (var i = 0; i < triggers.Count; i++)
         {
-            if (trimmed.Length <= 2) return false;
+            var trigger = triggers[i];
+            if (!trimmed.StartsWith(trigger, StringComparison.OrdinalIgnoreCase)) continue;
+            if (trimmed.Length <= trigger.Length) return false;
 
-            var rest = trimmed.Substring(2);
-
+            var rest = trimmed.Substring(trigger.Length);
             if (rest.Length > 0 && !char.IsWhiteSpace(rest[0]))
             {
                 if (IsSeparator(rest[0]))
@@ -93,7 +288,7 @@ internal static class SongRequestParser
                 }
                 else if (!LooksLikePlatformHead(rest) && !BvPattern.IsMatch(rest))
                 {
-                    // 「点歌姬 你好」这类不能误判；「点歌BV…」（少空格）放行
+                    // 「点歌姬 你好」「点的炸鸡」「我要听歌 晴天」一律不触发；「点歌qq」「点歌BV…」放行
                     return false;
                 }
             }

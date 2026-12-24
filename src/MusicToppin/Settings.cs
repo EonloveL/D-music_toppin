@@ -93,6 +93,10 @@ internal sealed class AppSettings
     public bool BlacklistOverlayHint = true;
     /// <summary>严格防重复点同一首歌（跨关键词/跨平台查重，默认关闭）。</summary>
     public bool StrictSongDedupe;
+    /// <summary>自定义主点歌触发词（留空 = 默认「点歌 / 點歌」）。</summary>
+    public string RequestPrimaryCommand = "";
+    /// <summary>额外点歌别名（竖线分隔，最多 5 个）。</summary>
+    public string RequestCommandAliases = "";
 
     /// <summary>本地曲库模式：0=在线优先失败本地兜底（默认），1=本地优先找不到再走在线，2=仅用本地曲库。</summary>
     public int LocalLibraryMode;
@@ -329,6 +333,8 @@ internal sealed class AppSettings
                 s.BlacklistApplyToLocalTest = ReadInt(key, "BlacklistApplyToLocalTest", 0) == 1;
                 s.BlacklistOverlayHint = ReadInt(key, "BlacklistOverlayHint", 1) == 1;
                 s.StrictSongDedupe = ReadInt(key, "StrictSongDedupe", 0) == 1;
+                s.RequestPrimaryCommand = ReadString(key, "RequestPrimaryCommand", "");
+                s.RequestCommandAliases = ReadString(key, "RequestCommandAliases", "");
                 s.LocalLibraryMode = Math.Max(0, Math.Min(2, ReadInt(key, "LocalLibraryMode", 0)));
                 s.LocalFallbackExplicitPlatform = ReadInt(key, "LocalFallbackExplicitPlatform", 0) == 1;
                 s.LocalLibraryIncludeSubdirs = ReadInt(key, "LocalLibraryIncludeSubdirs", 1) == 1;
@@ -529,6 +535,8 @@ internal sealed class AppSettings
                 WriteInt(key, "BlacklistApplyToLocalTest", BlacklistApplyToLocalTest ? 1 : 0);
                 WriteInt(key, "BlacklistOverlayHint", BlacklistOverlayHint ? 1 : 0);
                 WriteInt(key, "StrictSongDedupe", StrictSongDedupe ? 1 : 0);
+                WriteString(key, "RequestPrimaryCommand", RequestPrimaryCommand ?? "");
+                WriteString(key, "RequestCommandAliases", RequestCommandAliases ?? "");
                 WriteInt(key, "LocalLibraryMode", Math.Max(0, Math.Min(2, LocalLibraryMode)));
                 WriteInt(key, "LocalFallbackExplicitPlatform", LocalFallbackExplicitPlatform ? 1 : 0);
                 WriteInt(key, "LocalLibraryIncludeSubdirs", LocalLibraryIncludeSubdirs ? 1 : 0);

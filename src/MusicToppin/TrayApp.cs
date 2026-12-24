@@ -42,6 +42,7 @@ internal sealed class TrayApp : ApplicationContext
     private LocalAudioServer _localAudioServer;
     private LocalLibraryForm _localLibraryForm;
     private ToolStripMenuItem _itemLocalLibraryMenu;
+    private RequestCommandForm _requestCommandForm;
     private readonly VinylCoverCache _coverCache = new VinylCoverCache();
     private string _coverKey = "";
     private int _coverGeneration;
@@ -94,6 +95,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         UiTheme.SetThemeMode(_settings.UiThemeMode);
         _queue.MaxPerRequester = _settings.MaxPerRequester;
         _queue.StrictDedupe = _settings.StrictSongDedupe;
+        SongRequestParser.ActiveCommands = RequestCommandConfig.FromPersisted(
+            _settings.RequestPrimaryCommand, _settings.RequestCommandAliases);
         Bilibili.VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality);
         _blacklist.LoadFromFile();
         _localLibrary.LoadIndex();
@@ -232,6 +235,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _itemQueueList,
             _itemBlacklistMenu = BuildBlacklistMenu(),
             _itemLocalLibraryMenu = BuildLocalLibraryMenu(),
+            new ToolStripMenuItem("点歌口令与别名设置…", null, (_, _) => ShowRequestCommandForm()),
             _itemRequestPolicy,
             _itemSkipPolicy,
             _itemRemovePolicy,
@@ -4033,6 +4037,33 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return "";
     }
 
+    private void ShowRequestCommandForm()
+    {
+        if (_requestCommandForm != null && !_requestCommandForm.IsDisposed)
+        {
+            _requestCommandForm.WindowState = FormWindowState.Normal;
+            _requestCommandForm.Reload();
+            _requestCommandForm.BringToFront();
+            _requestCommandForm.Activate();
+            return;
+        }
+        _requestCommandForm = new RequestCommandForm(
+            () => SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default,
+            cfg =>
+            {
+                SongRequestParser.ActiveCommands = cfg;
+                _settings.RequestPrimaryCommand = cfg.PrimaryTrigger;
+                _settings.RequestCommandAliases = cfg.SerializeAliases();
+                _settings.Save();
+                ShowToast("点歌口令已更新：" + string.Join("、", cfg.GetActiveTriggers()));
+            });
+        _requestCommandForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_requestCommandForm, sender)) _requestCommandForm = null;
+        };
+        _requestCommandForm.Show();
+    }
+
     private void ShowBlacklistForm()
     {
         if (_blacklistForm != null && !_blacklistForm.IsDisposed)
@@ -7520,6 +7551,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var liveConsole = _liveConsole; _liveConsole = null;
             var blacklistForm = _blacklistForm; _blacklistForm = null;
             var localLibraryForm = _localLibraryForm; _localLibraryForm = null;
+            var requestCommandForm = _requestCommandForm; _requestCommandForm = null;
+            try { requestCommandForm?.Close(); requestCommandForm?.Dispose(); } catch { }
             try { localLibraryForm?.Close(); localLibraryForm?.Dispose(); } catch { }
             try { blacklistForm?.Close(); blacklistForm?.Dispose(); } catch { }
             try { _localAudioServer?.Dispose(); } catch { }
