@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace MusicToppin.Tests
+{
+    /// <summary>T-114 多歌单合并、随机洗牌不短重复与定时换歌单测试（PRD 5.6）。</summary>
+    internal static class PlaylistSchedulerTests
+    {
+        private static List<PlaylistTrack> MakeTracks(PlaylistSource src, string prefix, int count)
+        {
+            var list = new List<PlaylistTrack>();
+            for (var i = 1; i <= count; i++)
+            {
+                list.Add(new PlaylistTrack
+                {
+                    Source = src,
+                    Id = prefix + i,
+                    Title = prefix + "_Title_" + i,
+                    Artist = "Artist"
+                });
+            }
+            return list;
+        }
+
+        public static void Run()
+        {
+            TestRun.Section("T-114 多歌单合并 / 随机 / 定时换歌单");
+
+            string err;
+            PlaylistSource src;
+            string id;
+
+            // 1) 旧单歌单迁移与默认全新空配置
+            var emptyCfg = MultiPlaylistConfig.MigrateFromLegacy(0, "", "", "", "");
+            TestRun.Check(emptyCfg.Playlists.Count == 0 && emptyCfg.PlayMode == PlaylistPlayMode.Sequential && !emptyCfg.ScheduleEnabled,
+                "全新默认配置：列表空、顺序播放、定时关闭");
+
+            var migrated = MultiPlaylistConfig.MigrateFromLegacy(1, "123456", "老歌单", "", "");
+            TestRun.Check(migrated.Playlists.Count == 1 && migrated.Playlists[0].Source == PlaylistSource.Netease &&
+                          migrated.Playlists[0].Id == "123456" && migrated.PlayMode == PlaylistPlayMode.Sequential && !migrated.ScheduleEnabled,
+                "旧单歌单配置自动迁移为列表第 1 项");
+
+            // 2) 列表解析、去重、跨平台同 ID 共存、上限 10、移动/删除
+            TestRun.Check(MultiPlaylistConfig.ParsePlaylistInput("https://music.163.com/playlist?id=987654", PlaylistSource.QQMusic, out src, out id, out err) &&
+                          src == PlaylistSource.Netease && id == "987654", "自动识别网易云歌单链接");
+            TestRun.Check(MultiPlaylistConfig.ParsePlaylistInput("https://y.qq.com/n/ryqq/playlist/555666", PlaylistSource.Netease, out src, out id, out err) &&
+                          src == PlaylistSource.QQMusic && id == "555666", "自动识别 QQ 音乐歌单链接");
+            TestRun.Check(!MultiPlaylistConfig.ParsePlaylistInput("invalid-link", PlaylistSource.Netease, out src, out id, out err),
+                "拒绝非法歌单链接");
+
+            var listCfg = new MultiPlaylistConfig();
+            TestRun.Check(listCfg.TryAddPlaylist(PlaylistSource.Netease, "1001", "A", out err), "添加网易云 1001");
+            TestRun.Check(!listCfg.TryAddPlaylist(PlaylistSource.Netease, "1001", "Adup", out err), "同平台同 ID 去重拒绝");
+            TestRun.Check(listCfg.TryAddPlaylist(PlaylistSource.QQMusic, "1001", "B", out err), "不同平台同数字 ID 允许共存");
+            for (var i = 3; i <= 10; i++)
+                TestRun.Check(listCfg.TryAddPlaylist(PlaylistSource.Netease, (1000 + i).ToString(), "P" + i, out err), "添加到第 " + i + " 个");
+            TestRun.Check(!listCfg.TryAddPlaylist(PlaylistSource.Netease, "9999", "Overflow", out err), "第 11 个歌单被拒绝");
+            TestRun.Check(listCfg.Move(1, 0) && listCfg.Playlists[0].Source == PlaylistSource.QQMusic, "上移歌单顺序正确");
+
+            // 3) 顺序跨歌单轮播（A1,A2,A3,B1,B2,A1）
+            var seqCfg = new MultiPlaylistConfig();
+            seqCfg.TryAddPlaylist(PlaylistSource.Netease, "101", "A", out err);
+            seqCfg.TryAddPlaylist(PlaylistSource.QQMusic, "202", "B", out err);
+            var selector = new PlaylistTrackSelector(new Random(42));
+            selector.SetPlaylistTracks(seqCfg.Playlists[0].Key, MakeTracks(PlaylistSource.Netease, "A", 3));
+            selector.SetPlaylistTracks(seqCfg.Playlists[1].Key, MakeTracks(PlaylistSource.QQMusic, "B", 2));
+            var now = new DateTime(2026, 12, 24, 10, 0, 0);
+            var seqIds = new List<string>();
+            for (var i = 0; i < 6; i++) seqIds.Add(selector.ConsumeNext(seqCfg, now).Track.Id);
+            TestRun.Check(string.Join(",", seqIds) == "A1,A2,A3,B1,B2,A1",
+                "顺序跨歌单轮播：A1,A2,A3,B1,B2,A1");
+
+            // 4) 随机不短重复窗口基准（40→20, 20→10, 8→4, 2→1, 1→0）
+            TestRun.Check(PlaylistTrackSelector.ComputeNonRepeatWindow(40) == 20 &&
+                          PlaylistTrackSelector.ComputeNonRepeatWindow(20) == 10 &&
+                          PlaylistTrackSelector.ComputeNonRepeatWindow(8) == 4 &&
+                          PlaylistTrackSelector.ComputeNonRepeatWindow(2) == 1 &&
+                          PlaylistTrackSelector.ComputeNonRepeatWindow(1) == 0,
+                "随机不重复窗口公式精确匹配 PRD 基准");
+
+            var shuf40 = new MultiPlaylistConfig { PlayMode = PlaylistPlayMode.Shuffle };
+            shuf40.TryAddPlaylist(PlaylistSource.Netease, "400", "P40", out err);
+            var shufSel = new PlaylistTrackSelector(new Random(7));
+            shufSel.SetPlaylistTracks(shuf40.Playlists[0].Key, MakeTracks(PlaylistSource.Netease, "T", 40));
+            var played40 = new List<string>();
+            var violated = false;
+            for (var i = 0; i < 60; i++)
+            {
+                var p = shufSel.ConsumeNext(shuf40, now).Track.Id;
+                var startCheck = Math.Max(0, played40.Count - 20);
+                for (var j = startCheck; j < played40.Count; j++)
+                    if (played40[j] == p) violated = true;
+                played40.Add(p);
+            }
+            TestRun.Check(!violated, "池 40 首连续抽 60 首在 20 首窗口内零重复");
+
+            // 池 2 首严格交替不连重 + 锁定预告一致
+            var shuf2 = new MultiPlaylistConfig { PlayMode = PlaylistPlayMode.Shuffle };
+            shuf2.TryAddPlaylist(PlaylistSource.Netease, "200", "P2", out err);
+            var sel2 = new PlaylistTrackSelector(new Random(3));
+            sel2.SetPlaylistTracks(shuf2.Playlists[0].Key, MakeTracks(PlaylistSource.Netease, "S", 2));
+            var prev2 = "";
+            var altOk = true;
+            var lockOk = true;
+            for (var i = 0; i < 10; i++)
+            {
+                var peek = sel2.PeekNext(shuf2, now);
+                var cons = sel2.ConsumeNext(shuf2, now);
+                if (peek.TrackKey != cons.TrackKey) lockOk = false;
+                if (cons.Track.Id == prev2) altOk = false;
+                prev2 = cons.Track.Id;
+            }
+            TestRun.Check(altOk && lockOk, "池 2 首严格交替不连重且 PeekNext 与 ConsumeNext 锁定一致");
+
+            // 池 1 首循环不死循环
+            var shuf1 = new MultiPlaylistConfig { PlayMode = PlaylistPlayMode.Shuffle };
+            shuf1.TryAddPlaylist(PlaylistSource.Netease, "100", "P1", out err);
+            var sel1 = new PlaylistTrackSelector(new Random(1));
+            sel1.SetPlaylistTracks(shuf1.Playlists[0].Key, MakeTracks(PlaylistSource.Netease, "O", 1));
+            TestRun.Check(sel1.ConsumeNext(shuf1, now).Track.Id == "O1" &&
+                          sel1.ConsumeNext(shuf1, now).Track.Id == "O1", "池 1 首稳定循环");
+
+            // 5) 定时换歌单跨午夜矩阵
+            var schCfg = new MultiPlaylistConfig { ScheduleEnabled = true };
+            schCfg.TryAddPlaylist(PlaylistSource.Netease, "111", "A", out err);
+            schCfg.TryAddPlaylist(PlaylistSource.QQMusic, "222", "B", out err);
+            var keyA = schCfg.Playlists[0].Key;
+            var keyB = schCfg.Playlists[1].Key;
+            var okRules = schCfg.TrySetScheduleRules(new[]
+            {
+                new PlaylistScheduleRule { StartMinutes = 9 * 60, TargetKey = keyA },
+                new PlaylistScheduleRule { StartMinutes = 18 * 60, TargetKey = keyB },
+                new PlaylistScheduleRule { StartMinutes = 22 * 60, TargetKey = MultiPlaylistConfig.AllTargetKey }
+            }, out err);
+            TestRun.Check(okRules, "设置 3 条定时规则成功");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 8, 59, 0)) == MultiPlaylistConfig.AllTargetKey, "08:59 -> 跨午夜延续 22:00 整个列表");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 9, 0, 0)) == keyA, "09:00 -> 歌单 A");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 17, 59, 0)) == keyA, "17:59 -> 歌单 A");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 18, 0, 0)) == keyB, "18:00 -> 歌单 B");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 21, 59, 0)) == keyB, "21:59 -> 歌单 B");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 22, 0, 0)) == MultiPlaylistConfig.AllTargetKey, "22:00 -> 整个列表");
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 0, 30, 0)) == MultiPlaylistConfig.AllTargetKey, "00:30 -> 跨午夜延续整个列表");
+
+            // 无 00 点段跨午夜延续最后一条 22:00 B
+            schCfg.TrySetScheduleRules(new[]
+            {
+                new PlaylistScheduleRule { StartMinutes = 9 * 60, TargetKey = keyA },
+                new PlaylistScheduleRule { StartMinutes = 22 * 60, TargetKey = keyB }
+            }, out err);
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 2, 0, 0)) == keyB, "02:00 -> 延续最后一条 22:00 歌单 B");
+
+            // 删除被引用的歌单 → 回落整个列表
+            schCfg.RemoveAt(1);
+            bool missing;
+            var fallback = schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 2, 0, 0), out missing);
+            TestRun.Check(missing && fallback == MultiPlaylistConfig.AllTargetKey, "目标歌单被删除时安全回落整个列表");
+
+            // 关闭开关 / 非法时间 / 重复时间
+            schCfg.ScheduleEnabled = false;
+            TestRun.Check(schCfg.ResolveActiveTargetKey(new DateTime(2026, 12, 24, 10, 0, 0)) == MultiPlaylistConfig.AllTargetKey, "定时关闭时任意时刻返回整个列表");
+            int badMin;
+            TestRun.Check(!MultiPlaylistConfig.TryParseTime("25:00", out badMin) && !MultiPlaylistConfig.TryParseTime("12:70", out badMin),
+                "拒绝非法时间 25:00 与 12:70");
+            TestRun.Check(!schCfg.TrySetScheduleRules(new[]
+            {
+                new PlaylistScheduleRule { StartMinutes = 540, TargetKey = keyA },
+                new PlaylistScheduleRule { StartMinutes = 540, TargetKey = MultiPlaylistConfig.AllTargetKey }
+            }, out err), "拒绝重复开始时间");
+
+            // 6) 熔断保护与序列化往返
+            var cb = new PlaylistTrackSelector();
+            cb.RecordFailure();
+            cb.RecordFailure();
+            TestRun.Check(!cb.CircuitBroken, "连续失败 2 次未熔断");
+            cb.RecordFailure();
+            TestRun.Check(cb.CircuitBroken, "连续失败达到 3 次触发熔断");
+            cb.ResetCircuit();
+            TestRun.Check(!cb.CircuitBroken && PlaylistTrackSelector.MaxAttemptsPerPick <= 10, "重置后恢复且单次尝试上限 <= 10");
+
+            var rt = new MultiPlaylistConfig();
+            rt.DeserializePlaylists(seqCfg.SerializePlaylists());
+            rt.DeserializeSchedules(schCfg.SerializeSchedules());
+            TestRun.Check(rt.Playlists.Count == 2 && rt.Playlists[0].Name == "A" && rt.Playlists[1].Source == PlaylistSource.QQMusic &&
+                          rt.ScheduleRules.Count == 2, "多歌单与定时规则持久化往返");
+        }
+    }
+}

@@ -242,6 +242,14 @@ internal sealed class AppSettings
     public string NeteasePlaylistName = "";
     public string QQPlaylistId = "";
     public string QQPlaylistName = "";
+    /// <summary>多歌单列表序列化（最多 10 个，平台|ID|Base64歌单名，换行分隔）。</summary>
+    public string MultiPlaylistRaw = "";
+    /// <summary>默认歌单轮播模式：0=顺序播放（默认），1=随机洗牌。</summary>
+    public int PlaylistPlayMode;
+    /// <summary>是否启用定时换歌单（惰性判定，默认关闭）。</summary>
+    public bool PlaylistScheduleEnabled;
+    /// <summary>定时换歌单规则序列化（最多 4 条，分钟数|目标Key，换行分隔）。</summary>
+    public string PlaylistScheduleRaw = "";
 
     /// <summary>网易云登录 cookie（MUSIC_U 等；空 = 游客）。</summary>
     public string NeteaseCookie = "";
@@ -382,6 +390,10 @@ internal sealed class AppSettings
                 s.NeteasePlaylistName = ReadString(key, "NeteasePlaylistName", "");
                 s.QQPlaylistId = ReadString(key, "QQPlaylistId", "");
                 s.QQPlaylistName = ReadString(key, "QQPlaylistName", "");
+                s.MultiPlaylistRaw = ReadString(key, "MultiPlaylistRaw", "");
+                s.PlaylistPlayMode = ReadInt(key, "PlaylistPlayMode", 0) == 1 ? 1 : 0;
+                s.PlaylistScheduleEnabled = ReadInt(key, "PlaylistScheduleEnabled", 0) == 1;
+                s.PlaylistScheduleRaw = ReadString(key, "PlaylistScheduleRaw", "");
                 s.SessionRefreshSeconds = ReadInt(key, "SessionRefreshSeconds", 300);
                 s.BilibiliCookie = Secrets.Unprotect(ReadString(key, "BilibiliCookie", ""));
                 s.BilibiliUid = ReadString(key, "BilibiliUid", "");
@@ -580,6 +592,10 @@ internal sealed class AppSettings
                 try { key.SetValue("NeteasePlaylistName", NeteasePlaylistName ?? "", RegistryValueKind.String); } catch { }
                 try { key.SetValue("QQPlaylistId", QQPlaylistId ?? "", RegistryValueKind.String); } catch { }
                 try { key.SetValue("QQPlaylistName", QQPlaylistName ?? "", RegistryValueKind.String); } catch { }
+                WriteString(key, "MultiPlaylistRaw", MultiPlaylistRaw ?? "");
+                WriteInt(key, "PlaylistPlayMode", PlaylistPlayMode == 1 ? 1 : 0);
+                WriteInt(key, "PlaylistScheduleEnabled", PlaylistScheduleEnabled ? 1 : 0);
+                WriteString(key, "PlaylistScheduleRaw", PlaylistScheduleRaw ?? "");
                 WriteInt(key, "SessionRefreshSeconds", SessionRefreshSeconds);
                 try { key.SetValue("BilibiliCookie", Secrets.Protect(BilibiliCookie ?? ""), RegistryValueKind.String); } catch { }
                 try { key.SetValue("BilibiliUid", BilibiliUid ?? "", RegistryValueKind.String); } catch { }

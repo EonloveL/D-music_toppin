@@ -97,6 +97,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _queue.StrictDedupe = _settings.StrictSongDedupe;
         SongRequestParser.ActiveCommands = RequestCommandConfig.FromPersisted(
             _settings.RequestPrimaryCommand, _settings.RequestCommandAliases);
+        LoadMultiPlaylistFromSettings();
         Bilibili.VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality);
         _blacklist.LoadFromFile();
         _localLibrary.LoadIndex();
@@ -586,7 +587,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         // 配置过默认歌单就自动续播；有手动点播/点歌正在放时会跳过，等它们结束再续
-        if (!_demo && _settings.DefaultPlaylistEnabled && _settings.DefaultPlaylistSource != 0)
+        if (!_demo && _settings.DefaultPlaylistEnabled && HasAnyDefaultPlaylist())
         {
             var playlistTimer = new System.Windows.Forms.Timer { Interval = 4500 };
             playlistTimer.Tick += (_, _) =>
@@ -937,6 +938,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _defaultPlaylistClear;
     private ToolStripMenuItem _defaultPlaylistUseNetease;
     private ToolStripMenuItem _defaultPlaylistUseQQ;
+    private ToolStripMenuItem _defaultPlaylistModeSeq;
+    private ToolStripMenuItem _defaultPlaylistModeShuffle;
+    private MultiPlaylistConfig _playlistConfig = new MultiPlaylistConfig();
+    private readonly PlaylistTrackSelector _playlistSelector = new PlaylistTrackSelector();
+    private PlaylistManagerForm _playlistManagerForm;
     private ToolStripMenuItem _itemNeteaseLogin;
     private ToolStripMenuItem _itemNeteaseLogout;
     private ToolStripMenuItem _itemNeteaseSync;
@@ -957,7 +963,6 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private int _defaultPlaylistIndex;
     private string _defaultPlaylistLoadedKey = "";
     private string _defaultPlaylistLoadedName = "";
-    private Task<bool> _defaultPlaylistLoadTask;
     private string _defaultPlaylistFailedKey = "";
     private DateTime _defaultPlaylistFailedUtc;
     private DateTime _defaultPlaylistPauseUntil;
@@ -1801,12 +1806,22 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             np.NextArtist = forward.Song.Artist;
             np.QueueCount = 1;
         }
-        else if (_settings.DefaultPlaylistEnabled && _defaultPlaylistTracks.Count > 0)
+        else if (_settings.DefaultPlaylistEnabled && HasAnyDefaultPlaylist())
         {
-            var track = _defaultPlaylistTracks[_defaultPlaylistIndex % _defaultPlaylistTracks.Count];
-            np.NextTitle = track.Title;
-            np.NextArtist = track.Artist;
-            np.QueueCount = 1;
+            var peek = _playlistSelector.PeekNext(_playlistConfig, DateTime.Now);
+            if (peek != null && peek.Track != null)
+            {
+                np.NextTitle = peek.Track.Title;
+                np.NextArtist = peek.Track.Artist;
+                np.QueueCount = 1;
+            }
+            else if (_defaultPlaylistTracks.Count > 0)
+            {
+                var track = _defaultPlaylistTracks[_defaultPlaylistIndex % _defaultPlaylistTracks.Count];
+                np.NextTitle = track.Title;
+                np.NextArtist = track.Artist;
+                np.QueueCount = 1;
+            }
         }
 
         _service.SetOwnPlayback(np);
@@ -2121,6 +2136,131 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     // ---- 默认歌单 ----
 
+    private bool HasAnyDefaultPlaylist()
+    {
+        return _playlistConfig.Playlists.Count > 0 ||
+               (CurrentPlaylistSource != PlaylistSource.None && !string.IsNullOrWhiteSpace(PlaylistId(CurrentPlaylistSource)));
+    }
+
+    private void LoadMultiPlaylistFromSettings()
+    {
+        var cfg = new MultiPlaylistConfig
+        {
+            PlayMode = _settings.PlaylistPlayMode == 1 ? PlaylistPlayMode.Shuffle : PlaylistPlayMode.Sequential,
+            ScheduleEnabled = _settings.PlaylistScheduleEnabled
+        };
+        cfg.DeserializePlaylists(_settings.MultiPlaylistRaw);
+        cfg.DeserializeSchedules(_settings.PlaylistScheduleRaw);
+        if (cfg.Playlists.Count == 0)
+        {
+            var migrated = MultiPlaylistConfig.MigrateFromLegacy(
+                _settings.DefaultPlaylistSource,
+                _settings.NeteasePlaylistId,
+                _settings.NeteasePlaylistName,
+                _settings.QQPlaylistId,
+                _settings.QQPlaylistName);
+            foreach (var p in migrated.Playlists) cfg.Playlists.Add(p);
+            if (cfg.Playlists.Count > 0)
+            {
+                _settings.MultiPlaylistRaw = cfg.SerializePlaylists();
+                _settings.Save();
+            }
+        }
+        _playlistConfig = cfg;
+    }
+
+    private void SaveMultiPlaylistToSettings(MultiPlaylistConfig cfg)
+    {
+        _playlistConfig = cfg ?? new MultiPlaylistConfig();
+        _settings.MultiPlaylistRaw = _playlistConfig.SerializePlaylists();
+        _settings.PlaylistPlayMode = _playlistConfig.PlayMode == PlaylistPlayMode.Shuffle ? 1 : 0;
+        _settings.PlaylistScheduleEnabled = _playlistConfig.ScheduleEnabled;
+        _settings.PlaylistScheduleRaw = _playlistConfig.SerializeSchedules();
+
+        if (_playlistConfig.Playlists.Count > 0)
+        {
+            var first = _playlistConfig.Playlists[0];
+            _settings.DefaultPlaylistSource = (int)first.Source;
+            if (first.Source == PlaylistSource.Netease)
+            {
+                _settings.NeteasePlaylistId = first.Id;
+                _settings.NeteasePlaylistName = first.Name;
+            }
+            else if (first.Source == PlaylistSource.QQMusic)
+            {
+                _settings.QQPlaylistId = first.Id;
+                _settings.QQPlaylistName = first.Name;
+            }
+        }
+        else
+        {
+            _settings.DefaultPlaylistSource = 0;
+            _settings.DefaultPlaylistEnabled = false;
+        }
+
+        _settings.Save();
+        _playlistSelector.InvalidatePreview();
+        _playlistSelector.ResetCircuit();
+        _defaultPlaylistPauseUntil = DateTime.MinValue;
+        _defaultPlaylistFailStreak = 0;
+        UpdateDefaultPlaylistMenu();
+        RefreshOverlaySnapshot();
+
+        if (_settings.DefaultPlaylistEnabled && HasAnyDefaultPlaylist() && !HasOwnPlayback && _queue.Count == 0)
+            _ = StartDefaultPlaylistAsync();
+    }
+
+    private void ShowPlaylistManagerForm()
+    {
+        if (_playlistManagerForm != null && !_playlistManagerForm.IsDisposed)
+        {
+            _playlistManagerForm.WindowState = FormWindowState.Normal;
+            _playlistManagerForm.BringToFront();
+            _playlistManagerForm.Activate();
+            return;
+        }
+        _playlistManagerForm = new PlaylistManagerForm(
+            _playlistConfig,
+            BuildActivePlaylistStatusText,
+            cfg =>
+            {
+                SaveMultiPlaylistToSettings(cfg);
+                ShowToast("已保存多歌单设置（" + cfg.Playlists.Count + " 个歌单）");
+            });
+        _playlistManagerForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_playlistManagerForm, sender)) _playlistManagerForm = null;
+        };
+        _playlistManagerForm.Show();
+    }
+
+    private string BuildActivePlaylistStatusText()
+    {
+        if (_playlistConfig.Playlists.Count == 0) return "默认歌单：未设置";
+        var modeText = _playlistConfig.PlayMode == PlaylistPlayMode.Shuffle ? "随机洗牌" : "顺序";
+        bool missing;
+        var targetKey = _playlistConfig.ResolveActiveTargetKey(DateTime.Now, out missing);
+        var scopeText = "全部歌单";
+        if (targetKey != MultiPlaylistConfig.AllTargetKey)
+        {
+            var entry = _playlistConfig.FindByKey(targetKey);
+            if (entry != null) scopeText = entry.PlatformLabel + "·" + entry.DisplayName;
+        }
+        var status = "默认歌单：" + _playlistConfig.Playlists.Count + " 个 · " + modeText + " · 当前：" + scopeText;
+        if (missing) status += "（原时段目标已删，回落全部）";
+        if (_playlistSelector.CircuitBroken || DateTime.UtcNow < _defaultPlaylistPauseUntil) status += " · 连续失败已暂停";
+        else if (!_settings.DefaultPlaylistEnabled) status += " · 已暂停";
+        else if (_playingDefaultPlaylist) status += " · 播放中";
+        return status;
+    }
+
+    private void SetDefaultPlaylistPlayMode(PlaylistPlayMode mode)
+    {
+        _playlistConfig.PlayMode = mode;
+        SaveMultiPlaylistToSettings(_playlistConfig);
+        ShowToast(mode == PlaylistPlayMode.Shuffle ? "默认歌单：已切换为随机洗牌（不短重复）" : "默认歌单：已切换为顺序播放");
+    }
+
     private ToolStripMenuItem BuildDefaultPlaylistMenu()
     {
         var menu = new ToolStripMenuItem("默认歌单");
@@ -2128,11 +2268,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _defaultPlaylistStatus = new ToolStripMenuItem("默认歌单：未设置") { Enabled = false };
         _defaultPlaylistUseNetease = new ToolStripMenuItem("使用网易云歌单", null, (_, _) => SetDefaultPlaylistSource(PlaylistSource.Netease)) { Tag = 1 };
         _defaultPlaylistUseQQ = new ToolStripMenuItem("使用 QQ 音乐歌单", null, (_, _) => SetDefaultPlaylistSource(PlaylistSource.QQMusic)) { Tag = 2 };
+        _defaultPlaylistModeSeq = new ToolStripMenuItem("轮播模式：顺序播放", null, (_, _) => SetDefaultPlaylistPlayMode(PlaylistPlayMode.Sequential));
+        _defaultPlaylistModeShuffle = new ToolStripMenuItem("轮播模式：随机洗牌（不短重复）", null, (_, _) => SetDefaultPlaylistPlayMode(PlaylistPlayMode.Shuffle));
         _defaultPlaylistToggle = new ToolStripMenuItem("暂停默认歌单", null, (_, _) => ToggleDefaultPlaylist());
         _defaultPlaylistNext = new ToolStripMenuItem("下一首（默认歌单）", null, (_, _) => SkipDefaultPlaylist());
         _defaultPlaylistClear = new ToolStripMenuItem("清除默认歌单", null, (_, _) => ClearDefaultPlaylist());
 
         menu.DropDownItems.Add(_defaultPlaylistStatus);
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add(new ToolStripMenuItem("多歌单与轮播设置…", null, (_, _) => ShowPlaylistManagerForm()));
+        menu.DropDownItems.Add(_defaultPlaylistModeSeq);
+        menu.DropDownItems.Add(_defaultPlaylistModeShuffle);
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(new ToolStripMenuItem("设置网易云歌单…", null, (_, _) => PromptDefaultPlaylist(PlaylistSource.Netease)));
         menu.DropDownItems.Add(new ToolStripMenuItem("设置 QQ 音乐歌单…", null, (_, _) => PromptDefaultPlaylist(PlaylistSource.QQMusic)));
@@ -2154,31 +2300,39 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         var source = CurrentPlaylistSource;
         var id = PlaylistId(source);
-        var name = PlaylistName(source);
-        var loaded = _defaultPlaylistTracks.Count > 0 &&
-                     string.Equals(_defaultPlaylistLoadedKey, PlaylistKey(source, id), StringComparison.Ordinal);
-        if (loaded && !string.IsNullOrWhiteSpace(_defaultPlaylistLoadedName)) name = _defaultPlaylistLoadedName;
+        var hasAny = HasAnyDefaultPlaylist();
 
-        if (source == PlaylistSource.None || string.IsNullOrWhiteSpace(id))
+        if (_playlistConfig.Playlists.Count > 1 || _playlistConfig.ScheduleEnabled)
+        {
+            _defaultPlaylistStatus.Text = BuildActivePlaylistStatusText();
+        }
+        else if (source == PlaylistSource.None || string.IsNullOrWhiteSpace(id))
         {
             _defaultPlaylistStatus.Text = "默认歌单：未设置";
         }
         else
         {
+            var name = PlaylistName(source);
+            var loaded = _defaultPlaylistTracks.Count > 0 &&
+                         string.Equals(_defaultPlaylistLoadedKey, PlaylistKey(source, id), StringComparison.Ordinal);
+            if (loaded && !string.IsNullOrWhiteSpace(_defaultPlaylistLoadedName)) name = _defaultPlaylistLoadedName;
             var label = source == PlaylistSource.Netease ? "网易云" : "QQ 音乐";
             var text = "默认歌单：" + label + " · " + (string.IsNullOrWhiteSpace(name) ? id : name);
             if (loaded) text += "（" + _defaultPlaylistTracks.Count + " 首）";
-            if (!_settings.DefaultPlaylistEnabled) text += " · 已暂停";
+            if (_playlistSelector.CircuitBroken || DateTime.UtcNow < _defaultPlaylistPauseUntil) text += " · 连续失败已暂停";
+            else if (!_settings.DefaultPlaylistEnabled) text += " · 已暂停";
             else if (_playingDefaultPlaylist) text += " · 播放中";
             _defaultPlaylistStatus.Text = text;
         }
 
+        if (_defaultPlaylistModeSeq != null) _defaultPlaylistModeSeq.Checked = _playlistConfig.PlayMode == PlaylistPlayMode.Sequential;
+        if (_defaultPlaylistModeShuffle != null) _defaultPlaylistModeShuffle.Checked = _playlistConfig.PlayMode == PlaylistPlayMode.Shuffle;
         _defaultPlaylistUseNetease.Checked = source == PlaylistSource.Netease;
         _defaultPlaylistUseQQ.Checked = source == PlaylistSource.QQMusic;
         _defaultPlaylistToggle.Text = _settings.DefaultPlaylistEnabled ? "暂停默认歌单" : "开始默认歌单";
-        _defaultPlaylistToggle.Enabled = source != PlaylistSource.None && !string.IsNullOrWhiteSpace(id);
-        _defaultPlaylistNext.Enabled = source != PlaylistSource.None && !string.IsNullOrWhiteSpace(id);
-        _defaultPlaylistClear.Enabled = source != PlaylistSource.None || !string.IsNullOrWhiteSpace(_settings.NeteasePlaylistId) ||
+        _defaultPlaylistToggle.Enabled = hasAny;
+        _defaultPlaylistNext.Enabled = hasAny;
+        _defaultPlaylistClear.Enabled = hasAny || !string.IsNullOrWhiteSpace(_settings.NeteasePlaylistId) ||
                                         !string.IsNullOrWhiteSpace(_settings.QQPlaylistId);
     }
 
@@ -2246,6 +2400,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         _settings.DefaultPlaylistSource = (int)source;
         _settings.DefaultPlaylistEnabled = true;
+        _playlistConfig.ClearPlaylists();
+        string ignored;
+        _playlistConfig.TryAddPlaylist(source, id, "", out ignored);
+        _settings.MultiPlaylistRaw = _playlistConfig.SerializePlaylists();
         _settings.Save();
 
         ResetDefaultPlaylistCache();
@@ -2285,10 +2443,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void ToggleDefaultPlaylist()
     {
-        if (CurrentPlaylistSource == PlaylistSource.None || string.IsNullOrWhiteSpace(PlaylistId(CurrentPlaylistSource))) return;
+        if (!HasAnyDefaultPlaylist()) return;
 
         _settings.DefaultPlaylistEnabled = !_settings.DefaultPlaylistEnabled;
         _settings.Save();
+        if (_settings.DefaultPlaylistEnabled)
+        {
+            _playlistSelector.ResetCircuit();
+            _defaultPlaylistPauseUntil = DateTime.MinValue;
+            _defaultPlaylistFailStreak = 0;
+        }
 
         if (!_settings.DefaultPlaylistEnabled)
         {
@@ -2308,8 +2472,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void SkipDefaultPlaylist()
     {
-        if (CurrentPlaylistSource == PlaylistSource.None) return;
+        if (!HasAnyDefaultPlaylist()) return;
 
+        _playlistSelector.ResetCircuit();
+        _defaultPlaylistPauseUntil = DateTime.MinValue;
+        _defaultPlaylistFailStreak = 0;
         if (_playingDefaultPlaylist)
         {
             StopOwnPlayback();
@@ -2329,6 +2496,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _settings.NeteasePlaylistName = "";
         _settings.QQPlaylistId = "";
         _settings.QQPlaylistName = "";
+        _playlistConfig.ClearPlaylists();
+        _settings.MultiPlaylistRaw = "";
         _settings.Save();
 
         ResetDefaultPlaylistCache();
@@ -2365,49 +2534,59 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _defaultPlaylistIndex = 0;
         _defaultPlaylistLoadedKey = "";
         _defaultPlaylistLoadedName = "";
-        _defaultPlaylistLoadTask = null;
         _defaultPlaylistFailedKey = "";
         _defaultPlaylistPauseUntil = DateTime.MinValue;
         _defaultPlaylistFailStreak = 0;
+        _playlistSelector.ClearAllTracks();
         _forwardOwn.Clear();
     }
 
     private async Task<bool> EnsureDefaultPlaylistAsync()
     {
-        var source = CurrentPlaylistSource;
-        var id = PlaylistId(source);
-        if (source == PlaylistSource.None || string.IsNullOrWhiteSpace(id)) return false;
+        if (_playlistConfig.Playlists.Count == 0)
+        {
+            var source = CurrentPlaylistSource;
+            var id = PlaylistId(source);
+            if (source == PlaylistSource.None || string.IsNullOrWhiteSpace(id)) return false;
+            string ignored;
+            _playlistConfig.TryAddPlaylist(source, id, PlaylistName(source), out ignored);
+        }
 
-        var key = PlaylistKey(source, id);
-        if (string.Equals(_defaultPlaylistLoadedKey, key, StringComparison.Ordinal) && _defaultPlaylistTracks.Count > 0)
-            return true;
+        var targetKey = _playlistConfig.ResolveActiveTargetKey(DateTime.Now);
+        var entries = string.Equals(targetKey, MultiPlaylistConfig.AllTargetKey, StringComparison.Ordinal)
+            ? _playlistConfig.Playlists.ToList()
+            : _playlistConfig.Playlists.Where(p => string.Equals(p.Key, targetKey, StringComparison.Ordinal)).ToList();
 
+        if (entries.Count == 0) return false;
+
+        var anyLoaded = false;
+        foreach (var entry in entries)
+        {
+            if (_playlistSelector.HasTracks(entry.Key))
+            {
+                anyLoaded = true;
+                continue;
+            }
+            var loaded = await LoadSinglePlaylistEntryAsync(entry);
+            if (loaded) anyLoaded = true;
+        }
+        return anyLoaded;
+    }
+
+    private async Task<bool> LoadSinglePlaylistEntryAsync(PlaylistEntry entry)
+    {
+        if (entry == null) return false;
+        var key = PlaylistKey(entry.Source, entry.Id);
         if (string.Equals(_defaultPlaylistFailedKey, key, StringComparison.Ordinal) &&
             (DateTime.UtcNow - _defaultPlaylistFailedUtc).TotalSeconds < 60)
         {
             return false;
         }
 
-        if (_defaultPlaylistLoadTask != null && !_defaultPlaylistLoadTask.IsCompleted)
-            return await _defaultPlaylistLoadTask;
-
-        _defaultPlaylistLoadTask = LoadDefaultPlaylistCoreAsync(source, id, key);
-        try
-        {
-            return await _defaultPlaylistLoadTask;
-        }
-        finally
-        {
-            _defaultPlaylistLoadTask = null;
-        }
-    }
-
-    private async Task<bool> LoadDefaultPlaylistCoreAsync(PlaylistSource source, string id, string key)
-    {
         PlaylistData data = null;
         try
         {
-            data = await Task.Run(() => DefaultPlaylist.Load(source, id));
+            data = await Task.Run(() => DefaultPlaylist.Load(entry.Source, entry.Id));
         }
         catch (Exception ex)
         {
@@ -2418,29 +2597,30 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _defaultPlaylistFailedKey = key;
             _defaultPlaylistFailedUtc = DateTime.UtcNow;
-            Logger.Write("default playlist load failed: " + source + " " + id);
-            _lastRequestResult = "默认歌单读取失败（检查歌单 ID、可见性或登录状态）";
-            LiveNotify("Music Toppin", _lastRequestResult, ToolTipIcon.Warning);
-            ShowOverlayToast("默认歌单读取失败");
+            Logger.Write("default playlist load failed: " + entry.Source + " " + entry.Id);
             return false;
         }
 
-        if (!string.Equals(PlaylistKey(CurrentPlaylistSource, PlaylistId(CurrentPlaylistSource)), key, StringComparison.Ordinal))
-            return false;
-
+        _playlistSelector.SetPlaylistTracks(entry.Key, data.Tracks);
+        if (!string.IsNullOrWhiteSpace(data.Name))
+        {
+            entry.Name = data.Name.Trim();
+            _settings.MultiPlaylistRaw = _playlistConfig.SerializePlaylists();
+        }
+        // 兼容旧菜单文案缓存
         _defaultPlaylistTracks.Clear();
         _defaultPlaylistTracks.AddRange(data.Tracks);
         _defaultPlaylistIndex = 0;
         _defaultPlaylistLoadedKey = key;
-        _defaultPlaylistLoadedName = string.IsNullOrWhiteSpace(data.Name) ? id : data.Name;
+        _defaultPlaylistLoadedName = string.IsNullOrWhiteSpace(data.Name) ? entry.Id : data.Name;
         _defaultPlaylistFailedKey = "";
         _defaultPlaylistFailStreak = 0;
 
-        if (source == PlaylistSource.Netease) _settings.NeteasePlaylistName = _defaultPlaylistLoadedName;
-        else if (source == PlaylistSource.QQMusic) _settings.QQPlaylistName = _defaultPlaylistLoadedName;
+        if (entry.Source == PlaylistSource.Netease) _settings.NeteasePlaylistName = _defaultPlaylistLoadedName;
+        else if (entry.Source == PlaylistSource.QQMusic) _settings.QQPlaylistName = _defaultPlaylistLoadedName;
         _settings.Save();
 
-        Logger.Write("default playlist loaded: " + source + " " + _defaultPlaylistLoadedName + " (" + data.Tracks.Count + " tracks)");
+        Logger.Write("default playlist loaded: " + entry.Source + " " + _defaultPlaylistLoadedName + " (" + data.Tracks.Count + " tracks)");
         UpdateDefaultPlaylistMenu();
         return true;
     }
@@ -2448,7 +2628,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private async Task StartDefaultPlaylistAsync()
     {
         if (_demo || !_settings.DefaultPlaylistEnabled) return;
-        if (DateTime.UtcNow < _defaultPlaylistPauseUntil) return;
+        if (DateTime.UtcNow < _defaultPlaylistPauseUntil || _playlistSelector.CircuitBroken) return;
         if (HasOwnPlayback) return;
 
         if (_queue.Count > 0)
@@ -2465,7 +2645,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private async Task StartNextDefaultSongAsync()
     {
-        if (!_settings.DefaultPlaylistEnabled || _defaultPlaylistTracks.Count == 0) return;
+        if (!_settings.DefaultPlaylistEnabled) return;
+        if (_playlistSelector.CircuitBroken || DateTime.UtcNow < _defaultPlaylistPauseUntil) return;
         _forwardOwn.Clear();
         _ringReverseOnce = false;
 
@@ -2475,8 +2656,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return;
         }
 
-        var count = _defaultPlaylistTracks.Count;
-        var maxAttempts = Math.Min(count, 20);
+        // 惰性按当前本地时刻重新判定定时歌单范围（绝不打断正在播放的歌）
+        var poolCount = _playlistSelector.BuildPool(_playlistConfig, _playlistConfig.ResolveActiveTargetKey(DateTime.Now)).Count;
+        if (poolCount == 0)
+        {
+            if (!await EnsureDefaultPlaylistAsync()) return;
+            poolCount = _playlistSelector.BuildPool(_playlistConfig, _playlistConfig.ResolveActiveTargetKey(DateTime.Now)).Count;
+            if (poolCount == 0) return;
+        }
+
+        var maxAttempts = Math.Min(poolCount, PlaylistTrackSelector.MaxAttemptsPerPick);
         var generation = ++_playGeneration;
         _playingDefaultPlaylist = true;
         _playingFromQueue = false;
@@ -2487,9 +2676,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             if (generation != _playGeneration) return;
 
-            var index = _defaultPlaylistIndex % count;
-            _defaultPlaylistIndex = (index + 1) % count;
-            var track = _defaultPlaylistTracks[index];
+            var pick = _playlistSelector.ConsumeNext(_playlistConfig, DateTime.Now);
+            if (pick == null || pick.Track == null) break;
+            var track = pick.Track;
+            var index = pick.PoolIndex;
 
             ResolvedSong song = null;
             try
@@ -2504,7 +2694,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (generation != _playGeneration) return;
             if (song == null)
             {
+                _playlistSelector.RecordFailure();
                 Logger.Write("default playlist skip: " + track.DisplayName);
+                if (_playlistSelector.CircuitBroken) break;
                 continue;
             }
 
@@ -2522,6 +2714,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 if (generation != _playGeneration) return;
                 if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
                 _ownPlayedCount++;
+                _playlistSelector.RecordSuccess();
                 PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
                 Logger.Write("default playlist play: " + song.Title +
                              (string.IsNullOrEmpty(song.Artist) ? "" : " - " + song.Artist));
@@ -2532,7 +2725,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 Logger.Write("default playlist play failed: " + ex.Message);
                 _defaultPlaylistFailStreak++;
+                _playlistSelector.RecordFailure();
                 _activeSong = null;
+                if (_playlistSelector.CircuitBroken) break;
             }
         }
 
@@ -2540,11 +2735,22 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         _playingDefaultPlaylist = false;
         _activeSong = null;
+        if (_playlistSelector.CircuitBroken)
+        {
+            _defaultPlaylistPauseUntil = DateTime.UtcNow.AddMinutes(5);
+            _lastRequestResult = "默认歌单连续多首取流失败已暂停，请检查曲源登录或手动恢复";
+            LiveNotify("Music Toppin", _lastRequestResult, ToolTipIcon.Warning);
+            ShowOverlayToast("默认歌单已暂停（连续失败）");
+        }
+        else
+        {
+            _lastRequestResult = "默认歌单暂时放不了（可能需要登录或没有可播曲目）";
+            LiveNotify("Music Toppin", _lastRequestResult, ToolTipIcon.Warning);
+            ShowOverlayToast("默认歌单暂时放不了");
+        }
         if (_service != null) _service.SetOwnPlayback(null);
-        _lastRequestResult = "默认歌单暂时放不了（可能需要登录或没有可播曲目）";
-        LiveNotify("Music Toppin", _lastRequestResult, ToolTipIcon.Warning);
-        ShowOverlayToast("默认歌单暂时放不了");
         Logger.Write("default playlist: no playable track");
+        UpdateDefaultPlaylistMenu();
 
         if (_queue.Count > 0) StartNextQueuedSong();
     }
@@ -2578,8 +2784,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return;
         }
 
-        if (_settings.DefaultPlaylistEnabled && CurrentPlaylistSource != PlaylistSource.None &&
-            !string.IsNullOrWhiteSpace(PlaylistId(CurrentPlaylistSource)))
+        if (_settings.DefaultPlaylistEnabled && HasAnyDefaultPlaylist())
         {
             _ = StartDefaultPlaylistAsync();
             return;
@@ -7552,6 +7757,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var blacklistForm = _blacklistForm; _blacklistForm = null;
             var localLibraryForm = _localLibraryForm; _localLibraryForm = null;
             var requestCommandForm = _requestCommandForm; _requestCommandForm = null;
+            var playlistManagerForm = _playlistManagerForm; _playlistManagerForm = null;
+            try { playlistManagerForm?.Close(); playlistManagerForm?.Dispose(); } catch { }
             try { requestCommandForm?.Close(); requestCommandForm?.Dispose(); } catch { }
             try { localLibraryForm?.Close(); localLibraryForm?.Dispose(); } catch { }
             try { blacklistForm?.Close(); blacklistForm?.Dispose(); } catch { }

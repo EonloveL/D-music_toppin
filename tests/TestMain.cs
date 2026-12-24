@@ -30,6 +30,7 @@ namespace MusicToppin.Tests
             LocalLibraryTests.Run();
             VinylCoverTests.Run();
             RequestCommandTests.Run();
+            PlaylistSchedulerTests.Run();
             return TestRun.Summarize();
         }
     }

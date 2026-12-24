@@ -48,6 +48,7 @@ $sources = @(
     'Bilibili.cs',
     'SongResolvers.cs',
     'Playlist.cs',
+    'PlaylistScheduler.cs',
     'Lyrics.cs',
     'OverlayServer.cs',
     'KillMatch.cs',
