@@ -34,16 +34,23 @@ internal static class Bilibili
     internal static string BuildVideoPlayUrl(string bvid, long cid, int qn)
     {
         var clamped = ClampVideoQuality(qn);
-        return "https://api.bilibili.com/x/player/playurl?bvid=" + bvid + "&cid=" + cid +
+        return "https://api.bilibili.com/x/player/playurl?bvid=" + Uri.EscapeDataString(bvid ?? "") + "&cid=" + cid +
                "&fnval=1&fnver=0&fourk=0&qn=" + clamped + "&platform=html5" +
                (clamped >= 64 ? "&high_quality=1" : "");
     }
 
     public static VideoStream ResolveVideoStream(string bvid)
     {
-        if (string.IsNullOrWhiteSpace(bvid)) return null;
+        return ResolveVideoStream(bvid, VideoQuality);
+    }
 
-        var viewJson = Get("https://api.bilibili.com/x/web-interface/view?bvid=" + bvid);
+    /// <summary>显式指定画质取流：方法入口只读取一次画质快照，view 请求在途或切画质都不改变本次取流的 qn。</summary>
+    public static VideoStream ResolveVideoStream(string bvid, int qn)
+    {
+        if (string.IsNullOrWhiteSpace(bvid)) return null;
+        var quality = ClampVideoQuality(qn);
+
+        var viewJson = Get("https://api.bilibili.com/x/web-interface/view?bvid=" + Uri.EscapeDataString(bvid));
         if (viewJson == null) return null;
         if (JsonNumber(viewJson, "\"code\":") != 0) return null;
 
@@ -55,7 +62,7 @@ internal static class Bilibili
         var duration = JsonNumber(viewJson, "\"duration\":");
 
         // fnval=1 返回 durl（音视频一体的 MP4），页面用 <video> 直接播，没有任何 B 站 UI
-        var playJson = Get(BuildVideoPlayUrl(bvid, cid, VideoQuality));
+        var playJson = Get(BuildVideoPlayUrl(bvid, cid, quality));
         if (playJson == null) return null;
         if (JsonNumber(playJson, "\"code\":") != 0) return null;
 
@@ -266,8 +273,13 @@ internal static class Bilibili
         return Regex.Unescape(json.Substring(index, end - index));
     }
 
+    /// <summary>离线单测用的 HTTP GET 拦截器（生产为 null，不影响正常运行）。</summary>
+    internal static Func<string, string> TestGetOverride = null;
+
     private static string Get(string url)
     {
+        if (TestGetOverride != null) return TestGetOverride(url);
+
         try
         {
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }

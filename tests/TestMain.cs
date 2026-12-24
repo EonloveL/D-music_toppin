@@ -31,6 +31,7 @@ namespace MusicToppin.Tests
             VinylCoverTests.Run();
             RequestCommandTests.Run();
             PlaylistSchedulerTests.Run();
+            VideoCacheTests.Run();
             return TestRun.Summarize();
         }
     }
