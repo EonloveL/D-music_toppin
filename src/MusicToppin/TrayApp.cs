@@ -825,6 +825,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 {
                     _remoteLastError = rErr;
                     Logger.Write("remote auto-start failed: " + rErr);
+                    _settings.RemoteControlEnabled = false;
+                    _settings.Save();
                 }
                 else
                 {
@@ -837,6 +839,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 _remoteLastError = "未找到可用的局域网 IPv4 地址";
                 Logger.Write("remote auto-start skipped: no private IPv4");
+                _settings.RemoteControlEnabled = false;
+                _settings.Save();
             }
         }
 
@@ -4562,19 +4566,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (System.Threading.Thread.CurrentThread.ManagedThreadId == _uiThreadId)
             return BuildRemoteStateOnUi();
 
-        var done = new System.Threading.ManualResetEventSlim(false);
-        RemoteStateSnapshot snap = null;
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<RemoteStateSnapshot>();
         _ui.Post(_ =>
         {
+            RemoteStateSnapshot snap = null;
             try { if (!_exiting) snap = BuildRemoteStateOnUi(); }
             catch (Exception ex) { Logger.Write("remote state: " + ex.Message); }
-            finally { done.Set(); }
+            tcs.TrySetResult(snap);
         }, null);
-        using (done)
-        {
-            if (!done.Wait(RemoteControlServer.StateTimeoutMs)) return null;
-        }
-        return snap;
+        var waitMs = Math.Max(100, RemoteControlServer.StateTimeoutMs - 200);
+        if (!tcs.Task.Wait(waitMs)) return null;
+        return tcs.Task.IsFaulted ? null : tcs.Task.Result;
     }
 
     private RemoteStateSnapshot BuildRemoteStateOnUi()
@@ -4600,7 +4602,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Playing = np.Playing && !userPaused,
             UserPaused = userPaused,
             CanPause = RemoteStateSnapshot.CanPausePlayback(hasOwnAudio, isVideo, np.HasSession),
-            CanReplay = hasOwnAudio || isVideo,
+            CanReplay = _videoSong != null || (_player != null && _player.Current != null),
             HasTimeline = np.HasTimeline && np.Duration > TimeSpan.Zero,
             Position = np.Position.TotalSeconds,
             Duration = np.Duration.TotalSeconds,
@@ -4634,37 +4636,55 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return snap;
     }
 
+    private sealed class RemoteActionGuard
+    {
+        public volatile bool Cancelled;
+    }
+
     private RemoteActionResult HandleRemoteActionSafe(RemoteRole role, RemoteActionInput input)
     {
+        if (input == null) return RemoteActionResult.Fail(400, "无效请求");
         if (System.Threading.Thread.CurrentThread.ManagedThreadId == _uiThreadId)
-            return HandleRemoteActionOnUi(role, input);
+            return HandleRemoteActionOnUiAsync(role, input).GetAwaiter().GetResult();
 
-        var done = new System.Threading.ManualResetEventSlim(false);
-        RemoteActionResult result = null;
-        _ui.Post(_ =>
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<RemoteActionResult>();
+        var guard = new RemoteActionGuard();
+        _ui.Post(async _ =>
         {
+            RemoteActionResult result = null;
             try
             {
-                result = _exiting
-                    ? RemoteActionResult.Fail(503, "应用正在退出")
-                    : HandleRemoteActionOnUi(role, input);
+                if (_exiting)
+                    result = RemoteActionResult.Fail(503, "应用正在退出");
+                else if (guard.Cancelled)
+                    result = RemoteActionResult.Fail(504, "操作已超时，请刷新状态确认");
+                else if (input.ServerGeneration != 0 &&
+                         (_remoteServer == null || !_remoteServer.IsRunning ||
+                          input.ServerGeneration != _remoteServer.Generation))
+                    result = RemoteActionResult.Fail(503, "服务状态已变化，请刷新重试");
+                else if (input.DeadlineUtc != default(DateTime) && DateTime.UtcNow > input.DeadlineUtc)
+                    result = RemoteActionResult.Fail(504, "操作已超时，请刷新状态确认");
+                else
+                    result = await HandleRemoteActionOnUiAsync(role, input);
             }
             catch (Exception ex)
             {
                 Logger.Write("remote action error: " + ex.Message);
                 result = RemoteActionResult.Fail(500, "执行失败");
             }
-            finally { done.Set(); }
+            tcs.TrySetResult(result ?? RemoteActionResult.Fail(500, "操作无响应"));
         }, null);
-        using (done)
+        var waitMs = Math.Max(1, RemoteControlServer.ActionTimeoutMs - 400);
+        if (!tcs.Task.Wait(waitMs))
         {
-            if (!done.Wait(RemoteControlServer.ActionTimeoutMs))
-                return RemoteActionResult.Fail(504, "操作超时，请刷新状态确认");
+            guard.Cancelled = true;
+            return RemoteActionResult.Fail(504, "操作超时，请刷新状态确认");
         }
-        return result ?? RemoteActionResult.Fail(500, "操作无响应");
+        if (tcs.Task.IsFaulted) return RemoteActionResult.Fail(500, "执行失败");
+        return tcs.Task.Result ?? RemoteActionResult.Fail(500, "操作无响应");
     }
 
-    private RemoteActionResult HandleRemoteActionOnUi(RemoteRole role, RemoteActionInput input)
+    private async System.Threading.Tasks.Task<RemoteActionResult> HandleRemoteActionOnUiAsync(RemoteRole role, RemoteActionInput input)
     {
         if (input == null) return RemoteActionResult.Fail(400, "无效请求");
 
@@ -4712,24 +4732,32 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 return RemoteActionResult.Success("已清空待播队列");
 
             case "/api/action/playback/prev":
+                if (!HasOwnPlayback && !_latest.HasSession && _ownHistory.Count == 0)
+                    return RemoteActionResult.Fail(409, "当前没有可切歌的播放内容");
                 _ = SkipAsync(previous: true);
                 return RemoteActionResult.Success("已切到上一首");
 
             case "/api/action/playback/next":
+                if (!HasOwnPlayback && !_latest.HasSession)
+                    return RemoteActionResult.Fail(409, "当前没有可切歌的播放内容");
                 _ = SkipAsync(previous: false);
                 return RemoteActionResult.Success("已切到下一首");
 
             case "/api/action/playback/replay":
-                if (!HasOwnPlayback) return RemoteActionResult.Fail(409, "当前没有本应用播放内容可重播");
+            {
+                if (_videoSong == null && (_player == null || _player.Current == null))
+                    return RemoteActionResult.Fail(409, "当前没有本应用播放内容可重播");
                 RestartOwnPlayback();
                 return RemoteActionResult.Success("已重播当前歌曲");
+            }
 
             case "/api/action/playback/pause":
             {
                 var hasOwnAudio = HasOwnPlayback && _videoBvid.Length == 0 && _videoSong == null && _player != null && _player.Current != null;
                 if (!RemoteStateSnapshot.CanPausePlayback(hasOwnAudio, _videoBvid.Length > 0 || _videoSong != null, _latest.HasSession))
                     return RemoteActionResult.Fail(409, "当前内容不支持暂停（仅应用内音频生效）");
-                _ = _player.PauseAsync();
+                var pausedOk = await _player.PauseAsync();
+                if (!pausedOk) return RemoteActionResult.Fail(500, "暂停失败，请确认当前音频仍在播放");
                 RefreshOverlaySnapshot();
                 return RemoteActionResult.Success("已暂停播放");
             }
@@ -4738,15 +4766,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 var hasOwnAudio = HasOwnPlayback && _videoBvid.Length == 0 && _videoSong == null && _player != null && _player.Current != null;
                 if (!RemoteStateSnapshot.CanPausePlayback(hasOwnAudio, _videoBvid.Length > 0 || _videoSong != null, _latest.HasSession))
-                    return RemoteActionResult.Fail(409, "当前内容不支持继续播放");
-                _ = _player.ResumeAsync();
+                    return RemoteActionResult.Fail(409, "当前内容不支持继续播放（仅应用内音频生效）");
+                var resumedOk = await _player.ResumeAsync();
+                if (!resumedOk) return RemoteActionResult.Fail(500, "继续播放失败，请稍后重试");
                 RefreshOverlaySnapshot();
                 return RemoteActionResult.Success("已继续播放");
             }
 
             case "/api/action/volume":
                 SetPlayerVolume(input.Volume);
-                return RemoteActionResult.Success("音量已设为 " + input.Volume + "%");
+                return RemoteActionResult.Success(input.Volume == 0 ? "已静音" : ("音量已设为 " + input.Volume + "%"));
 
             case "/api/action/style":
                 _hud?.TouchInteraction();
@@ -4780,25 +4809,31 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private RemoteActionResult HandleRemoteRequestSong(RemoteRole role, string query)
     {
         var requester = role == RemoteRole.Host ? "手机遥控" : "房管遥控";
+        var raw = (query ?? "").Trim();
+        if (RemoteValidation.IsForbiddenRequestQuery(raw))
+            return RemoteActionResult.Fail(400, "手机遥控代点仅支持歌曲，切歌/撤回等操作请使用对应按钮");
         var cmdCfg = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
         SongRequest parsed;
-        var text = query;
-        if (!SongRequestParser.TryParse(query, requester, 0, cmdCfg, out parsed))
+        var text = raw;
+        if (!SongRequestParser.TryParse(raw, requester, 0, cmdCfg, out parsed))
         {
-            text = cmdCfg.EffectivePrimaryLabel() + " " + query;
+            text = cmdCfg.EffectivePrimaryLabel() + " " + raw;
             if (!SongRequestParser.TryParse(text, requester, 0, cmdCfg, out parsed))
                 return RemoteActionResult.Fail(400, "无法解析点歌内容，请输入歌名或 wy/qq/local/BV");
         }
+        if (TryParseSpotifyQuery(raw, out _) || TryParseSpotifyQuery(text, out _))
+            return RemoteActionResult.Fail(400, "手机遥控代点暂不支持 Spotify，请使用歌名或 wy/qq/local/BV");
         if (parsed.IsVideo && !_settings.VideoRequestEnabled)
             return RemoteActionResult.Fail(409, "视频点播已关闭");
 
+        // 只走点歌解析/入队链路，不经过切歌/撤回/Spotify 等弹幕指令处理器
         _lastRequestResult = "";
-        HandleDanmaku(new DanmakuMessage { Text = text, UserName = requester, Uid = 0, IsLocalTest = true });
+        HandleDanmakuSongRequest(new DanmakuMessage { Text = text, UserName = requester, Uid = 0, IsLocalTest = true });
         var result = _lastRequestResult ?? "";
         if (result.StartsWith("被拒绝", StringComparison.Ordinal))
             return RemoteActionResult.Fail(409, result);
         if (string.IsNullOrEmpty(result))
-            return RemoteActionResult.Success("已提交代点：" + query);
+            return RemoteActionResult.Success("已提交代点：" + raw);
         return RemoteActionResult.Success(result);
     }
 
@@ -4840,20 +4875,29 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         if (!enable)
         {
-            _remoteServer?.Stop();
-            _remoteLastError = "";
+            var oldEnabled = _settings.RemoteControlEnabled;
             _settings.RemoteControlEnabled = false;
             _settings.Save();
+            if (!_settings.VerifyRemoteControlSettingsSaved())
+            {
+                _settings.RemoteControlEnabled = oldEnabled;
+                _settings.Save();
+                ShowToast("保存设置失败，局域网手机遥控仍保持原状态", 3200, true);
+                return false;
+            }
+            _remoteServer?.Stop();
+            _remoteLastError = "";
             ShowToast("局域网手机遥控已关闭");
             return true;
         }
 
+        var wasConfirmed = _settings.RemoteControlConfirmed;
         if (!_settings.RemoteControlConfirmed)
         {
             var msg =
                 "开启后，本机会在局域网内开放一个带随机令牌的遥控网页：\n\n" +
                 "• 拿到「主机链接」的人可控制播放、音量、样式、浮窗和清空队列；\n" +
-                "• 拿到「房管链接」的人仅可代点歌和管理单曲队列；\n" +
+                "• 拿到「助播 / 受限链接」的人（仅同 Wi-Fi）只能代点歌和管理单曲队列；\n" +
                 "• Windows 防火墙首次可能弹窗，请仅允许「专用/家庭网络」，不要在公用网络放行，也不要将端口映射到公网；\n" +
                 "• 可随时关闭开关或点「换新链接」立即收回权限。\n\n" +
                 "确定启用局域网手机遥控吗？";
@@ -4861,6 +4905,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, defaultCancel: true);
             if (answer != DialogResult.Yes) return false;
             _settings.RemoteControlConfirmed = true;
+            _settings.Save();
         }
 
         var ip = selectedIp;
@@ -4870,6 +4915,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             ip = RemoteNetworkHelper.PickPreferredIp(candidates, _settings.RemoteControlBindIp);
         }
 
+        var oldConfirmed = wasConfirmed;
+        var oldBind = _settings.RemoteControlBindIp;
         string err;
         if (!EnsureRemoteServer().Start(ip, out err))
         {
@@ -4880,10 +4927,23 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return false;
         }
 
-        _remoteLastError = "";
         _settings.RemoteControlEnabled = true;
+        _settings.RemoteControlConfirmed = true;
         _settings.RemoteControlBindIp = ip;
         _settings.Save();
+        if (!_settings.VerifyRemoteControlSettingsSaved())
+        {
+            _remoteServer?.Stop();
+            _settings.RemoteControlEnabled = false;
+            _settings.RemoteControlConfirmed = oldConfirmed;
+            _settings.RemoteControlBindIp = oldBind;
+            _settings.Save();
+            _remoteLastError = "";
+            ShowToast("保存设置失败，已停止局域网手机遥控", 3200, true);
+            return false;
+        }
+
+        _remoteLastError = "";
         ShowToast("局域网手机遥控已开启：" + _remoteServer.BaseUrl);
         return true;
     }
@@ -4897,19 +4957,36 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         string err;
         if (!EnsureRemoteServer().Start(newIp, out err))
         {
-            _remoteLastError = err;
+            // 新地址绑定失败：旧监听与旧 token 保持原样继续运行
+            if (_remoteServer != null && _remoteServer.IsRunning) _remoteLastError = "";
+            else _remoteLastError = err;
             ShowToast("切换地址失败：" + err, 3000, true);
-            if (!string.IsNullOrEmpty(prevIp))
+            return false;
+        }
+
+        var oldBind = _settings.RemoteControlBindIp;
+        _settings.RemoteControlBindIp = newIp;
+        _settings.Save();
+        if (!_settings.VerifyRemoteControlSettingsSaved())
+        {
+            _settings.RemoteControlBindIp = oldBind;
+            _settings.Save();
+            string restoreErr;
+            if (!string.IsNullOrEmpty(prevIp) && EnsureRemoteServer().Start(prevIp, out restoreErr))
             {
-                string ignored;
-                if (EnsureRemoteServer().Start(prevIp, out ignored)) _remoteLastError = "";
+                _remoteLastError = "";
+                ShowToast("保存设置失败，已恢复到原地址", 3200, true);
+                return false;
             }
+            _remoteServer?.Stop();
+            _settings.RemoteControlEnabled = false;
+            _settings.Save();
+            _remoteLastError = "保存设置失败且无法恢复原地址，已关闭遥控";
+            ShowToast(_remoteLastError, 3200, true);
             return false;
         }
 
         _remoteLastError = "";
-        _settings.RemoteControlBindIp = newIp;
-        _settings.Save();
         ShowToast("遥控地址已切换至：" + _remoteServer.BaseUrl);
         return true;
     }
@@ -5532,6 +5609,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return;
         }
 
+        HandleDanmakuSongRequest(message);
+    }
+
+    /// <summary>点歌解析与入队（不含切歌/撤回/Spotify 等前置弹幕指令处理；手机遥控代点只走这里）。</summary>
+    private void HandleDanmakuSongRequest(DanmakuMessage message)
+    {
+        if (message == null) return;
         SongRequest request;
         if (!SongRequestParser.TryParse(message.Text, message.UserName, message.Uid, out request))
         {
@@ -8055,7 +8139,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 {
                     Logger.Write("skip: restart track (no history)");
                     _voteSkip.Reset();
-                    _ = _player.SeekAsync(TimeSpan.Zero);
+                    _ = _player.RewindAsync();
                     return;
                 }
             }
@@ -8262,7 +8346,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (_player != null && _player.Current != null)
         {
-            _ = _player.SeekAsync(TimeSpan.Zero);
+            _ = _player.RewindAsync();
             return;
         }
 

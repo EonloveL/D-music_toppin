@@ -539,6 +539,26 @@ internal sealed class AppSettings
         catch { return false; }
     }
 
+    /// <summary>回读校验遥控开关/确认标记/绑定地址确实落盘（写盘失败时供调用方回滚）。</summary>
+    public bool VerifyRemoteControlSettingsSaved()
+    {
+        try
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(KeyPath, false))
+            {
+                if (key == null) return false;
+                var en = ReadInt(key, "RemoteControlEnabled", -1);
+                var cf = ReadInt(key, "RemoteControlConfirmed", -1);
+                var ip = ReadString(key, "RemoteControlBindIp", null);
+                return en == (RemoteControlEnabled ? 1 : 0) &&
+                       cf == (RemoteControlConfirmed ? 1 : 0) &&
+                       ip != null &&
+                       string.Equals(ip, RemoteControlBindIp ?? "", StringComparison.Ordinal);
+            }
+        }
+        catch { return false; }
+    }
+
     public void Save()
     {
         try

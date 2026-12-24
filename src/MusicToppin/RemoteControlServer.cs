@@ -45,8 +45,10 @@ internal sealed class RemoteControlServer : IDisposable
     private string _bindIp = "";
     private int _port;
     private string _expectedHost = "";
+    private int _generation;
 
     public bool IsRunning => _running;
+    public int Generation => Volatile.Read(ref _generation);
     public string BindIp => _bindIp;
     public int Port => _port;
     public string BaseUrl => _running ? ("http://" + _bindIp + ":" + _port + "/") : "";
@@ -86,7 +88,6 @@ internal sealed class RemoteControlServer : IDisposable
 
     private bool StartCore(string ip, int portStart, int portEnd, bool allowLoopbackForTest, out string error)
     {
-        Stop();
         error = "";
 
         IPAddress addr;
@@ -101,6 +102,7 @@ internal sealed class RemoteControlServer : IDisposable
             return false;
         }
 
+        // 先绑定新监听；失败时保持旧服务与旧 token 原样运行（切换网卡失败可安全回退）
         TcpListener listener = null;
         var chosenPort = 0;
         var start = Math.Max(0, portStart);
@@ -128,14 +130,39 @@ internal sealed class RemoteControlServer : IDisposable
             return false;
         }
 
-        lock (_tokenSync)
+        var wasRunning = _running;
+        string savedHost = "", savedAdmin = "";
+        if (wasRunning)
         {
-            _hostToken = RemoteTokens.Generate();
-            var admin = RemoteTokens.Generate();
-            while (RemoteTokens.FixedTimeEquals(_hostToken, admin)) admin = RemoteTokens.Generate();
-            _adminToken = admin;
+            lock (_tokenSync)
+            {
+                savedHost = _hostToken;
+                savedAdmin = _adminToken;
+            }
         }
 
+        // 旧监听/连接停止；重新启用或启动时换新 token，仅切换网卡时保留当前 token
+        Stop();
+        if (wasRunning && savedHost.Length > 0 && savedAdmin.Length > 0)
+        {
+            lock (_tokenSync)
+            {
+                _hostToken = savedHost;
+                _adminToken = savedAdmin;
+            }
+        }
+        else
+        {
+            lock (_tokenSync)
+            {
+                _hostToken = RemoteTokens.Generate();
+                var admin = RemoteTokens.Generate();
+                while (RemoteTokens.FixedTimeEquals(_hostToken, admin)) admin = RemoteTokens.Generate();
+                _adminToken = admin;
+            }
+        }
+
+        lock (_tokenSync) { Interlocked.Increment(ref _generation); }
         _rateLimiter.Clear();
         _bindIp = addr.ToString();
         _port = chosenPort;
@@ -143,7 +170,8 @@ internal sealed class RemoteControlServer : IDisposable
         _listener = listener;
         _running = true;
 
-        _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "RemoteControlServer" };
+        var acceptListener = listener;
+        _acceptThread = new Thread(() => AcceptLoop(acceptListener)) { IsBackground = true, Name = "RemoteControlServer" };
         _acceptThread.Start();
         Logger.Write("remote: started on " + _expectedHost);
         return true;
@@ -158,6 +186,7 @@ internal sealed class RemoteControlServer : IDisposable
             while (RemoteTokens.FixedTimeEquals(h, a)) a = RemoteTokens.Generate();
             _hostToken = h;
             _adminToken = a;
+            Interlocked.Increment(ref _generation);
         }
         _rateLimiter.Clear();
         Logger.Write("remote: tokens rotated");
@@ -197,6 +226,7 @@ internal sealed class RemoteControlServer : IDisposable
         {
             _hostToken = "";
             _adminToken = "";
+            Interlocked.Increment(ref _generation);
         }
         _rateLimiter.Clear();
         _bindIp = "";
@@ -212,20 +242,19 @@ internal sealed class RemoteControlServer : IDisposable
         try { _connGate.Dispose(); } catch { }
     }
 
-    private void AcceptLoop()
+    private void AcceptLoop(TcpListener listener)
     {
-        while (_running)
+        while (_running && ReferenceEquals(_listener, listener))
         {
             TcpClient client = null;
             try
             {
-                var l = _listener;
-                if (l == null) break;
-                client = l.AcceptTcpClient();
+                if (listener == null) break;
+                client = listener.AcceptTcpClient();
             }
             catch
             {
-                if (!_running) break;
+                if (!_running || !ReferenceEquals(_listener, listener)) break;
                 continue;
             }
 
@@ -349,7 +378,7 @@ internal sealed class RemoteControlServer : IDisposable
 
                     // Token 鉴权（仅接受请求头 X-MT-Token，忽略 query/cookie）
                     int lockRetry;
-                    var role = Authenticate(headers, remoteIp, out lockRetry);
+                    var role = Authenticate(headers, remoteIp, out lockRetry, out _);
                     if (lockRetry > 0)
                     {
                         WriteJsonError(stream, "429 Too Many Requests", "鉴权失败次数过多，请稍后重试", retryAfter: lockRetry);
@@ -385,7 +414,7 @@ internal sealed class RemoteControlServer : IDisposable
                     }
 
                     int lockRetry;
-                    var role = Authenticate(headers, remoteIp, out lockRetry);
+                    var role = Authenticate(headers, remoteIp, out lockRetry, out var authGeneration);
                     if (lockRetry > 0)
                     {
                         WriteJsonError(stream, "429 Too Many Requests", "鉴权失败次数过多，请稍后重试", retryAfter: lockRetry);
@@ -396,7 +425,6 @@ internal sealed class RemoteControlServer : IDisposable
                         WriteJsonError(stream, "401 Unauthorized", "链接已失效或未授权，请重新扫码", retryAfter: 0);
                         return;
                     }
-
                     // 角色校验（房管调主机专属操作 → 403）
                     if (role != RemoteRole.Host && RemoteValidation.IsHostOnlyRoute(path))
                     {
@@ -452,12 +480,14 @@ internal sealed class RemoteControlServer : IDisposable
                         return;
                     }
 
-                    if (!_running)
+                    if (!_running || Volatile.Read(ref _generation) != authGeneration)
                     {
-                        WriteJsonError(stream, "503 Service Unavailable", "服务已关闭", retryAfter: 0);
+                        WriteJsonError(stream, "401 Unauthorized", "链接已失效或服务已关闭，请重新扫码", retryAfter: 0);
                         return;
                     }
 
+                    actionInput.ServerGeneration = authGeneration;
+                    actionInput.DeadlineUtc = DateTime.UtcNow.AddMilliseconds(ActionTimeoutMs);
                     RemoteActionResult actionResult;
                     if (!TryCallWithTimeout(() => _actionHandler(role, actionInput), ActionTimeoutMs, out actionResult) || actionResult == null)
                     {
@@ -493,13 +523,20 @@ internal sealed class RemoteControlServer : IDisposable
     internal static bool IsJsonContentType(string header)
     {
         if (string.IsNullOrWhiteSpace(header)) return false;
-        var semi = header.IndexOf(';');
-        var mime = (semi >= 0 ? header.Substring(0, semi) : header).Trim();
-        return string.Equals(mime, "application/json", StringComparison.OrdinalIgnoreCase);
+        var parts = header.Split(';');
+        if (parts.Length == 0) return false;
+        if (!string.Equals(parts[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase)) return false;
+        if (parts.Length == 1) return true;
+        if (parts.Length > 2) return false;
+        var param = parts[1].Trim();
+        if (!param.StartsWith("charset=", StringComparison.OrdinalIgnoreCase)) return false;
+        var cs = param.Substring("charset=".Length).Trim().Trim('"');
+        return string.Equals(cs, "utf-8", StringComparison.OrdinalIgnoreCase);
     }
 
-    private RemoteRole Authenticate(Dictionary<string, string> headers, string remoteIp, out int lockoutRetrySeconds)
+    private RemoteRole Authenticate(Dictionary<string, string> headers, string remoteIp, out int lockoutRetrySeconds, out int authGeneration)
     {
+        authGeneration = 0;
         var now = DateTime.UtcNow;
         if (_rateLimiter.IsLockedOut(remoteIp, now, out lockoutRetrySeconds))
             return RemoteRole.None;
@@ -523,6 +560,7 @@ internal sealed class RemoteControlServer : IDisposable
         {
             hostTok = _hostToken;
             adminTok = _adminToken;
+            authGeneration = _generation;
         }
 
         var isHost = RemoteTokens.FixedTimeEquals(token, hostTok);
@@ -557,19 +595,32 @@ internal sealed class RemoteControlServer : IDisposable
         errorStatus = 0;
         errorMessage = "";
 
-        var buf = new byte[MaxHeaderBytes + 1];
+        var buf = new byte[MaxHeaderBytes];
         var total = 0;
         var headerEnd = -1;
+        var started = Environment.TickCount;
 
         while (total < buf.Length)
         {
+            var remaining = ReadTimeoutMs - unchecked(Environment.TickCount - started);
+            if (remaining <= 0) return false; // 整个请求头阶段的绝对截止时间（防 slowloris）
+            try { stream.ReadTimeout = Math.Max(1, remaining); } catch { }
             var n = stream.Read(buf, total, buf.Length - total);
             if (n <= 0) break;
             total += n;
 
             headerEnd = FindHeaderEnd(buf, total);
-            if (headerEnd >= 0) break;
-            if (total > MaxHeaderBytes)
+            if (headerEnd >= 0)
+            {
+                if (headerEnd + 4 > MaxHeaderBytes)
+                {
+                    errorStatus = 431;
+                    errorMessage = "请求头过大（上限 8 KB）";
+                    return false;
+                }
+                break;
+            }
+            if (total >= MaxHeaderBytes)
             {
                 errorStatus = 431;
                 errorMessage = "请求头过大（上限 8 KB）";
@@ -579,7 +630,7 @@ internal sealed class RemoteControlServer : IDisposable
 
         if (headerEnd < 0)
         {
-            if (total > MaxHeaderBytes)
+            if (total >= MaxHeaderBytes)
             {
                 errorStatus = 431;
                 errorMessage = "请求头过大（上限 8 KB）";
@@ -604,7 +655,7 @@ internal sealed class RemoteControlServer : IDisposable
         }
 
         var parts = lines[0].Split(' ');
-        if (parts.Length < 3)
+        if (parts.Length != 3 || parts[0].Length == 0 || parts[1].Length == 0 || parts[2].Length == 0)
         {
             errorStatus = 400;
             errorMessage = "请求行格式错误";
@@ -622,6 +673,14 @@ internal sealed class RemoteControlServer : IDisposable
             if (colon <= 0) continue;
             var name = line.Substring(0, colon).Trim().ToLowerInvariant();
             var value = line.Substring(colon + 1).Trim();
+            if (headers.ContainsKey(name) &&
+                (name == "host" || name == "content-length" || name == "origin" ||
+                 name == "content-type" || name == "transfer-encoding" || name == "x-mt-token"))
+            {
+                errorStatus = 400;
+                errorMessage = "存在重复的关键请求头";
+                return false;
+            }
             headers[name] = value;
         }
 
@@ -694,8 +753,17 @@ internal sealed class RemoteControlServer : IDisposable
         if (copied > 0) Buffer.BlockCopy(initialBody, 0, data, 0, copied);
 
         var offset = copied;
+        var started = Environment.TickCount;
         while (offset < contentLength)
         {
+            var remaining = ReadTimeoutMs - unchecked(Environment.TickCount - started);
+            if (remaining <= 0)
+            {
+                errorStatus = 400;
+                errorMessage = "请求体读取超时";
+                return false;
+            }
+            try { stream.ReadTimeout = Math.Max(1, remaining); } catch { }
             var n = stream.Read(data, offset, contentLength - offset);
             if (n <= 0)
             {
@@ -712,26 +780,27 @@ internal sealed class RemoteControlServer : IDisposable
 
     private static bool TryCallWithTimeout<T>(Func<T> func, int timeoutMs, out T result)
     {
-        var done = new ManualResetEventSlim(false);
-        T value = default(T);
-        Exception failure = null;
+        // TaskCompletionSource 可安全接受迟到结果，超时后无需释放任何等待句柄
+        var tcs = new System.Threading.Tasks.TaskCompletionSource<T>();
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            try { value = func(); }
-            catch (Exception ex) { failure = ex; }
-            finally { done.Set(); }
+            try { tcs.TrySetResult(func()); }
+            catch (Exception ex) { tcs.TrySetException(ex); }
         });
 
-        using (done)
+        if (!tcs.Task.Wait(timeoutMs))
         {
-            if (!done.Wait(timeoutMs))
-            {
-                result = default(T);
-                return false;
-            }
+            result = default(T);
+            return false;
         }
-        if (failure != null) throw failure;
-        result = value;
+        if (tcs.Task.IsFaulted)
+        {
+            var ex = tcs.Task.Exception;
+            if (ex != null) throw ex.GetBaseException();
+            result = default(T);
+            return false;
+        }
+        result = tcs.Task.Result;
         return true;
     }
 
@@ -794,7 +863,7 @@ internal sealed class RemoteControlServer : IDisposable
   :root{--bg:#0f1117;--card:#171a23;--alt:#1e2330;--line:#2d3445;--txt:#f2f5fa;--sub:#9aa7ba;--acc:#ff3b30;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei UI',sans-serif;overflow-x:hidden;}
-  body{padding:12px 12px calc(24px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto;}
+  body{padding:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));max-width:560px;margin:0 auto;}
   .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
   .brand{font-size:17px;font-weight:700;}
   .badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;background:var(--alt);color:var(--txt);border:1px solid var(--line);}
@@ -818,7 +887,7 @@ internal sealed class RemoteControlServer : IDisposable
   button.pri{background:var(--acc);border-color:var(--acc);color:#fff;}
   button.dan{background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.4);color:#fca5a5;}
   button.act{background:rgba(255,59,48,.22);border-color:var(--acc);color:#fff;}
-  button.sm{min-height:38px;padding:0 9px;font-size:12px;}
+  button.sm{min-height:44px;padding:0 10px;font-size:12px;}
   .grid4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
   .styles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
   .vol{display:flex;align-items:center;gap:10px;margin-top:10px;}
@@ -834,13 +903,18 @@ internal sealed class RemoteControlServer : IDisposable
   .toast.on{display:block;}
   .toast.ok{border-color:rgba(52,211,153,.6);color:#a7f3d0;}
   .toast.bad{border-color:rgba(248,113,113,.65);color:#fecaca;}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:20px;z-index:30;}
+  .modalbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;max-width:340px;width:100%;}
+  .modalmsg{font-size:14px;line-height:1.5;margin-bottom:14px;word-break:break-word;}
+  .modalbtns{display:flex;gap:8px;}
+  .modalbtns button{flex:1;}
   .hidden{display:none !important;}
 </style>
 </head>
 <body>
   <div class=""top"">
     <div class=""brand"">Music Toppin 遥控台</div>
-    <span id=""roleBadge"" class=""badge"">未连接</span>
+    <div style=""display:flex;gap:6px;align-items:center;""><span id=""svcState"" class=""badge"">连接中</span><span id=""roleBadge"" class=""badge"">未连接</span></div>
   </div>
   <div id=""banner"" class=""banner""></div>
   <div id=""app"" class=""hidden"">
@@ -903,8 +977,18 @@ internal sealed class RemoteControlServer : IDisposable
       <div id=""dmList"" class=""muted"">暂无弹幕</div>
     </div>
   </div>
+  <div id=""confirmModal"" class=""modal hidden"" role=""dialog"" aria-modal=""true"" aria-labelledby=""confirmMsg"">
+    <div class=""modalbox"">
+      <div id=""confirmMsg"" class=""modalmsg""></div>
+      <div class=""modalbtns"">
+        <button id=""confirmCancel"" type=""button"">取消</button>
+        <button id=""confirmOk"" class=""dan"" type=""button"">确定清空</button>
+      </div>
+    </div>
+  </div>
   <div id=""toast"" class=""toast""></div>
 <script>
+
 (function(){
   'use strict';
   var TOKEN_KEY = 'mt_remote_token';
@@ -912,14 +996,19 @@ internal sealed class RemoteControlServer : IDisposable
   var token = '';
   var pollTimer = null;
   var inflight = false;
+  var pollPending = false;
+  var stateEpoch = 0;
   var stopped = false;
   var failCount = 0;
   var curState = null;
   var volTimer = null;
+  var volPending = null;
   var toastTimer = null;
-  var hudBusy = false;
+  var busy = {};
+  var confirmCallback = null;
 
   function el(id){ return document.getElementById(id); }
+  function setSvc(text){ el('svcState').textContent = text; }
   function showBanner(msg){ var b = el('banner'); b.textContent = msg; b.className = msg ? 'banner on' : 'banner'; }
   function showToast(msg, ok){
     var t = el('toast');
@@ -927,6 +1016,10 @@ internal sealed class RemoteControlServer : IDisposable
     t.className = 'toast on ' + (ok ? 'ok' : 'bad');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function(){ t.className = 'toast'; }, 2800);
+  }
+  function formatVol(v){
+    v = Math.max(0, Math.min(100, Math.floor(Number(v) || 0)));
+    return v === 0 ? '静音' : v + '%';
   }
   function fmtTime(sec){
     sec = Math.max(0, Math.floor(Number(sec) || 0));
@@ -937,17 +1030,28 @@ internal sealed class RemoteControlServer : IDisposable
   function readToken(){
     var h = location.hash || '';
     if (h.indexOf('#t=') === 0) {
-      var fromHash = decodeURIComponent(h.substring(3)).trim();
+      var fromHash = '';
+      try { fromHash = decodeURIComponent(h.substring(3)).trim(); } catch(e) { try { sessionStorage.removeItem(TOKEN_KEY); } catch(e2) {} return ''; }
       if (/^[A-Za-z0-9\-_]{22,128}$/.test(fromHash)) {
         try { sessionStorage.setItem(TOKEN_KEY, fromHash); } catch(e) {}
         return fromHash;
       }
+      try { sessionStorage.removeItem(TOKEN_KEY); } catch(e) {}
+      return '';
     }
     try {
       var saved = sessionStorage.getItem(TOKEN_KEY) || '';
       if (/^[A-Za-z0-9\-_]{22,128}$/.test(saved)) return saved;
     } catch(e) {}
     return '';
+  }
+
+  function authLost(){
+    stopped = true;
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch(e) {}
+    el('app').className = 'hidden';
+    setSvc('链接已失效');
+    showBanner('链接已失效，请重新扫描电脑端二维码');
   }
 
   function fetchWithTimeout(url, opts, ms){
@@ -964,39 +1068,45 @@ internal sealed class RemoteControlServer : IDisposable
   }
 
   function poll(){
-    if (stopped || inflight || document.hidden) return;
+    if (stopped || document.hidden) return;
+    if (inflight) { pollPending = true; return; }
     inflight = true;
+    var epoch = stateEpoch;
     fetchWithTimeout('/api/state', { method:'GET', headers:{ 'X-MT-Token': token } }, 5000)
       .then(function(res){
-        if (res.status === 401){
-          stopped = true;
-          el('app').className = 'hidden';
-          showBanner('链接已失效，请重新扫描电脑端二维码');
-          return null;
-        }
+        if (res.status === 401){ authLost(); return null; }
         if (res.status === 429){ throw new Error('请求过于频繁，正在重试'); }
         if (!res.ok){ throw new Error('连接异常（' + res.status + '）'); }
         return res.json();
       })
       .then(function(data){
-        if (!data) return;
+        if (!data || epoch !== stateEpoch) return;
         failCount = 0;
         showBanner('');
+        setSvc('已连接');
         render(data);
         schedulePoll(2000);
       })
       .catch(function(){
+        if (stopped || epoch !== stateEpoch) return;
         failCount++;
         var wait = Math.min(8000, 2000 * Math.pow(2, Math.min(failCount - 1, 2)));
+        setSvc(failCount > 1 ? '重试中' : '已断开');
         showBanner('连接断开，正在重试…');
         schedulePoll(wait);
       })
-      .finally(function(){ inflight = false; });
+      .finally(function(){
+        inflight = false;
+        if (pollPending && !stopped && !document.hidden){ pollPending = false; poll(); }
+      });
   }
 
-  function postAction(route, body, btn){
+  function postAction(route, body, key){
     if (stopped) return;
-    if (btn) btn.disabled = true;
+    key = key || route;
+    if (busy[key]) return;
+    busy[key] = true;
+    if (curState) render(curState);
     fetchWithTimeout(route, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-MT-Token': token },
@@ -1008,24 +1118,54 @@ internal sealed class RemoteControlServer : IDisposable
       });
     })
     .then(function(r){
-      if (r.status === 401){
-        stopped = true;
-        el('app').className = 'hidden';
-        showBanner('链接已失效，请重新扫描电脑端二维码');
-        return;
-      }
+      if (r.status === 401){ authLost(); return; }
       if (r.data && r.data.ok){
         showToast(r.data.message || '操作成功', true);
+        stateEpoch++;
+        pollPending = true;
+        if (!inflight) { pollPending = false; poll(); }
       } else {
         showToast((r.data && r.data.error) ? r.data.error : '操作失败', false);
       }
-      if (!inflight) poll();
     })
     .catch(function(){ showToast('网络请求失败，请重试', false); })
-    .finally(function(){ if (btn) btn.disabled = false; });
+    .finally(function(){
+      delete busy[key];
+      if (!stopped && curState) render(curState);
+      if (key === 'volume' && volPending !== null && !stopped) setTimeout(sendVolume, 0);
+      if (pollPending && !inflight && !stopped && !document.hidden){ pollPending = false; poll(); }
+    });
+  }
+
+  function askConfirm(msg, onOk){
+    el('confirmMsg').textContent = msg;
+    confirmCallback = onOk;
+    el('confirmModal').className = 'modal';
+    try { el('confirmCancel').focus(); } catch(e) {}
+  }
+  function closeConfirm(ok){
+    el('confirmModal').className = 'modal hidden';
+    var cb = confirmCallback;
+    confirmCallback = null;
+    if (ok && cb) cb();
+  }
+
+  function buildStyleButtons(){
+    var wrap = el('styleBtns');
+    wrap.textContent = '';
+    for (var si = 0; si < STYLE_NAMES.length; si++){
+      (function(idx){
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = idx + ' ' + STYLE_NAMES[idx];
+        b.onclick = function(){ postAction('/api/action/style', { value: idx }, 'style'); };
+        wrap.appendChild(b);
+      })(si);
+    }
   }
 
   function render(st){
+    if (stopped) return;
     curState = st;
     el('app').className = '';
     var isHost = st.role === 'host';
@@ -1033,11 +1173,13 @@ internal sealed class RemoteControlServer : IDisposable
     badge.textContent = st.roleLabel || (isHost ? '主机' : '房管');
     badge.className = 'badge ' + (isHost ? 'host' : 'admin');
     el('reqRoleTip').textContent = isHost ? '记作：手机遥控' : '记作：房管遥控';
+    el('reqBtn').disabled = !!busy['request'];
 
     var live = st.live || {};
     el('connLabel').textContent = live.connected ? '已连接' : '未连接';
+    var liveStatusText = live.status === 1 ? '直播中' : (live.status === 2 ? '轮播' : (live.status === 0 ? '未开播' : '未知'));
     var liveTxt = live.connected
-      ? ('房间 ' + live.roomId + ' · ' + (live.status === 1 ? '直播中' : (live.status === 2 ? '轮播' : '未开播')) + ' · 弹幕 ' + (live.danmakuCount || 0) + ' 条')
+      ? ('房间 ' + live.roomId + ' · ' + liveStatusText + ' · 弹幕 ' + (live.danmakuCount || 0) + ' 条')
       : '未连接直播间';
     el('liveInfo').textContent = liveTxt;
     el('lastResult').textContent = live.lastResult ? ('最近：' + live.lastResult) : '';
@@ -1065,39 +1207,36 @@ internal sealed class RemoteControlServer : IDisposable
     if (isHost){
       hostCard.className = 'card';
       clrBtn.className = 'dan sm';
-      el('btnReplay').disabled = !now.canReplay;
+      el('btnPrev').disabled = !!busy['prev'];
+      el('btnNext').disabled = !!busy['next'];
+      el('btnReplay').disabled = !now.canReplay || !!busy['replay'];
       var pauseBtn = el('btnPause');
-      pauseBtn.disabled = !now.canPause;
+      pauseBtn.disabled = !now.canPause || !!busy['pause'];
       pauseBtn.textContent = now.paused ? '继续播放' : '暂停';
       el('pauseTip').textContent = now.canPause ? '' : '仅应用内音频支持暂停（外部播放器 / B站视频不支持）';
 
       var ctl = st.controls || {};
       var slider = el('volSlider');
-      if (document.activeElement !== slider){
+      var shownVol = volPending !== null ? volPending : (ctl.volume != null ? ctl.volume : 60);
+      if (volPending === null && document.activeElement !== slider) {
         slider.value = String(ctl.volume != null ? ctl.volume : 60);
-        el('volVal').textContent = slider.value + '%';
       }
+      el('volVal').textContent = formatVol(shownVol);
       el('hudState').textContent = ctl.hudVisible ? '浮窗已显示' : '浮窗已隐藏';
-      el('btnHudToggle').disabled = !ctl.canToggleHud || hudBusy;
+      el('btnHudToggle').disabled = !ctl.canToggleHud || !!busy['hud'];
       el('btnHudToggle').textContent = ctl.hudVisible ? '隐藏桌面浮窗' : '显示桌面浮窗';
       el('hudTip').textContent = ctl.style === 3 ? '守望先锋模式只在 OBS 浏览器源显示' : '';
 
-      var wrap = el('styleBtns');
-      wrap.textContent = '';
-      for (var si = 0; si < STYLE_NAMES.length; si++){
-        (function(idx){
-          var b = document.createElement('button');
-          b.type = 'button';
-          b.textContent = idx + ' ' + STYLE_NAMES[idx];
-          if (ctl.style === idx) b.className = 'act';
-          b.onclick = function(){ postAction('/api/action/style', { value: idx }, b); };
-          wrap.appendChild(b);
-        })(si);
+      var btns = el('styleBtns').children;
+      for (var bi = 0; bi < btns.length; bi++){
+        btns[bi].className = ctl.style === bi ? 'act' : '';
+        btns[bi].disabled = !!busy['style'];
       }
     } else {
       hostCard.className = 'card hidden';
       clrBtn.className = 'dan sm hidden';
     }
+    clrBtn.disabled = !!busy['queueClear'];
 
     var q = st.queue || [];
     el('queueTitle').textContent = '待播队列（' + q.length + '）';
@@ -1125,14 +1264,18 @@ internal sealed class RemoteControlServer : IDisposable
           var ops = document.createElement('div');
           ops.className = 'qops';
 
-          var up = document.createElement('button'); up.className='sm'; up.type='button'; up.textContent='上移'; up.disabled = idx === 0;
-          up.onclick = function(){ postAction('/api/action/queue/move', { id: item.id, dir: -1 }, up); };
-          var dn = document.createElement('button'); dn.className='sm'; dn.type='button'; dn.textContent='下移'; dn.disabled = idx === q.length - 1;
-          dn.onclick = function(){ postAction('/api/action/queue/move', { id: item.id, dir: 1 }, dn); };
-          var pin = document.createElement('button'); pin.className='sm'; pin.type='button'; pin.textContent='置顶'; pin.disabled = idx === 0;
-          pin.onclick = function(){ postAction('/api/action/queue/promote', { id: item.id }, pin); };
-          var rm = document.createElement('button'); rm.className='sm dan'; rm.type='button'; rm.textContent='移除';
-          rm.onclick = function(){ postAction('/api/action/queue/remove', { id: item.id }, rm); };
+          var kUp = 'qmove:' + item.id + ':-1';
+          var kDn = 'qmove:' + item.id + ':1';
+          var kPin = 'qpromote:' + item.id;
+          var kRm = 'qremove:' + item.id;
+          var up = document.createElement('button'); up.className='sm'; up.type='button'; up.textContent='上移'; up.disabled = idx === 0 || !!busy[kUp];
+          up.onclick = function(){ postAction('/api/action/queue/move', { id: item.id, dir: -1 }, kUp); };
+          var dn = document.createElement('button'); dn.className='sm'; dn.type='button'; dn.textContent='下移'; dn.disabled = idx === q.length - 1 || !!busy[kDn];
+          dn.onclick = function(){ postAction('/api/action/queue/move', { id: item.id, dir: 1 }, kDn); };
+          var pin = document.createElement('button'); pin.className='sm'; pin.type='button'; pin.textContent='置顶'; pin.disabled = idx === 0 || !!busy[kPin];
+          pin.onclick = function(){ postAction('/api/action/queue/promote', { id: item.id }, kPin); };
+          var rm = document.createElement('button'); rm.className='sm dan'; rm.type='button'; rm.textContent='移除'; rm.disabled = !!busy[kRm];
+          rm.onclick = function(){ postAction('/api/action/queue/remove', { id: item.id }, kRm); };
 
           ops.appendChild(up); ops.appendChild(dn); ops.appendChild(pin); ops.appendChild(rm);
           row.appendChild(nm); row.appendChild(sb); row.appendChild(ops);
@@ -1158,50 +1301,74 @@ internal sealed class RemoteControlServer : IDisposable
     }
   }
 
+  function sendVolume(){
+    if (stopped || volPending === null) return;
+    if (busy['volume']) { volTimer = setTimeout(sendVolume, 220); return; }
+    var v = volPending;
+    volPending = null;
+    postAction('/api/action/volume', { value: v }, 'volume');
+  }
+
   el('reqBtn').onclick = function(){
     var inp = el('reqInput');
     var v = (inp.value || '').trim();
     if (!v){ showToast('请输入歌名或指令', false); return; }
-    postAction('/api/action/request', { query: v }, el('reqBtn'));
+    postAction('/api/action/request', { query: v }, 'request');
     inp.value = '';
   };
   el('reqInput').addEventListener('keydown', function(e){
     if (e.key === 'Enter'){ e.preventDefault(); el('reqBtn').click(); }
   });
-  el('btnPrev').onclick = function(){ postAction('/api/action/playback/prev', {}, el('btnPrev')); };
-  el('btnNext').onclick = function(){ postAction('/api/action/playback/next', {}, el('btnNext')); };
-  el('btnReplay').onclick = function(){ postAction('/api/action/playback/replay', {}, el('btnReplay')); };
+  el('btnPrev').onclick = function(){ postAction('/api/action/playback/prev', {}, 'prev'); };
+  el('btnNext').onclick = function(){ postAction('/api/action/playback/next', {}, 'next'); };
+  el('btnReplay').onclick = function(){ postAction('/api/action/playback/replay', {}, 'replay'); };
   el('btnPause').onclick = function(){
     var paused = curState && curState.now && curState.now.paused;
-    postAction(paused ? '/api/action/playback/resume' : '/api/action/playback/pause', {}, el('btnPause'));
+    postAction(paused ? '/api/action/playback/resume' : '/api/action/playback/pause', {}, 'pause');
   };
   el('btnHudToggle').onclick = function(){
     var vis = curState && curState.controls ? !!curState.controls.hudVisible : true;
-    postAction('/api/action/hud', { visible: !vis }, el('btnHudToggle'));
+    postAction('/api/action/hud', { visible: !vis }, 'hud');
   };
   el('btnClearQueue').onclick = function(){
-    if (!confirm('确定清空全部待播队列吗？（不影响当前播放）')) return;
-    postAction('/api/action/queue/clear', {}, el('btnClearQueue'));
+    askConfirm('确定清空全部待播队列吗？（不影响当前播放）', function(){
+      postAction('/api/action/queue/clear', {}, 'queueClear');
+    });
   };
+  el('confirmCancel').onclick = function(){ closeConfirm(false); };
+  el('confirmOk').onclick = function(){ closeConfirm(true); };
+  el('confirmModal').addEventListener('click', function(e){ if (e.target === el('confirmModal')) closeConfirm(false); });
+  document.addEventListener('keydown', function(e){
+    if (el('confirmModal').className.indexOf('hidden') < 0 && (e.key === 'Escape' || e.key === 'Esc')){ e.preventDefault(); closeConfirm(false); }
+  });
   el('volSlider').addEventListener('input', function(){
     var v = parseInt(this.value, 10);
-    el('volVal').textContent = v + '%';
+    volPending = v;
+    el('volVal').textContent = formatVol(v);
     if (volTimer) clearTimeout(volTimer);
-    volTimer = setTimeout(function(){ postAction('/api/action/volume', { value: v }, null); }, 180);
+    volTimer = setTimeout(function(){ volTimer = null; sendVolume(); }, 380);
   });
-
+  el('volSlider').addEventListener('change', function(){
+    var v = parseInt(this.value, 10);
+    volPending = v;
+    if (volTimer){ clearTimeout(volTimer); volTimer = null; }
+    sendVolume();
+  });
   document.addEventListener('visibilitychange', function(){
     if (document.hidden){ if (pollTimer) clearTimeout(pollTimer); }
     else if (!stopped && token){ poll(); }
   });
 
+  buildStyleButtons();
   token = readToken();
   if (!token){
+    setSvc('未连接');
     showBanner('链接不完整，请重新扫描电脑端二维码');
     return;
   }
   poll();
 })();
+
 </script>
 </body>
 </html>";

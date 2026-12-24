@@ -125,6 +125,13 @@ namespace MusicToppin.Tests
             TestRun.Check(RemoteValidation.ParseActionBody("/api/action/volume", "{\"value\":0}", out inp, out err) && inp.Volume == 0, "val: 音量 0 合法");
             TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/style", "{\"value\":5}", out inp, out err), "val: 样式越界拒绝");
             TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/request", new string('[', 20) + new string(']', 20), out inp, out err), "val: 深层嵌套 JSON 拒绝防爆栈");
+            TestRun.Check(RemoteValidation.IsForbiddenRequestQuery("切歌") &&
+                          RemoteValidation.IsForbiddenRequestQuery("切歌 2") &&
+                          RemoteValidation.IsForbiddenRequestQuery("撤回 1") &&
+                          RemoteValidation.IsForbiddenRequestQuery("sp 晴天") &&
+                          !RemoteValidation.IsForbiddenRequestQuery("点歌 晴天") &&
+                          !RemoteValidation.IsForbiddenRequestQuery("晴天"),
+                "val: 手机代点拒绝切歌/撤回/Spotify 指令，普通歌名正常");
 
             // 5) 限流器单元测试
             var rl = new RemoteRateLimiter();
@@ -174,6 +181,67 @@ namespace MusicToppin.Tests
                 for (var x = 0; x < qSize && !qrDiff; x++)
                     if (qrHost[y, x] != qrAdmin[y, x]) qrDiff = true;
             TestRun.Check(qrDiff, "QR: 主机与房管链接二维码内容不同");
+            TestRun.Check(qrHost[qSize - 8, 8] && qrAdmin[qSize - 8, 8], "QR: 暗模块 (size-8,8) 保持为暗");
+
+            var fmtTable = new[] { 0x5412, 0x5125, 0x5E7C, 0x5B4B, 0x45F9, 0x40CE, 0x4F97, 0x4AA0 };
+            Func<bool[,], int> readFmt1 = m =>
+            {
+                var bits = 0;
+                for (var bit = 0; bit <= 5; bit++) if (m[bit, 8]) bits |= 1 << bit;
+                if (m[7, 8]) bits |= 1 << 6;
+                if (m[8, 8]) bits |= 1 << 7;
+                if (m[8, 7]) bits |= 1 << 8;
+                for (var bit = 9; bit < 15; bit++) if (m[8, 14 - bit]) bits |= 1 << bit;
+                return bits;
+            };
+            Func<bool[,], int> readFmt2 = m =>
+            {
+                var bits = 0;
+                for (var bit = 0; bit < 8; bit++) if (m[8, m.GetLength(0) - 1 - bit]) bits |= 1 << bit;
+                for (var bit = 8; bit < 15; bit++) if (m[m.GetLength(0) - 15 + bit, 8]) bits |= 1 << bit;
+                return bits;
+            };
+            var f1 = readFmt1(qrHost);
+            var f2 = readFmt2(qrHost);
+            TestRun.Check(f1 == f2 && Array.IndexOf(fmtTable, f1) >= 0,
+                "QR: 两份格式信息位置正确且为合法 Version 4-M 格式码 (" + f1.ToString("X4") + ")");
+            var fAdmin = readFmt1(qrAdmin);
+            TestRun.Check(fAdmin == readFmt2(qrAdmin) && Array.IndexOf(fmtTable, fAdmin) >= 0,
+                "QR: 受限链接格式信息同样合法");
+
+            var helloRows = new[]
+            {
+                "111111100110001111111",
+                "100000100110001000001",
+                "101110100100101011101",
+                "101110100011001011101",
+                "101110100110101011101",
+                "100000101001101000001",
+                "111111101010101111111",
+                "000000000001100000000",
+                "100101101100010100000",
+                "001011000010001000011",
+                "000110111100110001101",
+                "111011001001000001011",
+                "011010110010101010000",
+                "000000001101000110101",
+                "111111100010010101110",
+                "100000101011110110000",
+                "101110100001001110001",
+                "101110101101000101111",
+                "101110100110100010101",
+                "100000100110011000000",
+                "111111101111100101010"
+            };
+            var hello = QrCode.Encode("hello");
+            var helloMatch = hello.GetLength(0) == helloRows.Length;
+            if (helloMatch)
+            {
+                for (var y = 0; y < helloRows.Length && helloMatch; y++)
+                    for (var x = 0; x < helloRows.Length; x++)
+                        if (hello[y, x] != (helloRows[y][x] == '1')) { helloMatch = false; break; }
+            }
+            TestRun.Check(helloMatch, "QR: 参考矩阵 hello 与标准解码器可读结果逐模块一致");
 
             // 8) 真实 TCP/HTTP 回环全链路测试
             TestRun.Section("T-116 真实 HTTP 安全与并发测试");
@@ -260,6 +328,14 @@ namespace MusicToppin.Tests
                 TestRun.Check(code == 403 && actionCount == prevActions, "http: 房管调下一首 -> 403 且零副作用");
                 SendRaw(port, BuildPost(port, "/api/action/queue/clear", "{}", host, origin, adminTok), out code, out rh);
                 TestRun.Check(code == 403 && actionCount == prevActions, "http: 房管清空队列 -> 403 且零副作用");
+                var adminForbidden = new[] { "/api/action/playback/prev", "/api/action/playback/replay", "/api/action/playback/pause", "/api/action/playback/resume", "/api/action/volume", "/api/action/style", "/api/action/hud" };
+                var adminAll403 = true;
+                foreach (var route in adminForbidden)
+                {
+                    SendRaw(port, BuildPost(port, route, "{}", host, origin, adminTok), out code, out rh);
+                    if (code != 403) { adminAll403 = false; break; }
+                }
+                TestRun.Check(adminAll403 && actionCount == prevActions, "http: 房管全部主机专属动作 -> 403 且零副作用");
 
                 // Origin / Content-Type / 413 / 431
                 SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, "http://evil.com", hostTok), out code, out rh);
@@ -268,6 +344,32 @@ namespace MusicToppin.Tests
                 TestRun.Check(code == 403, "http: 缺失 Origin -> 403");
                 SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, origin, hostTok, "text/plain"), out code, out rh);
                 TestRun.Check(code == 415, "http: 错误 Content-Type -> 415");
+                SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, origin, hostTok, "application/json; charset=gbk"), out code, out rh);
+                TestRun.Check(code == 415, "http: charset=gbk -> 415");
+                SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, origin, hostTok, "application/json; foo=bar"), out code, out rh);
+                TestRun.Check(code == 415, "http: 非法 Content-Type 参数 -> 415");
+                var beforeGoodType = actionCount;
+                SendRaw(port, BuildPost(port, "/api/action/volume", "{\"value\":50}", host, origin, hostTok, "application/json; charset=utf-8"), out code, out rh);
+                TestRun.Check(code == 200 && actionCount == beforeGoodType + 1, "http: application/json; charset=utf-8 允许");
+                var beforeBadJson = actionCount;
+                SendRaw(port, BuildPost(port, "/api/action/volume", "{\"value\":50}junk", host, origin, hostTok), out code, out rh);
+                TestRun.Check(code == 400 && actionCount == beforeBadJson, "http: JSON 尾部垃圾 -> 400 且零副作用");
+                SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, "null", hostTok), out code, out rh);
+                TestRun.Check(code == 403, "http: Origin null -> 403");
+                SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, "https://" + host, hostTok), out code, out rh);
+                TestRun.Check(code == 403, "http: Origin https -> 403");
+                SendRaw(port, BuildPost(port, "/api/action/request", "{\"query\":\"晴天\"}", host, "http://127.0.0.1:" + (port + 1), hostTok), out code, out rh);
+                TestRun.Check(code == 403, "http: Origin 端口不一致 -> 403");
+                SendRaw(port, BuildGet(port, "/api/state", host: "127.0.0.1:" + (port + 1), token: hostTok), out code, out rh);
+                TestRun.Check(code == 403, "http: Host 端口不一致 -> 403");
+                SendRaw(port, BuildGet(port, "/api/state", host: host, token: hostTok) + "", out code, out rh);
+                // 重复关键请求头
+                var dupHostReq = "GET /api/state HTTP/1.1\r\nHost: " + host + "\r\nHost: " + host + "\r\n" + RemoteControlServer.TokenHeaderName + ": " + hostTok + "\r\nConnection: close\r\n\r\n";
+                SendRaw(port, dupHostReq, out code, out rh);
+                TestRun.Check(code == 400, "http: 重复 Host 头 -> 400");
+                var dupClReq = "POST /api/action/request HTTP/1.1\r\nHost: " + host + "\r\nOrigin: " + origin + "\r\n" + RemoteControlServer.TokenHeaderName + ": " + hostTok + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+                SendRaw(port, dupClReq, out code, out rh);
+                TestRun.Check(code == 400, "http: 重复 Content-Length 头 -> 400");
                 var bigBody = "{\"query\":\"" + new string('x', 17000) + "\"}";
                 SendRaw(port, BuildPost(port, "/api/action/request", bigBody, host, origin, hostTok), out code, out rh);
                 TestRun.Check(code == 413, "http: >16KB body -> 413");
@@ -288,8 +390,65 @@ namespace MusicToppin.Tests
                 SendRaw(port, BuildPost(port, "/api/action/queue/remove", "{\"id\":\"q1\"}", host, origin, hostTok), out code, out rh);
                 TestRun.Check(code == 409 && queueItems.Exists(x => x.Id == "q2"), "http: 重复移除旧 id 返回 409 且未误删 q2");
 
+                // HTTP 级限流：读 10/1s、写 10/5s（被限流写请求零副作用）
+                srv.RateLimiter.Clear();
+                var read429 = 0;
+                Dictionary<string, string> readLastHeaders = null;
+                for (var i = 0; i < 11; i++)
+                {
+                    SendRaw(port, BuildGet(port, "/api/state", host: host, token: hostTok), out code, out rh);
+                    if (code == 429) { read429++; readLastHeaders = rh; }
+                }
+                TestRun.Check(read429 == 1 && readLastHeaders != null && readLastHeaders.ContainsKey("Retry-After"),
+                    "http: 读限流第 11 次 -> 429 + Retry-After");
+                srv.RateLimiter.Clear();
+                var beforeWriteLimit = actionCount;
+                var writeCodes = new List<int>();
+                for (var i = 0; i < 11; i++)
+                {
+                    SendRaw(port, BuildPost(port, "/api/action/volume", "{\"value\":30}", host, origin, hostTok), out code, out rh);
+                    writeCodes.Add(code);
+                }
+                TestRun.Check(writeCodes[10] == 429 && actionCount == beforeWriteLimit + 10,
+                    "http: 写限流 10/5s 第 11 次 429 且不执行副作用");
+                srv.RateLimiter.Clear();
+
+                // 换链接竞态：旧 token 已鉴权但延迟发送请求体，期间 RotateTokens 后动作必须 401 且零副作用
+                srv.RateLimiter.Clear();
+                var beforeDelayed = actionCount;
+                var delayedStatus = 0;
+                using (var delayed = new TcpClient())
+                {
+                    delayed.Connect("127.0.0.1", port);
+                    delayed.ReceiveTimeout = 5000;
+                    delayed.SendTimeout = 5000;
+                    using (var ds = delayed.GetStream())
+                    {
+                        var head = Encoding.ASCII.GetBytes("POST /api/action/queue/clear HTTP/1.1\r\nHost: " + host + "\r\nOrigin: " + origin +
+                            "\r\n" + RemoteControlServer.TokenHeaderName + ": " + hostTok +
+                            "\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n");
+                        ds.Write(head, 0, head.Length);
+                        ds.Flush();
+                        Thread.Sleep(300);
+                        srv.RotateTokens();
+                        var body = Encoding.ASCII.GetBytes("{}");
+                        ds.Write(body, 0, body.Length);
+                        ds.Flush();
+                        using (var ms = new MemoryStream())
+                        {
+                            var buf = new byte[1024];
+                            int n;
+                            try { while ((n = ds.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n); } catch (IOException) { }
+                            var txt = Encoding.UTF8.GetString(ms.ToArray());
+                            var first = txt.Split(new[] { "\r\n" }, StringSplitOptions.None)[0].Split(' ');
+                            if (first.Length >= 2) int.TryParse(first[1], out delayedStatus);
+                        }
+                    }
+                }
+                TestRun.Check(delayedStatus == 401 && actionCount == beforeDelayed,
+                    "http: 鉴权后换 token 的延迟请求体动作 -> 401 且零副作用");
+
                 // 旋转 token 后旧 token 立即失效
-                srv.RotateTokens();
                 srv.RateLimiter.Clear();
                 SendRaw(port, BuildGet(port, "/api/state", host: host, token: hostTok), out code, out rh);
                 TestRun.Check(code == 401, "http: RotateTokens 后旧 token 立即 401");
@@ -300,6 +459,71 @@ namespace MusicToppin.Tests
                     SendRaw(port, BuildGet(port, "/api/state", host: host, token: "badtoken_badtoken_badtoken_1234"), out code, out rh);
                 SendRaw(port, BuildGet(port, "/api/state", host: host, token: srv.GetHostToken()), out code, out rh);
                 TestRun.Check(code == 429 && rh.ContainsKey("Retry-After"), "http: 5次无效 token 后正确 token 也锁定 429");
+
+                // 慢连接：请求头/请求体阶段均有总时限（防 slowloris 长期占满 16 槽）
+                srv.RateLimiter.Clear();
+                var slowHeaderClosed = false;
+                using (var slow = new TcpClient())
+                {
+                    slow.Connect("127.0.0.1", port);
+                    using (var ns = slow.GetStream())
+                    {
+                        var partial = Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: " + host + "\r\nX-Slow: ");
+                        ns.Write(partial, 0, partial.Length);
+                        ns.Flush();
+                        Thread.Sleep(3300);
+                        slow.ReceiveTimeout = 1500;
+                        var sbuf = new byte[64];
+                        try { var rn = ns.Read(sbuf, 0, sbuf.Length); slowHeaderClosed = rn == 0; }
+                        catch (IOException) { slowHeaderClosed = true; }
+                        catch (SocketException) { slowHeaderClosed = true; }
+                    }
+                }
+                TestRun.Check(slowHeaderClosed, "http: 慢头连接在总时限后被断开（防 slowloris）");
+                srv.RateLimiter.Clear();
+                var slowBodyTimedOut = false;
+                using (var slowBody = new TcpClient())
+                {
+                    slowBody.Connect("127.0.0.1", port);
+                    using (var ns = slowBody.GetStream())
+                    {
+                        var head = Encoding.ASCII.GetBytes("POST /api/action/volume HTTP/1.1\r\nHost: " + host + "\r\nOrigin: " + origin +
+                            "\r\n" + RemoteControlServer.TokenHeaderName + ": " + srv.GetHostToken() +
+                            "\r\nContent-Type: application/json\r\nContent-Length: 50\r\nConnection: close\r\n\r\n{");
+                        ns.Write(head, 0, head.Length);
+                        ns.Flush();
+                        Thread.Sleep(3300);
+                        slowBody.ReceiveTimeout = 1500;
+                        var sbuf = new byte[512];
+                        try
+                        {
+                            var rn = ns.Read(sbuf, 0, sbuf.Length);
+                            var txt = Encoding.ASCII.GetString(sbuf, 0, Math.Max(0, rn));
+                            slowBodyTimedOut = rn == 0 || txt.Contains("400 Bad Request");
+                        }
+                        catch (IOException) { slowBodyTimedOut = true; }
+                        catch (SocketException) { slowBodyTimedOut = true; }
+                    }
+                }
+                TestRun.Check(slowBodyTimedOut, "http: 慢体连接在总时限后被断开/400（防 slowloris）");
+                srv.RateLimiter.Clear();
+                SendRaw(port, BuildGet(port, "/api/state", host: host, token: srv.GetHostToken()), out code, out rh);
+                TestRun.Check(code == 200, "http: 慢连接释放后服务恢复正常");
+
+                // 重绑监听：成功后保留 token；失败（公网地址）不破坏旧监听
+                var tokenBeforeRebind = srv.GetHostToken();
+                var adminBeforeRebind = srv.GetAdminToken();
+                var oldPort = srv.Port;
+                var rebindOk = srv.StartForLoopbackTest(0, 0, out startErr) &&
+                               srv.IsRunning && srv.Port != oldPort &&
+                               srv.GetHostToken() == tokenBeforeRebind && srv.GetAdminToken() == adminBeforeRebind;
+                TestRun.Check(rebindOk, "server: 成功重绑新端口保留主机/受限 token");
+                TestRun.Check(!srv.Start("8.8.8.8", out startErr) && srv.IsRunning &&
+                              srv.GetHostToken() == tokenBeforeRebind, "server: 重绑失败不破坏当前监听与 token");
+                srv.RateLimiter.Clear();
+                var newHost = "127.0.0.1:" + srv.Port;
+                SendRaw(srv.Port, BuildGet(srv.Port, "/api/state", host: newHost, token: tokenBeforeRebind), out code, out rh);
+                TestRun.Check(code == 200, "server: 重绑后新地址与旧 token 继续可用");
 
                 // Stop 耗时 <= 1.5s
                 var sw = Stopwatch.StartNew();
@@ -315,6 +539,29 @@ namespace MusicToppin.Tests
                     srv.Stop();
                 }
                 TestRun.Check(cyclesOk, "server: 连续启停 15 次稳定无异常");
+            }
+
+            // 8b) 状态超时（迟到的后台结果不得导致异常，后续请求仍正常）
+            var slowCalls = new int[] { 0 };
+            using (var slowSrv = new RemoteControlServer(
+                () =>
+                {
+                    if (Interlocked.Increment(ref slowCalls[0]) == 1) Thread.Sleep(1200);
+                    return new RemoteStateSnapshot { HasTrack = true, Title = "ok" };
+                },
+                (role, input) => RemoteActionResult.Success("OK")))
+            {
+                string slowErr;
+                TestRun.Check(slowSrv.StartForLoopbackTest(0, 0, out slowErr), "timeout: 测试服务启动");
+                var slowHost = "127.0.0.1:" + slowSrv.Port;
+                int slowCode;
+                Dictionary<string, string> slowRh;
+                SendRaw(slowSrv.Port, BuildGet(slowSrv.Port, "/api/state", host: slowHost, token: slowSrv.GetHostToken()), out slowCode, out slowRh);
+                TestRun.Check(slowCode == 503, "timeout: 状态超时返回 503");
+                Thread.Sleep(1400);
+                slowSrv.RateLimiter.Clear();
+                SendRaw(slowSrv.Port, BuildGet(slowSrv.Port, "/api/state", host: slowHost, token: slowSrv.GetHostToken()), out slowCode, out slowRh);
+                TestRun.Check(slowCode == 200, "timeout: 迟到结果被安全丢弃且服务继续可用");
             }
 
             // 9) OverlayServer 本机回环与 Host 校验回归

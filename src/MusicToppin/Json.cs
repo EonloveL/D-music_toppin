@@ -129,6 +129,8 @@ internal static class Json
         var reader = new Reader(text);
         reader.SkipWhitespace();
         var value = reader.ReadValue();
+        reader.SkipWhitespace();
+        if (reader.HasMore) throw new FormatException("JSON 末尾存在多余内容");
         return value;
     }
 
@@ -168,6 +170,11 @@ internal static class Json
         public Reader(string text)
         {
             _text = text;
+        }
+
+        public bool HasMore
+        {
+            get { return _position < _text.Length; }
         }
 
         public void SkipWhitespace()

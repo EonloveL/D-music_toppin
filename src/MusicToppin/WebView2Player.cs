@@ -331,11 +331,14 @@ internal sealed class WebView2Player : IDisposable
     public async Task<bool> PauseAsync()
     {
         if (!_ready || _current == null) return false;
-        _userPaused = true;
-        _lastProgressUtc = DateTime.UtcNow;
+        if (_userPaused) return true;
+        var started = DateTime.UtcNow;
+        _lastProgressUtc = started;
         try
         {
             await _web.CoreWebView2.ExecuteScriptAsync("pauseAudio()");
+            _userPaused = true;
+            _lastProgressUtc = DateTime.UtcNow;
             return true;
         }
         catch (Exception ex)
@@ -348,11 +351,12 @@ internal sealed class WebView2Player : IDisposable
     public async Task<bool> ResumeAsync()
     {
         if (!_ready || _current == null) return false;
-        _userPaused = false;
-        _lastProgressUtc = DateTime.UtcNow;
+        if (!_userPaused) return true;
         try
         {
             await _web.CoreWebView2.ExecuteScriptAsync("resumeAudio()");
+            _userPaused = false;
+            _lastProgressUtc = DateTime.UtcNow;
             return true;
         }
         catch (Exception ex)
@@ -360,6 +364,17 @@ internal sealed class WebView2Player : IDisposable
             Logger.Write("player resume: " + ex.Message);
             return false;
         }
+    }
+
+    /// <summary>重播/无历史上一首回到 0 秒；如处于用户暂停态则自动恢复播放（PRD 5.4）。</summary>
+    public async Task RewindAsync()
+    {
+        if (!_ready || _current == null) return;
+        await SeekAsync(TimeSpan.Zero);
+        if (_userPaused) await ResumeAsync();
+        // 重置看门狗进度基线：旧位置可能远大于 0，否则 20 秒后会被误判卡住自动切歌
+        _lastPosition = TimeSpan.Zero;
+        _lastProgressUtc = DateTime.UtcNow;
     }
 
     private async Task StopCoreAsync()
@@ -601,11 +616,16 @@ internal sealed class WebView2Player : IDisposable
     public async Task SeekAsync(TimeSpan position)
     {
         if (!_ready) return;
+        // 任意向前/向后 seek 都同步看门狗基线，避免旧 position 较大时误判卡住
+        _lastPosition = position;
+        _lastProgressUtc = DateTime.UtcNow;
         try
         {
             await _web.CoreWebView2.ExecuteScriptAsync("seekTo(" + position.TotalSeconds.ToString("0.###") + ")");
         }
         catch { }
+        _lastPosition = position;
+        _lastProgressUtc = DateTime.UtcNow;
     }
 
     private async void PollState()

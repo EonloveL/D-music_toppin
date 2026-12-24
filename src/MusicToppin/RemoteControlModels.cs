@@ -5,6 +5,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MusicToppin;
 
@@ -492,10 +493,25 @@ internal sealed class RemoteActionInput
     public int Volume;
     public int Style;
     public bool Visible;
+    // 服务端填充（非客户端 JSON 字段）：用于阻止超时/关闭/换 token 后的排队动作继续生效
+    internal int ServerGeneration;
+    internal DateTime DeadlineUtc;
 }
 
 internal static class RemoteValidation
 {
+    private static readonly Regex ForbiddenRequestCommand = new Regex(
+        @"^(?:切歌(?:\s*(?:第\s*\d{1,3}\s*首|\d{1,3}\s*首?))?|(?:撤回|取消|删歌|删除|撤销|remove|del)(?:\s+.+)?|(?:sp|spotify)\s+.+)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>手机端「代点歌」只允许点歌，不消费切歌/撤回/Spotify 等指令。</summary>
+    public static bool IsForbiddenRequestQuery(string raw)
+    {
+        var t = (raw ?? "").Trim();
+        if (t.Length == 0) return false;
+        return ForbiddenRequestCommand.IsMatch(t);
+    }
+
     public static bool IsHostOnlyRoute(string route)
     {
         switch (route)

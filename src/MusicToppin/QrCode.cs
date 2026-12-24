@@ -377,14 +377,15 @@ internal static class QrCode
 
     private static void DrawFormatInfo(bool[,] m, int bits, int size)
     {
-        for (var i = 0; i <= 5; i++) m[8, i] = ((bits >> i) & 1) != 0;
-        m[8, 7] = ((bits >> 6) & 1) != 0;
+        // m[row, col]：标准 ISO/IEC 18004 坐标（两副本分别位于左上与右上/左下）
+        for (var i = 0; i <= 5; i++) m[i, 8] = ((bits >> i) & 1) != 0;
+        m[7, 8] = ((bits >> 6) & 1) != 0;
         m[8, 8] = ((bits >> 7) & 1) != 0;
-        m[7, 8] = ((bits >> 8) & 1) != 0;
-        for (var i = 9; i < 15; i++) m[14 - i, 8] = ((bits >> i) & 1) != 0;
+        m[8, 7] = ((bits >> 8) & 1) != 0;
+        for (var i = 9; i < 15; i++) m[8, 14 - i] = ((bits >> i) & 1) != 0;
 
-        for (var i = 0; i < 8; i++) m[size - 1 - i, 8] = ((bits >> i) & 1) != 0;
-        for (var i = 8; i < 15; i++) m[8, size - 15 + i] = ((bits >> i) & 1) != 0;
+        for (var i = 0; i < 8; i++) m[8, size - 1 - i] = ((bits >> i) & 1) != 0;
+        for (var i = 8; i < 15; i++) m[size - 15 + i, 8] = ((bits >> i) & 1) != 0;
     }
 
     private static int ComputePenalty(bool[,] m, int size)

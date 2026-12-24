@@ -27,6 +27,8 @@ internal sealed class RemoteControlForm : Form
 
     private Bitmap _hostQrBmp;
     private Bitmap _adminQrBmp;
+    private string _hostQrText = "";
+    private string _adminQrText = "";
     private bool _syncing;
     private readonly List<Font> _ownedFonts = new List<Font>();
 
@@ -53,8 +55,8 @@ internal sealed class RemoteControlForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(740, 560);
-        MinimumSize = new Size(680, 530);
+        ClientSize = new Size(740, 580);
+        MinimumSize = new Size(680, 580);
         UiTheme.ApplyForm(this);
 
         var header = UiTheme.MakeHeader("局域网手机遥控", "仅限同一 Wi-Fi / 局域网扫码使用，默认关闭；Token 仅驻留内存，重启自动换新", 62);
@@ -100,8 +102,10 @@ internal sealed class RemoteControlForm : Form
         {
             if (_syncing || _isRunning == null || !_isRunning()) return;
             var ip = SelectedIpValue();
-            if (!string.IsNullOrEmpty(ip)) _onChangeIp?.Invoke(ip);
-            RefreshView(keepSelection: true);
+            var ok = true;
+            if (!string.IsNullOrEmpty(ip)) ok = _onChangeIp != null && _onChangeIp(ip);
+            // 失败时重新按已保存地址填充下拉，避免界面停留在未生效的新地址
+            RefreshView(keepSelection: ok);
         };
 
         var refreshIpBtn = UiTheme.MakeButton("刷新网卡", UiButtonKind.Secondary, new Size(84, 28), new Point(608, 28));
@@ -128,10 +132,14 @@ internal sealed class RemoteControlForm : Form
 
         // 中部左右两张二维码卡片
         var midWrap = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 4, 16, 4), BackColor = UiTheme.Bg };
-        var hostCard = BuildQrCard("主机链接（全部权限）", "可切歌 / 重播 / 暂停 / 音量 / 样式 / 浮窗 / 清空队列",
-            out _hostQrBox, out _hostUrlBox, out _copyHostBtn, () => CopyUrl(_hostUrlBox.Text, "已复制主机链接"));
-        var adminCard = BuildQrCard("助播 / 受限链接（同 Wi-Fi，仅队列与点歌）", "只可查看、代点歌及单曲上移 / 下移 / 置顶 / 移除",
-            out _adminQrBox, out _adminUrlBox, out _copyAdminBtn, () => CopyUrl(_adminUrlBox.Text, "已复制助播/受限链接"));
+        var hostCard = BuildQrCard("主机链接（全部权限）", "可切歌 / 重播 / 暂停 / 音量 / 样式 / 浮窗 / 清空队列", "复制主机链接",
+            out _hostQrBox, out _hostUrlBox, out _copyHostBtn,
+            () => CopyUrl(_hostUrlBox.Text, "已复制主机链接"),
+            () => UpdateQrImage(ref _hostQrBmp, _hostQrBox, _hostQrBox.Visible ? _hostQrText : ""));
+        var adminCard = BuildQrCard("助播 / 受限链接（同 Wi-Fi，仅队列与点歌）", "只可查看、代点歌及单曲上移 / 下移 / 置顶 / 移除", "复制受限链接",
+            out _adminQrBox, out _adminUrlBox, out _copyAdminBtn,
+            () => CopyUrl(_adminUrlBox.Text, "已复制助播/受限链接"),
+            () => UpdateQrImage(ref _adminQrBmp, _adminQrBox, _adminQrBox.Visible ? _adminQrText : ""));
 
         midWrap.Resize += (_, _) =>
         {
@@ -155,7 +163,7 @@ internal sealed class RemoteControlForm : Form
 
         var warnLabel = new Label
         {
-            Text = "安全提示：仅限同一局域网，勿映射公网；防火墙首次弹窗请仅允许「专用/家庭网络」。\n受限链接仅限同 Wi-Fi 助播/副设备使用（异地房管无法访问）；泄露请点「换新链接」。",
+            Text = "安全提示：仅限同一局域网，勿映射公网；防火墙仅允许「专用/家庭网络」；两张链接权限不同。\n受限链接仅限同 Wi-Fi 助播/副设备；只发给信任的人，泄露请点「换新链接」。",
             ForeColor = UiTheme.Warning,
             BackColor = Color.Transparent,
             Dock = DockStyle.Top,
@@ -195,10 +203,12 @@ internal sealed class RemoteControlForm : Form
     private UiCard BuildQrCard(
         string title,
         string desc,
+        string copyText,
         out PictureBox qrBox,
         out TextBox urlBox,
         out UiButton copyBtn,
-        Action onCopy)
+        Action onCopy,
+        Action onLayout)
     {
         var card = new UiCard { HeaderText = title, ShowAccentBar = true };
         var descLbl = new Label
@@ -206,46 +216,55 @@ internal sealed class RemoteControlForm : Form
             Text = desc,
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 28),
-            Size = new Size(300, 18),
-            AutoEllipsis = true,
+            Location = new Point(14, 25),
+            Size = new Size(300, 32),
+            AutoEllipsis = false,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
 
         var box = new PictureBox
         {
-            Location = new Point(14, 52),
+            Location = new Point(14, 60),
             Size = new Size(200, 200),
             SizeMode = PictureBoxSizeMode.CenterImage,
             BackColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle
         };
 
-        var urlFont = new Font("Consolas", 8.5f);
+        var urlFont = new Font("Consolas", 7.5f);
         _ownedFonts.Add(urlFont);
         var tb = new TextBox
         {
             ReadOnly = true,
+            Multiline = true,
+            WordWrap = true,
+            ScrollBars = ScrollBars.None,
             Font = urlFont,
             BorderStyle = BorderStyle.None,
             BackColor = UiTheme.SurfaceAlt,
             ForeColor = UiTheme.TextPrimary
         };
-        var urlHost = UiTheme.WrapInput(tb, new Point(14, 260), 220, 28);
+        var urlHost = UiTheme.WrapInput(tb, new Point(14, 230), 260, 44);
 
-        var btn = UiTheme.MakeButton("复制链接", UiButtonKind.Secondary, new Size(80, 28), new Point(242, 260));
+        var btn = UiTheme.MakeButton(copyText, UiButtonKind.Secondary, new Size(96, 28), new Point(230, 268));
         btn.Click += (_, _) => onCopy?.Invoke();
 
         card.Resize += (_, _) =>
         {
             var cw = card.ClientSize.Width;
             var ch = card.ClientSize.Height;
-            var qrSide = Math.Max(140, Math.Min(220, Math.Min(cw - 40, ch - 110)));
-            box.SetBounds((cw - qrSide) / 2, 52, qrSide, qrSide);
-            var barY = ch - 42;
-            btn.Location = new Point(cw - 14 - btn.Width, barY);
-            urlHost.SetBounds(14, barY, Math.Max(120, btn.Left - 22), 28);
+            const int top = 60;
+            const int urlH = 44;
+            const int btnH = 28;
+            const int bottomPad = 8;
+            var avail = ch - top - urlH - btnH - bottomPad - 10;
+            var qrSide = Math.Max(120, Math.Min(220, Math.Min(cw - 36, avail)));
+            box.SetBounds(Math.Max(0, (cw - qrSide) / 2), top, qrSide, qrSide);
+            btn.Location = new Point(cw - 14 - btn.Width, ch - bottomPad - btn.Height);
+            var urlY = Math.Max(top + 40, ch - bottomPad - btnH - 4 - urlH);
+            urlHost.SetBounds(14, urlY, Math.Max(120, cw - 28), urlH);
             descLbl.Width = Math.Max(120, cw - 28);
+            onLayout?.Invoke();
         };
 
         card.Controls.AddRange(new Control[] { descLbl, box, urlHost, btn });
@@ -305,28 +324,38 @@ internal sealed class RemoteControlForm : Form
         _copyHostBtn.Enabled = running && hostUrl.Length > 0;
         _copyAdminBtn.Enabled = running && adminUrl.Length > 0;
         _rotateBtn.Enabled = running;
+        _hostQrText = running ? hostUrl : "";
+        _adminQrText = running ? adminUrl : "";
+        _hostQrBox.Visible = running;
+        _adminQrBox.Visible = running;
 
-        UpdateQrImage(ref _hostQrBmp, _hostQrBox, running ? hostUrl : "");
-        UpdateQrImage(ref _adminQrBmp, _adminQrBox, running ? adminUrl : "");
+        UpdateQrImage(ref _hostQrBmp, _hostQrBox, _hostQrText);
+        UpdateQrImage(ref _adminQrBmp, _adminQrBox, _adminQrText);
     }
 
     private static void UpdateQrImage(ref Bitmap slot, PictureBox box, string content)
     {
-        var old = slot;
-        slot = null;
-        box.Image = null;
-        if (old != null) old.Dispose();
+        if (string.IsNullOrEmpty(content))
+        {
+            var oldSlot = slot;
+            slot = null;
+            box.Image = null;
+            box.Tag = null;
+            if (oldSlot != null) oldSlot.Dispose();
+            return;
+        }
 
-        if (string.IsNullOrEmpty(content)) return;
         try
         {
             var matrix = QrCode.Encode(content);
             var n = matrix.GetLength(0);
             var quiet = QrCode.QuietZoneModules;
             var totalModules = n + quiet * 2;
-            var targetPx = Math.Max(120, Math.Min(box.ClientSize.Width, box.ClientSize.Height) - 6);
+            var targetPx = Math.Max(120, Math.Min(box.ClientSize.Width, box.ClientSize.Height));
             var scale = Math.Max(2, targetPx / totalModules);
             var side = totalModules * scale;
+            if (slot != null && slot.Width == side && string.Equals(box.Tag as string, content, StringComparison.Ordinal))
+                return;
 
             var bmp = new Bitmap(side, side);
             using (var g = Graphics.FromImage(bmp))
@@ -346,12 +375,16 @@ internal sealed class RemoteControlForm : Form
                     }
                 }
             }
+            var old = slot;
             slot = bmp;
             box.Image = bmp;
+            box.Tag = content;
+            if (old != null) old.Dispose();
         }
         catch
         {
             box.Image = null;
+            box.Tag = null;
         }
     }
 
