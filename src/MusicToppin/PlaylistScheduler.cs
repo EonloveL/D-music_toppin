@@ -54,15 +54,36 @@ internal sealed class MultiPlaylistConfig
             return false;
         }
 
-        if (text.IndexOf("163.com", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (text.IndexOf("://", StringComparison.Ordinal) >= 0 ||
+            text.IndexOf("163.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            text.IndexOf("qq.com", StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            source = PlaylistSource.Netease;
-            id = ExtractDigits(text, new[] { @"[?&#]id=(\d+)", @"playlist/(\d+)" });
-        }
-        else if (text.IndexOf("qq.com", StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            source = PlaylistSource.QQMusic;
-            id = ExtractDigits(text, new[] { @"disstid=(\d+)", @"playlist/(\d+)", @"[?&#]id=(\d+)" });
+            // 严格用 Uri 解析并校验 Host 归属（拒绝 evil.com/163.com 或 music.163.com.evil.com 这类伪装）
+            var urlText = text.IndexOf("://", StringComparison.Ordinal) >= 0 ? text : ("https://" + text);
+            Uri uri;
+            if (!Uri.TryCreate(urlText, UriKind.Absolute, out uri) || string.IsNullOrWhiteSpace(uri.Host))
+            {
+                error = "歌单链接格式无效。";
+                return false;
+            }
+            var host = uri.Host.ToLowerInvariant();
+            var isNeteaseHost = host == "163.com" || host.EndsWith(".163.com", StringComparison.Ordinal);
+            var isQQHost = host == "qq.com" || host.EndsWith(".qq.com", StringComparison.Ordinal);
+            if (isNeteaseHost)
+            {
+                source = PlaylistSource.Netease;
+                id = ExtractDigits(text, new[] { @"[?&#]id=(\d+)(?!\d)", @"playlist/(\d+)(?!\d)" });
+            }
+            else if (isQQHost)
+            {
+                source = PlaylistSource.QQMusic;
+                id = ExtractDigits(text, new[] { @"disstid=(\d+)(?!\d)", @"playlist/(\d+)(?!\d)", @"[?&#]id=(\d+)(?!\d)" });
+            }
+            else
+            {
+                error = "未识别为网易云或 QQ 音乐歌单链接（仅支持 music.163.com / y.qq.com 等官方域名）。";
+                return false;
+            }
         }
         else if (Regex.IsMatch(text, @"^\d{3,}$"))
         {
@@ -117,7 +138,9 @@ internal sealed class MultiPlaylistConfig
             error = "歌单 ID 无效。";
             return false;
         }
-        if (Playlists.Exists(p => p.Source == source && string.Equals(p.Id, cleanId, StringComparison.Ordinal)))
+        // 归一化前导零（012345 与 12345 视为同一歌单，避免重复添加绕过，F-L1）
+        var normId = num.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (Playlists.Exists(p => p.Source == source && string.Equals(p.Id, normId, StringComparison.Ordinal)))
         {
             error = "该歌单已在列表中，无需重复添加。";
             return false;
@@ -127,7 +150,7 @@ internal sealed class MultiPlaylistConfig
             error = "最多支持添加 " + MaxPlaylists + " 个歌单。";
             return false;
         }
-        Playlists.Add(new PlaylistEntry { Source = source, Id = cleanId, Name = (name ?? "").Trim() });
+        Playlists.Add(new PlaylistEntry { Source = source, Id = normId, Name = (name ?? "").Trim() });
         return true;
     }
 
@@ -348,13 +371,10 @@ internal sealed class MultiPlaylistConfig
     {
         var cfg = new MultiPlaylistConfig();
         string ignored;
+        // 严格按旧当前来源迁移，不再从另一平台残留 ID 乱捡歌单（F-M2）
         if (legacySource == (int)PlaylistSource.Netease && !string.IsNullOrWhiteSpace(neteaseId))
             cfg.TryAddPlaylist(PlaylistSource.Netease, neteaseId, neteaseName, out ignored);
         else if (legacySource == (int)PlaylistSource.QQMusic && !string.IsNullOrWhiteSpace(qqId))
-            cfg.TryAddPlaylist(PlaylistSource.QQMusic, qqId, qqName, out ignored);
-        else if (!string.IsNullOrWhiteSpace(neteaseId))
-            cfg.TryAddPlaylist(PlaylistSource.Netease, neteaseId, neteaseName, out ignored);
-        else if (!string.IsNullOrWhiteSpace(qqId))
             cfg.TryAddPlaylist(PlaylistSource.QQMusic, qqId, qqName, out ignored);
         return cfg;
     }
@@ -384,6 +404,7 @@ internal sealed class PlaylistTrackSelector
     public const int CircuitBreakThreshold = 3;
 
     private readonly Dictionary<string, List<PlaylistTrack>> _tracksByPlaylist = new Dictionary<string, List<PlaylistTrack>>(StringComparer.Ordinal);
+    private readonly HashSet<string> _loadedPlaylistKeys = new HashSet<string>(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _seqCursorByTarget = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly List<string> _recentShuffleKeys = new List<string>();
     private readonly Random _rng;
@@ -414,7 +435,29 @@ internal sealed class PlaylistTrackSelector
     {
         if (string.IsNullOrEmpty(playlistKey)) return;
         _tracksByPlaylist[playlistKey] = tracks != null ? new List<PlaylistTrack>(tracks) : new List<PlaylistTrack>();
+        _loadedPlaylistKeys.Add(playlistKey);
         InvalidatePreview();
+    }
+
+    public bool IsPlaylistLoaded(string playlistKey)
+    {
+        return !string.IsNullOrEmpty(playlistKey) && _loadedPlaylistKeys.Contains(playlistKey);
+    }
+
+    /// <summary>当前生效目标范围内的所有歌单是否都已完成过一次拉取（区分「未加载」与「已加载但空」）。</summary>
+    public bool IsTargetScopeLoaded(MultiPlaylistConfig cfg, string targetKey)
+    {
+        if (cfg == null || cfg.Playlists.Count == 0) return false;
+        IEnumerable<PlaylistEntry> entries = string.Equals(targetKey, MultiPlaylistConfig.AllTargetKey, StringComparison.Ordinal)
+            ? cfg.Playlists
+            : cfg.Playlists.Where(p => string.Equals(p.Key, targetKey, StringComparison.Ordinal));
+        var any = false;
+        foreach (var e in entries)
+        {
+            if (!_loadedPlaylistKeys.Contains(e.Key)) return false;
+            any = true;
+        }
+        return any;
     }
 
     public bool HasTracks(string playlistKey)
@@ -438,6 +481,7 @@ internal sealed class PlaylistTrackSelector
     public void ClearAllTracks()
     {
         _tracksByPlaylist.Clear();
+        _loadedPlaylistKeys.Clear();
         _seqCursorByTarget.Clear();
         _recentShuffleKeys.Clear();
         _lockedNext = null;
@@ -462,6 +506,18 @@ internal sealed class PlaylistTrackSelector
     public void ResetCircuit()
     {
         FailStreak = 0;
+    }
+
+    /// <summary>整轮挑不出任何可播曲时直接标记熔断（随后进入 5 分钟暂停，到期自动解除）。</summary>
+    public void MarkCircuitPaused()
+    {
+        FailStreak = Math.Max(FailStreak, CircuitBreakThreshold);
+    }
+
+    /// <summary>熔断暂停窗口是否仍生效（纯时间比较，便于离线单测 5 分钟到期自动恢复）。</summary>
+    public static bool IsPauseActive(DateTime pauseUntilUtc, DateTime utcNow)
+    {
+        return pauseUntilUtc > DateTime.MinValue && utcNow < pauseUntilUtc;
     }
 
     public List<PlaylistTrack> BuildPool(MultiPlaylistConfig cfg, string targetKey)
@@ -513,32 +569,65 @@ internal sealed class PlaylistTrackSelector
 
     public SelectedTrack ConsumeNext(MultiPlaylistConfig cfg, DateTime localNow)
     {
-        var next = PeekNext(cfg, localNow);
-        _lockedNext = null;
-        if (next == null) return null;
-
-        if (cfg.PlayMode == PlaylistPlayMode.Sequential)
-        {
-            var pool = BuildPool(cfg, next.TargetKey);
-            if (pool.Count > 0)
-                _seqCursorByTarget[next.TargetKey] = (next.PoolIndex + 1) % pool.Count;
-        }
-        else
-        {
-            RememberShuffleKey(next.TrackKey, BuildPool(cfg, next.TargetKey).Count);
-        }
-        return next;
+        return ConsumeNext(cfg, localNow, null);
     }
 
-    private SelectedTrack PickCandidate(PlaylistPlayMode mode, string targetKey, List<PlaylistTrack> pool)
+    /// <summary>
+    /// 消费下一首：无 exclude 时沿用「先 Peek 锁定再消费」保证预告=实播；
+    /// 传入 excludeTrackKeys（本轮已失败候选）时在剩余不同候选中挑选，全部试完返回 null。
+    /// </summary>
+    public SelectedTrack ConsumeNext(MultiPlaylistConfig cfg, DateTime localNow, HashSet<string> excludeTrackKeys)
+    {
+        if (excludeTrackKeys == null || excludeTrackKeys.Count == 0)
+        {
+            var next = PeekNext(cfg, localNow);
+            _lockedNext = null;
+            if (next == null) return null;
+
+            if (cfg.PlayMode == PlaylistPlayMode.Sequential)
+            {
+                var pool = BuildPool(cfg, next.TargetKey);
+                if (pool.Count > 0)
+                    _seqCursorByTarget[next.TargetKey] = (next.PoolIndex + 1) % pool.Count;
+            }
+            else
+            {
+                RememberShuffleKey(next.TrackKey, BuildPool(cfg, next.TargetKey).Count);
+            }
+            return next;
+        }
+
+        if (cfg == null || cfg.Playlists.Count == 0) return null;
+        var targetKey = cfg.ResolveActiveTargetKey(localNow);
+        var fullPool = BuildPool(cfg, targetKey);
+        if (fullPool.Count == 0) return null;
+
+        var picked = PickCandidate(cfg.PlayMode, targetKey, fullPool, excludeTrackKeys);
+        _lockedNext = null;
+        if (picked == null) return null;
+
+        if (cfg.PlayMode == PlaylistPlayMode.Sequential)
+            _seqCursorByTarget[picked.TargetKey] = (picked.PoolIndex + 1) % fullPool.Count;
+        else
+            RememberShuffleKey(picked.TrackKey, fullPool.Count);
+        return picked;
+    }
+
+    private SelectedTrack PickCandidate(PlaylistPlayMode mode, string targetKey, List<PlaylistTrack> pool, HashSet<string> excludeTrackKeys = null)
     {
         if (mode == PlaylistPlayMode.Sequential)
         {
             int cursor;
             _seqCursorByTarget.TryGetValue(targetKey, out cursor);
-            var idx = ((cursor % pool.Count) + pool.Count) % pool.Count;
-            var track = pool[idx];
-            return new SelectedTrack { TargetKey = targetKey, TrackKey = TrackKeyFor(track), Track = track, PoolIndex = idx };
+            var start = ((cursor % pool.Count) + pool.Count) % pool.Count;
+            for (var k = 0; k < pool.Count; k++)
+            {
+                var idx = (start + k) % pool.Count;
+                var t = pool[idx];
+                if (excludeTrackKeys != null && excludeTrackKeys.Contains(TrackKeyFor(t))) continue;
+                return new SelectedTrack { TargetKey = targetKey, TrackKey = TrackKeyFor(t), Track = t, PoolIndex = idx };
+            }
+            return null;
         }
 
         var window = ComputeNonRepeatWindow(pool.Count);
@@ -549,12 +638,22 @@ internal sealed class PlaylistTrackSelector
         var eligible = new List<int>();
         for (var i = 0; i < pool.Count; i++)
         {
-            if (!excluded.Contains(TrackKeyFor(pool[i]))) eligible.Add(i);
+            var tk = TrackKeyFor(pool[i]);
+            if (excluded.Contains(tk)) continue;
+            if (excludeTrackKeys != null && excludeTrackKeys.Contains(tk)) continue;
+            eligible.Add(i);
         }
         if (eligible.Count == 0)
         {
-            for (var i = 0; i < pool.Count; i++) eligible.Add(i);
+            // 窗口全部被排除时，只受本轮已失败候选限制，不重复抽失败项（F-L6）
+            for (var i = 0; i < pool.Count; i++)
+            {
+                var tk = TrackKeyFor(pool[i]);
+                if (excludeTrackKeys != null && excludeTrackKeys.Contains(tk)) continue;
+                eligible.Add(i);
+            }
         }
+        if (eligible.Count == 0) return null;
 
         var pickedIdx = eligible[_rng.Next(eligible.Count)];
         var pickedTrack = pool[pickedIdx];

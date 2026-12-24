@@ -178,6 +178,74 @@ namespace MusicToppin.Tests
             cb.ResetCircuit();
             TestRun.Check(!cb.CircuitBroken && PlaylistTrackSelector.MaxAttemptsPerPick <= 10, "重置后恢复且单次尝试上限 <= 10");
 
+            // 6b) 返修回归：F-B1 暂停 5 分钟自动到期/标记熔断、F-H1 目标加载态、F-L6 排除已失败候选不重抽
+            var pauseUntil = new DateTime(2026, 12, 24, 8, 5, 0, DateTimeKind.Utc);
+            TestRun.Check(PlaylistTrackSelector.IsPauseActive(pauseUntil, pauseUntil.AddMinutes(-1)) &&
+                          !PlaylistTrackSelector.IsPauseActive(pauseUntil, pauseUntil) &&
+                          !PlaylistTrackSelector.IsPauseActive(DateTime.MinValue, pauseUntil),
+                "F-B1 暂停窗口：未到期 true，5 分钟整自动解除 false，未暂停 false");
+            cb.MarkCircuitPaused();
+            TestRun.Check(cb.CircuitBroken, "F-B1 MarkCircuitPaused 立即标记熔断");
+            cb.ResetCircuit();
+            TestRun.Check(!cb.CircuitBroken, "F-B1 ResetCircuit 清除熔断");
+
+            var exclCfg = new MultiPlaylistConfig { PlayMode = PlaylistPlayMode.Sequential };
+            exclCfg.TryAddPlaylist(PlaylistSource.Netease, "501", "EX", out err);
+            var exclSel = new PlaylistTrackSelector(new Random(5));
+            exclSel.SetPlaylistTracks(exclCfg.Playlists[0].Key, MakeTracks(PlaylistSource.Netease, "X", 4));
+            var triedSet = new HashSet<string>(StringComparer.Ordinal);
+            var pickedIds = new List<string>();
+            for (var i = 0; i < 4; i++)
+            {
+                var pk = exclSel.ConsumeNext(exclCfg, now, triedSet);
+                if (pk == null) break;
+                pickedIds.Add(pk.Track.Id);
+                triedSet.Add(pk.TrackKey);
+            }
+            var fifth = exclSel.ConsumeNext(exclCfg, now, triedSet);
+            TestRun.Check(string.Join(",", pickedIds) == "X1,X2,X3,X4" && fifth == null,
+                "F-L6 顺序模式排除已失败候选依次尝试不同曲，全部试完返回 null 不死循环");
+
+            var shufEx = new MultiPlaylistConfig { PlayMode = PlaylistPlayMode.Shuffle };
+            shufEx.TryAddPlaylist(PlaylistSource.Netease, "502", "SX", out err);
+            var shufExSel = new PlaylistTrackSelector(new Random(9));
+            shufExSel.SetPlaylistTracks(shufEx.Playlists[0].Key, MakeTracks(PlaylistSource.Netease, "Y", 8));
+            var triedShuf = new HashSet<string>(StringComparer.Ordinal);
+            var shufIds = new List<string>();
+            for (var i = 0; i < 8; i++)
+            {
+                var pk = shufExSel.ConsumeNext(shufEx, now, triedShuf);
+                if (pk == null) break;
+                shufIds.Add(pk.Track.Id);
+                triedShuf.Add(pk.TrackKey);
+            }
+            TestRun.Check(shufIds.Count == 8 && new HashSet<string>(shufIds).Count == 8 && shufExSel.ConsumeNext(shufEx, now, triedShuf) == null,
+                "F-L6 随机模式单轮内每个不同候选最多抽一次（池 8 全试不重复，试完返回 null）");
+
+            string err2;
+            exclCfg.TryAddPlaylist(PlaylistSource.Netease, "503", "UNLOADED", out err2);
+            TestRun.Check(!exclSel.IsTargetScopeLoaded(exclCfg, MultiPlaylistConfig.AllTargetKey) &&
+                          exclSel.IsTargetScopeLoaded(exclCfg, exclCfg.Playlists[0].Key) &&
+                          !exclSel.IsTargetScopeLoaded(exclCfg, exclCfg.Playlists[1].Key),
+                "F-H1 目标加载态：已 SetPlaylistTracks 的 Key 已加载，未加载歌单与含未加载的整表返回 false");
+
+            // 7) 返修回归：F-L1 前导零归一化、F-L3 伪装域名拒绝、F-M2 严格按旧来源迁移
+            var normCfg = new MultiPlaylistConfig();
+            TestRun.Check(normCfg.TryAddPlaylist(PlaylistSource.Netease, "012345", "N", out err) &&
+                          normCfg.Playlists[0].Id == "12345" &&
+                          !normCfg.TryAddPlaylist(PlaylistSource.Netease, "12345", "N2", out err),
+                "F-L1 前导零归一化：012345 存为 12345 且与 12345 去重拒绝");
+            TestRun.Check(!MultiPlaylistConfig.ParsePlaylistInput("https://evil.com/163.com/playlist?id=123456", PlaylistSource.Netease, out src, out id, out err) &&
+                          !MultiPlaylistConfig.ParsePlaylistInput("https://music.163.com.evil.com/playlist?id=123456", PlaylistSource.Netease, out src, out id, out err) &&
+                          MultiPlaylistConfig.ParsePlaylistInput("music.163.com/playlist?id=123456", PlaylistSource.QQMusic, out src, out id, out err) && src == PlaylistSource.Netease && id == "123456" &&
+                          MultiPlaylistConfig.ParsePlaylistInput("https://i.y.qq.com/n2/m/share/details/taoge.html?disstid=888666", PlaylistSource.Netease, out src, out id, out err) && src == PlaylistSource.QQMusic && id == "888666",
+                "F-L3 Uri Host 严格校验：拒绝 evil 域名/后缀伪装，接受无协议官方链接与 i.y.qq.com disstid");
+            var strictMig = MultiPlaylistConfig.MigrateFromLegacy(0, "111222", "残留网易", "333444", "残留QQ");
+            TestRun.Check(strictMig.Playlists.Count == 0 &&
+                          MultiPlaylistConfig.MigrateFromLegacy((int)PlaylistSource.QQMusic, "111222", "残留网易", "333444", "QQ歌单").Playlists.Count == 1 &&
+                          MultiPlaylistConfig.MigrateFromLegacy((int)PlaylistSource.QQMusic, "111222", "残留网易", "333444", "QQ歌单").Playlists[0].Source == PlaylistSource.QQMusic,
+                "F-M2 旧单歌单迁移严格按 legacySource，不跨平台乱捡残留 ID");
+
             var rt = new MultiPlaylistConfig();
             rt.DeserializePlaylists(seqCfg.SerializePlaylists());
             rt.DeserializeSchedules(schCfg.SerializeSchedules());

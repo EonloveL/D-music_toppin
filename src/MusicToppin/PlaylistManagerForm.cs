@@ -17,6 +17,8 @@ internal sealed class PlaylistManagerForm : Form
     private readonly TextBox[] _timeBoxes = new TextBox[MultiPlaylistConfig.MaxScheduleRules];
     private readonly UiComboBox[] _targetCombos = new UiComboBox[MultiPlaylistConfig.MaxScheduleRules];
     private readonly Label _statusLabel;
+    private readonly UiCard _cfgCard;
+    private readonly List<Font> _ownedFonts = new List<Font>();
     private bool _adjustingCols;
 
     public PlaylistManagerForm(
@@ -32,8 +34,8 @@ internal sealed class PlaylistManagerForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(760, 620);
-        MinimumSize = new Size(680, 560);
+        ClientSize = new Size(780, 640);
+        MinimumSize = new Size(740, 604);
         UiTheme.ApplyForm(this);
 
         var header = UiTheme.MakeHeader("多歌单与轮播设置", "支持最多 10 个网易云/QQ 歌单混排、随机不短重复与最多 4 条定时换歌单（惰性生效）", 62);
@@ -46,7 +48,7 @@ internal sealed class PlaylistManagerForm : Form
         _platformCombo.SelectedIndex = 0;
         UiTheme.StyleComboBox(_platformCombo);
 
-        _inputBox = new TextBox { Font = new Font("Microsoft YaHei UI", 9f) };
+        _inputBox = new TextBox { Font = OwnedFont(9f) };
         var inputHost = UiTheme.WrapInput(_inputBox, new Point(126, 28), 470, 30);
         var addBtn = UiTheme.MakeButton("添加歌单", UiButtonKind.Primary, new Size(100, 30), new Point(606, 28));
         addBtn.Click += async (_, _) => await AddPlaylistAsync();
@@ -90,9 +92,9 @@ internal sealed class PlaylistManagerForm : Form
 
         var opBar = new Panel { Dock = DockStyle.Right, Width = 112, Padding = new Padding(8, 0, 0, 0), BackColor = UiTheme.Bg };
         var upBtn = UiTheme.MakeButton("上移", UiButtonKind.Secondary, new Size(96, 30), new Point(8, 0));
-        var downBtn = UiTheme.MakeButton("下移", UiButtonKind.Secondary, new Size(96, 30), new Point(8, 38));
-        var delBtn = UiTheme.MakeButton("移除", UiButtonKind.Danger, new Size(96, 30), new Point(8, 76));
-        var clrBtn = UiTheme.MakeButton("清空列表", UiButtonKind.Danger, new Size(96, 30), new Point(8, 122));
+        var downBtn = UiTheme.MakeButton("下移", UiButtonKind.Secondary, new Size(96, 30), new Point(8, 36));
+        var delBtn = UiTheme.MakeButton("移除", UiButtonKind.Danger, new Size(96, 30), new Point(8, 72));
+        var clrBtn = UiTheme.MakeButton("清空列表", UiButtonKind.Danger, new Size(96, 30), new Point(8, 108));
         upBtn.Click += (_, _) => MoveSelected(-1);
         downBtn.Click += (_, _) => MoveSelected(1);
         delBtn.Click += (_, _) => RemoveSelected();
@@ -106,6 +108,7 @@ internal sealed class PlaylistManagerForm : Form
         // 轮播与定时区
         var cfgWrap = new Panel { Dock = DockStyle.Bottom, Height = 214, Padding = new Padding(16, 4, 16, 8), BackColor = UiTheme.Bg };
         var cfgCard = new UiCard { Dock = DockStyle.Fill, HeaderText = "轮播模式与定时换歌单", ShowAccentBar = true };
+        var cfgCardRef = cfgCard;
 
         var modeLbl = new Label { Text = "轮播模式", ForeColor = UiTheme.TextPrimary, BackColor = Color.Transparent, AutoSize = true, Location = new Point(14, 34) };
         _modeCombo = new UiComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(84, 30), Width = 220 };
@@ -115,12 +118,12 @@ internal sealed class PlaylistManagerForm : Form
 
         _scheduleCheck = new CheckBox
         {
-            Text = "启用定时换歌单（仅在默认歌单切下一首时判定，不打断当前歌）",
+            Text = "定时换歌单（切下一首时判定，默认关）",
             Checked = _working.ScheduleEnabled,
             AutoSize = true,
             ForeColor = UiTheme.TextPrimary,
             BackColor = Color.Transparent,
-            Location = new Point(320, 33)
+            Location = new Point(324, 33)
         };
         cfgCard.Controls.AddRange(new Control[] { modeLbl, _modeCombo, _scheduleCheck });
 
@@ -128,7 +131,7 @@ internal sealed class PlaylistManagerForm : Form
         {
             var y = 66 + i * 32;
             var rowLbl = new Label { Text = "时段 " + (i + 1) + "  开始", ForeColor = UiTheme.TextSecondary, BackColor = Color.Transparent, AutoSize = true, Location = new Point(14, y + 6) };
-            var tb = new TextBox { Font = new Font("Consolas", 9.5f) };
+            var tb = new TextBox { Font = OwnedFont(9.5f, "Consolas") };
             var thost = UiTheme.WrapInput(tb, new Point(108, y), 76, 26);
             var toLbl = new Label { Text = "→ 目标", ForeColor = UiTheme.TextSecondary, BackColor = Color.Transparent, AutoSize = true, Location = new Point(194, y + 6) };
             var combo = new UiComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(252, y), Width = 340 };
@@ -139,6 +142,8 @@ internal sealed class PlaylistManagerForm : Form
         }
 
         cfgWrap.Controls.Add(cfgCard);
+        _cfgCard = cfgCard;
+        cfgCard.Resize += (_, _) => LayoutCfgCard();
 
         // 底栏
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 50, BackColor = UiTheme.Surface, Padding = new Padding(16, 9, 16, 9) };
@@ -177,6 +182,50 @@ internal sealed class PlaylistManagerForm : Form
         ReloadList();
         RebuildTargetCombos();
         LoadScheduleInputs();
+        LayoutCfgCard();
+    }
+
+    private Font OwnedFont(float size, string family = "Microsoft YaHei UI")
+    {
+        var f = new Font(family, size);
+        _ownedFonts.Add(f);
+        return f;
+    }
+
+    /// <summary>按 cfgCard 实际客户区宽度收口定时区控件，避免最小窗口下复选框/目标下拉被裁切（F-M4）。</summary>
+    private void LayoutCfgCard()
+    {
+        if (_cfgCard == null || _cfgCard.IsDisposed) return;
+        var w = _cfgCard.ClientSize.Width;
+        if (w <= 0) return;
+        if (_scheduleCheck != null && _modeCombo != null)
+        {
+            _scheduleCheck.Location = new Point(Math.Min(_modeCombo.Right + 20, Math.Max(0, w - _scheduleCheck.Width - 12)), 33);
+        }
+        var comboW = Math.Max(160, w - 252 - 14);
+        for (var i = 0; i < _targetCombos.Length; i++)
+        {
+            if (_targetCombos[i] != null) _targetCombos[i].Width = comboW;
+        }
+    }
+
+    /// <summary>托盘菜单切换轮播模式时同步已打开的设置窗，避免窗口保存把菜单选择覆盖回去（F-M5）。</summary>
+    public void SyncPlayMode(PlaylistPlayMode mode)
+    {
+        _working.PlayMode = mode;
+        var idx = mode == PlaylistPlayMode.Shuffle ? 1 : 0;
+        if (_modeCombo.SelectedIndex != idx) _modeCombo.SelectedIndex = idx;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        foreach (var f in _ownedFonts)
+        {
+            try { f.Dispose(); } catch { }
+        }
+        _ownedFonts.Clear();
     }
 
     private sealed class TargetOption
@@ -216,7 +265,8 @@ internal sealed class PlaylistManagerForm : Form
         _inputBox.Text = "";
         ReloadList();
         RebuildTargetCombos();
-        SetStatus("已添加 " + (source == PlaylistSource.QQMusic ? "QQ音乐" : "网易云") + " 歌单 " + id + "，正在后台读取名称…", UiTheme.TextSecondary);
+        var selectedIdx = _list.SelectedIndices.Count > 0 ? _list.SelectedIndices[0] : -1;
+        SetStatus("已添加 " + (source == PlaylistSource.QQMusic ? "QQ音乐" : "网易云") + " 歌单 " + id + "，正在后台读取名称…（点击「保存设置」生效）", UiTheme.TextSecondary);
 
         var entry = _working.Playlists.FirstOrDefault(p => p.Source == source && p.Id == id);
         try
@@ -226,18 +276,18 @@ internal sealed class PlaylistManagerForm : Form
             if (data != null && !string.IsNullOrWhiteSpace(data.Name))
             {
                 entry.Name = data.Name.Trim();
-                ReloadList();
+                ReloadList(selectedIdx, updateStatus: false);
                 RebuildTargetCombos();
-                SetStatus("✓ 已获取歌单名：" + entry.Name + "（" + data.Tracks.Count + " 首）", UiTheme.Success);
+                SetStatus("✓ 已获取歌单名：" + entry.Name + "（" + data.Tracks.Count + " 首）· 点击「保存设置」生效", UiTheme.Success);
             }
             else
             {
-                SetStatus("歌单名获取失败，已按 ID 加入，轮播时自动重试", UiTheme.Warning);
+                SetStatus("歌单名获取失败，已按 ID 加入（点击「保存设置」生效），轮播时自动重试", UiTheme.Warning);
             }
         }
         catch
         {
-            if (!IsDisposed) SetStatus("歌单名获取失败，已按 ID 加入，轮播时自动重试", UiTheme.Warning);
+            if (!IsDisposed) SetStatus("歌单名获取失败，已按 ID 加入（点击「保存设置」生效），轮播时自动重试", UiTheme.Warning);
         }
     }
 
@@ -274,7 +324,7 @@ internal sealed class PlaylistManagerForm : Form
         SetStatus("已清空列表（点击「保存设置」生效）", UiTheme.Warning);
     }
 
-    private void ReloadList(int selectIdx = -1)
+    private void ReloadList(int selectIdx = -1, bool updateStatus = true)
     {
         _list.BeginUpdate();
         try
@@ -299,6 +349,7 @@ internal sealed class PlaylistManagerForm : Form
         _listHost?.SyncScrollBar();
         FitColumns();
 
+        if (!updateStatus) return;
         var st = _getActiveStatus != null ? _getActiveStatus() : "";
         if (!string.IsNullOrEmpty(st)) SetStatus(st, UiTheme.TextSecondary);
     }

@@ -244,6 +244,8 @@ internal sealed class AppSettings
     public string QQPlaylistName = "";
     /// <summary>多歌单列表序列化（最多 10 个，平台|ID|Base64歌单名，换行分隔）。</summary>
     public string MultiPlaylistRaw = "";
+    /// <summary>是否已执行过多歌单初始化/旧单歌单迁移（用于区分「从未迁移」与「用户主动清空列表」，F-M2）。</summary>
+    public bool MultiPlaylistInitialized;
     /// <summary>默认歌单轮播模式：0=顺序播放（默认），1=随机洗牌。</summary>
     public int PlaylistPlayMode;
     /// <summary>是否启用定时换歌单（惰性判定，默认关闭）。</summary>
@@ -391,6 +393,7 @@ internal sealed class AppSettings
                 s.QQPlaylistId = ReadString(key, "QQPlaylistId", "");
                 s.QQPlaylistName = ReadString(key, "QQPlaylistName", "");
                 s.MultiPlaylistRaw = ReadString(key, "MultiPlaylistRaw", "");
+                s.MultiPlaylistInitialized = ReadInt(key, "MultiPlaylistInitialized", 0) == 1;
                 s.PlaylistPlayMode = ReadInt(key, "PlaylistPlayMode", 0) == 1 ? 1 : 0;
                 s.PlaylistScheduleEnabled = ReadInt(key, "PlaylistScheduleEnabled", 0) == 1;
                 s.PlaylistScheduleRaw = ReadString(key, "PlaylistScheduleRaw", "");
@@ -611,6 +614,7 @@ internal sealed class AppSettings
                 try { key.SetValue("QQPlaylistId", QQPlaylistId ?? "", RegistryValueKind.String); } catch { }
                 try { key.SetValue("QQPlaylistName", QQPlaylistName ?? "", RegistryValueKind.String); } catch { }
                 WriteString(key, "MultiPlaylistRaw", MultiPlaylistRaw ?? "");
+                WriteInt(key, "MultiPlaylistInitialized", MultiPlaylistInitialized ? 1 : 0);
                 WriteInt(key, "PlaylistPlayMode", PlaylistPlayMode == 1 ? 1 : 0);
                 WriteInt(key, "PlaylistScheduleEnabled", PlaylistScheduleEnabled ? 1 : 0);
                 WriteString(key, "PlaylistScheduleRaw", PlaylistScheduleRaw ?? "");
