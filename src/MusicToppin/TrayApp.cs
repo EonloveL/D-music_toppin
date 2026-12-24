@@ -94,6 +94,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         UiTheme.SetThemeMode(_settings.UiThemeMode);
         _queue.MaxPerRequester = _settings.MaxPerRequester;
         _queue.StrictDedupe = _settings.StrictSongDedupe;
+        Bilibili.VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality);
         _blacklist.LoadFromFile();
         _localLibrary.LoadIndex();
         _localAudioServer = new LocalAudioServer(_localLibrary);
@@ -354,6 +355,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _volumeMenu = BuildVolumeMenu();
         controlsMenu.DropDownItems.Add(_volumeMenu);
         controlsMenu.DropDownItems.Add(BuildVideoAudioMenu());
+        controlsMenu.DropDownItems.Add(BuildVideoQualityMenu());
         _itemPlayerDevice = new ToolStripMenuItem("点歌播放设备：" + PlayerDeviceLabel(), null, (_, _) => ShowPlayerDeviceDialog());
         controlsMenu.DropDownItems.Add(_itemPlayerDevice);
         _itemVideoRequest = new ToolStripMenuItem("视频点播（BV 点歌）", null, (_, _) => ToggleVideoRequest()) { Checked = _settings.VideoRequestEnabled };
@@ -1686,7 +1688,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
             _activeSong = song;
             _videoBvid = bvid;
-            VideoCache.Prefetch(bvid);
+            if (ShouldPrefetchVideo()) VideoCache.Prefetch(bvid);
+            else Logger.Write("video cache: skip prefetch (no active /video source), audio-only");
             _currentOwnEntry = new OwnHistoryEntry
             {
                 Kind = OwnKind.Bilibili,
@@ -3208,6 +3211,44 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _tray.ShowBalloonTip(2200, "Music Toppin",
             _settings.VideoRequestEnabled ? "已开启视频点播" : "已关闭视频点播（BV 点歌会被拒绝）",
             ToolTipIcon.Info);
+    }
+
+    private bool ShouldPrefetchVideo()
+    {
+        return _settings.VideoAudio == 1 || (_overlay != null && _overlay.HasActiveVideoClient());
+    }
+
+    private ToolStripMenuItem BuildVideoQualityMenu()
+    {
+        var menu = new ToolStripMenuItem("视频小窗画质");
+        var q360 = new ToolStripMenuItem("360P 省流", null, (_, _) => SetVideoQuality(16));
+        var q480 = new ToolStripMenuItem("480P 标清", null, (_, _) => SetVideoQuality(32));
+        var q720 = new ToolStripMenuItem("720P 高清（默认）", null, (_, _) => SetVideoQuality(64));
+        menu.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            q360, q480, q720,
+            new ToolStripSeparator(),
+            new ToolStripMenuItem("未添加 /video 浏览器源时自动仅播音频、不缓存视频") { Enabled = false }
+        });
+        menu.DropDownOpening += (_, _) =>
+        {
+            var q = Bilibili.ClampVideoQuality(_settings.VideoQuality);
+            q360.Checked = q == 16;
+            q480.Checked = q == 32;
+            q720.Checked = q == 64;
+            menu.Text = "视频小窗画质：" + (q == 16 ? "360P" : (q == 32 ? "480P" : "720P"));
+        };
+        return menu;
+    }
+
+    private void SetVideoQuality(int qn)
+    {
+        var clamped = Bilibili.ClampVideoQuality(qn);
+        _settings.VideoQuality = clamped;
+        Bilibili.VideoQuality = clamped;
+        _settings.Save();
+        Logger.Write("video quality: qn=" + clamped);
+        ShowToast("视频小窗画质已切换为 " + (clamped == 16 ? "360P 省流" : (clamped == 32 ? "480P 标清" : "720P 高清")));
     }
 
     private void SetVideoAudio(int mode)
@@ -5198,7 +5239,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         // 视频点播：叠加层 /video 小窗里同步播放
         _videoBvid = item.Request != null && item.Request.IsVideo ? ExtractVideoBvid(item, song) : "";
 
-        if (!string.IsNullOrEmpty(_videoBvid)) VideoCache.Prefetch(_videoBvid);
+        if (!string.IsNullOrEmpty(_videoBvid))
+        {
+            if (ShouldPrefetchVideo()) VideoCache.Prefetch(_videoBvid);
+            else Logger.Write("video cache: skip prefetch (no active /video source), audio-only");
+        }
 
         _activeSong = song;
         _currentOwnEntry = new OwnHistoryEntry

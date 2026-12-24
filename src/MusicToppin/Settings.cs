@@ -68,6 +68,9 @@ internal sealed class AppSettings
     /// <summary>视频点播的声音：1 = 跟随视频（音画同步），0 = 走应用播放器（默认，确保 OBS 有声）。</summary>
     public int VideoAudio;
 
+    /// <summary>视频小窗缓存画质：16 = 360P 省流，32 = 480P 标清，64 = 720P 高清（默认）。</summary>
+    public int VideoQuality = 64;
+
     /// <summary>是否允许 BV 视频点播（弹幕点歌 BV / 手动 BV 测试）。默认开启。</summary>
     public bool VideoRequestEnabled = true;
 
@@ -315,6 +318,7 @@ internal sealed class AppSettings
                 s.PlayerOutputDevice = ReadString(key, "PlayerOutputDevice", "");
                 s.PlayerOutputDeviceName = ReadString(key, "PlayerOutputDeviceName", "");
                 s.VideoAudio = ReadInt(key, "VideoAudio", 0);
+                s.VideoQuality = Bilibili.ClampVideoQuality(ReadInt(key, "VideoQuality", 64));
                 s.VideoRequestEnabled = ReadInt(key, "VideoRequestEnabled", 1) == 1;
                 legacyLyrics = ReadInt(key, "LyricsOverlayEnabled", -1);
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
@@ -515,6 +519,7 @@ internal sealed class AppSettings
                 try { key.SetValue("PlayerOutputDevice", PlayerOutputDevice ?? "", RegistryValueKind.String); } catch { }
                 try { key.SetValue("PlayerOutputDeviceName", PlayerOutputDeviceName ?? "", RegistryValueKind.String); } catch { }
                 WriteInt(key, "VideoAudio", VideoAudio);
+                WriteInt(key, "VideoQuality", Bilibili.ClampVideoQuality(VideoQuality));
                 WriteInt(key, "VideoRequestEnabled", VideoRequestEnabled ? 1 : 0);
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
                 WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);

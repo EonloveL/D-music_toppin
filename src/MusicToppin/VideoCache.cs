@@ -6,6 +6,7 @@ namespace MusicToppin;
 internal sealed class VideoCacheEntry
 {
     public string Bvid = "";
+    public string CacheKey = "";
     public string Path = "";
     public long Total;
     public long Downloaded;
@@ -41,9 +42,14 @@ internal static class VideoCache
     }
 
     /// <summary>BV 号大小写敏感、Windows 文件名不敏感：用 hex 编码做文件名，避免大小写变体截断同一份缓存。</summary>
-    private static string FileNameFor(string bvid)
+    private static string CacheKeyFor(string bvid)
     {
-        var bytes = Encoding.UTF8.GetBytes(bvid);
+        return bvid + "_" + Bilibili.ClampVideoQuality(Bilibili.VideoQuality);
+    }
+
+    private static string FileNameFor(string cacheKey)
+    {
+        var bytes = Encoding.UTF8.GetBytes(cacheKey);
         var hex = new StringBuilder(bytes.Length * 2);
         foreach (var b in bytes) hex.Append(b.ToString("x2"));
         return hex + ".mp4.part";
@@ -52,16 +58,17 @@ internal static class VideoCache
     public static VideoCacheEntry Get(string bvid)
     {
         if (string.IsNullOrWhiteSpace(bvid)) return null;
+        var key = CacheKeyFor(bvid);
 
         lock (Sync)
         {
             VideoCacheEntry entry;
-            if (Entries.TryGetValue(bvid, out entry))
+            if (Entries.TryGetValue(key, out entry))
             {
                 // 失败过、或文件已被清掉：按新任务重建，避免永久黑屏/空等
                 if (entry.Failed || (entry.Complete && !File.Exists(entry.Path)))
                 {
-                    Entries.Remove(bvid);
+                    Entries.Remove(key);
                 }
                 else
                 {
@@ -72,9 +79,10 @@ internal static class VideoCache
             entry = new VideoCacheEntry
             {
                 Bvid = bvid,
-                Path = Path.Combine(DirectoryPath, FileNameFor(bvid))
+                CacheKey = key,
+                Path = Path.Combine(DirectoryPath, FileNameFor(key))
             };
-            Entries[bvid] = entry;
+            Entries[key] = entry;
 
             ThreadPool.QueueUserWorkItem(_ => Download(entry));
             return entry;
@@ -84,19 +92,24 @@ internal static class VideoCache
     public static void Remove(string bvid)
     {
         if (string.IsNullOrWhiteSpace(bvid)) return;
-        lock (Sync) Entries.Remove(bvid);
+        lock (Sync)
+        {
+            var stale = Entries.Where(p => string.Equals(p.Value.Bvid, bvid, StringComparison.Ordinal)).Select(p => p.Key).ToList();
+            foreach (var k in stale) Entries.Remove(k);
+        }
     }
 
     /// <summary>只在字典里仍是同一个任务时才移除，避免删掉刚重建的新任务。</summary>
     public static void RemoveIfSame(string bvid, VideoCacheEntry entry)
     {
         if (string.IsNullOrWhiteSpace(bvid) || entry == null) return;
+        var key = string.IsNullOrEmpty(entry.CacheKey) ? CacheKeyFor(bvid) : entry.CacheKey;
         lock (Sync)
         {
             VideoCacheEntry current;
-            if (Entries.TryGetValue(bvid, out current) && ReferenceEquals(current, entry))
+            if (Entries.TryGetValue(key, out current) && ReferenceEquals(current, entry))
             {
-                Entries.Remove(bvid);
+                Entries.Remove(key);
             }
         }
     }
@@ -260,7 +273,8 @@ internal static class VideoCache
         Logger.Write("video cache: " + entry.Bvid + " 失败：" + error);
 
         // 失败条目不要留在字典里，否则之后每次都把部分文件当完整视频播
-        lock (Sync) Entries.Remove(entry.Bvid);
+        var key = string.IsNullOrEmpty(entry.CacheKey) ? entry.Bvid : entry.CacheKey;
+        lock (Sync) Entries.Remove(key);
         TryDelete(entry.Path);
 
         lock (entry.Gate) Monitor.PulseAll(entry.Gate);

@@ -282,7 +282,22 @@ internal sealed class OverlayServer : IDisposable
 {
     private readonly Func<OverlayState> _stateProvider;
     public Func<byte[]> CoverProvider;
+    private long _lastVideoClientUtcTicks;
     private TcpListener _listener;
+
+    internal void MarkVideoClientSeen(DateTime utcNow)
+    {
+        Interlocked.Exchange(ref _lastVideoClientUtcTicks, utcNow.Ticks);
+    }
+
+    public bool HasActiveVideoClient(DateTime? utcNow = null, int ttlSeconds = 15)
+    {
+        var ticks = Interlocked.Read(ref _lastVideoClientUtcTicks);
+        if (ticks <= 0) return false;
+        var now = utcNow ?? DateTime.UtcNow;
+        var last = new DateTime(ticks, DateTimeKind.Utc);
+        return (now - last) <= TimeSpan.FromSeconds(Math.Max(1, ttlSeconds));
+    }
     private Thread _thread;
     private volatile bool _running;
 
@@ -397,6 +412,8 @@ internal sealed class OverlayServer : IDisposable
 
                 if (path == "/state" || path == "/state.json")
                 {
+                    if (string.Equals(ExtractQueryValue(request.Path, "from"), "video", StringComparison.OrdinalIgnoreCase))
+                        MarkVideoClientSeen(DateTime.UtcNow);
                     body = CurrentStateJson();
                     contentType = "application/json; charset=utf-8";
                 }
@@ -407,11 +424,13 @@ internal sealed class OverlayServer : IDisposable
                 }
                 else if (path == "/video/stream")
                 {
+                    MarkVideoClientSeen(DateTime.UtcNow);
                     ProxyVideo(stream, request);
                     return;
                 }
                 else if (path == "/video")
                 {
+                    MarkVideoClientSeen(DateTime.UtcNow);
                     body = VideoPage;
                     contentType = "text/html; charset=utf-8";
                 }
@@ -2141,6 +2160,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     /// </summary>
     /// <summary>测试用：主叠加层页面模板。</summary>
     internal static string PageHtml { get { return Page; } }
+    internal static string VideoPageHtml { get { return VideoPage; } }
 
     private const string CheckPage = @"<!DOCTYPE html>
 <html lang=""zh-CN"">
@@ -2275,7 +2295,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(p&&p.catch)p.catch(function(){});
   }
   function tick(){
-    fetch('/state?t='+Date.now()).then(function(r){return r.json();}).then(apply).catch(function(){});
+    fetch('/state?from=video&t='+Date.now()).then(function(r){return r.json();}).then(apply).catch(function(){});
   }
   if(location.search.indexOf('debug=1')>=0){
     setInterval(function(){

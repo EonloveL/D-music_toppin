@@ -164,6 +164,27 @@ namespace MusicToppin.Tests
             SuperChatJson.AppendTo(emptyScJson, new List<OverlaySuperChat>());
             emptyScJson.Append('}');
             TestRun.Check(Json.Parse(emptyScJson.ToString())["scList"].Count == 0, "空 SC 列表 JSON 合法");
+
+            // 按需视频缓存与小窗画质档位
+            var server = new OverlayServer(() => new OverlayState());
+            var t0 = new DateTime(2026, 12, 24, 8, 0, 0, DateTimeKind.Utc);
+            TestRun.Check(!server.HasActiveVideoClient(t0), "video client: 初始无活跃 /video 源");
+            server.MarkVideoClientSeen(t0);
+            TestRun.Check(server.HasActiveVideoClient(t0.AddSeconds(10)), "video client: 10 秒内视为活跃");
+            TestRun.Check(!server.HasActiveVideoClient(t0.AddSeconds(16)), "video client: 超过 15 秒视为不活跃");
+            TestRun.Check(OverlayServer.VideoPageHtml.Contains("/state?from=video&"), "video page: 轮询带 from=video 心跳标记");
+
+            TestRun.Check(Bilibili.ClampVideoQuality(16) == 16 &&
+                          Bilibili.ClampVideoQuality(32) == 32 &&
+                          Bilibili.ClampVideoQuality(64) == 64 &&
+                          Bilibili.ClampVideoQuality(120) == 64 &&
+                          Bilibili.ClampVideoQuality(0) == 64, "bilibili: 画质档位夹取到 16/32/64");
+            var u360 = Bilibili.BuildVideoPlayUrl("BV1xx411c7mD", 123, 16);
+            var u480 = Bilibili.BuildVideoPlayUrl("BV1xx411c7mD", 123, 32);
+            var u720 = Bilibili.BuildVideoPlayUrl("BV1xx411c7mD", 123, 64);
+            TestRun.Check(u360.Contains("qn=16") && !u360.Contains("high_quality=1"), "bilibili: 360P URL 不带 high_quality");
+            TestRun.Check(u480.Contains("qn=32") && !u480.Contains("high_quality=1"), "bilibili: 480P URL 不带 high_quality");
+            TestRun.Check(u720.Contains("qn=64") && u720.Contains("high_quality=1"), "bilibili: 720P URL 带 high_quality=1");
         }
     }
 }

@@ -22,6 +22,23 @@ internal static class Bilibili
         public TimeSpan Duration;
     }
 
+    /// <summary>视频小窗画质档位：16 = 360P 省流，32 = 480P 标清，64 = 720P 高清（默认）。</summary>
+    public static int VideoQuality = 64;
+
+    public static int ClampVideoQuality(int qn)
+    {
+        if (qn == 16 || qn == 32 || qn == 64) return qn;
+        return 64;
+    }
+
+    internal static string BuildVideoPlayUrl(string bvid, long cid, int qn)
+    {
+        var clamped = ClampVideoQuality(qn);
+        return "https://api.bilibili.com/x/player/playurl?bvid=" + bvid + "&cid=" + cid +
+               "&fnval=1&fnver=0&fourk=0&qn=" + clamped + "&platform=html5" +
+               (clamped >= 64 ? "&high_quality=1" : "");
+    }
+
     public static VideoStream ResolveVideoStream(string bvid)
     {
         if (string.IsNullOrWhiteSpace(bvid)) return null;
@@ -37,9 +54,8 @@ internal static class Bilibili
         var owner = JsonString(viewJson, "\"name\":");
         var duration = JsonNumber(viewJson, "\"duration\":");
 
-        // fnval=1 返回 durl（音视频一体的 MP4），游客也能拿到 360/480p，页面用 <video> 直接播，没有任何 B 站 UI
-        var playJson = Get("https://api.bilibili.com/x/player/playurl?bvid=" + bvid + "&cid=" + cid +
-                           "&fnval=1&fnver=0&fourk=0&qn=64&platform=html5&high_quality=1");
+        // fnval=1 返回 durl（音视频一体的 MP4），页面用 <video> 直接播，没有任何 B 站 UI
+        var playJson = Get(BuildVideoPlayUrl(bvid, cid, VideoQuality));
         if (playJson == null) return null;
         if (JsonNumber(playJson, "\"code\":") != 0) return null;
 
