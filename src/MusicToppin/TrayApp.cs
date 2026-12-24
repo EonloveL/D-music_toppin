@@ -979,6 +979,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private int _toastId;
     private DateTime _toastUntilUtc = DateTime.MinValue;
     private string _videoBvid = "";
+    private bool _videoFollowEffective;
     private System.Windows.Forms.Timer _videoTimer;
     private DateTime _videoStartedUtc;
     private TimeSpan _videoDuration;
@@ -1688,7 +1689,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
             _activeSong = song;
             _videoBvid = bvid;
-            if (ShouldPrefetchVideo()) VideoCache.Prefetch(bvid);
+            var videoClientActive = HasActiveVideoClientNow();
+            if (videoClientActive) VideoCache.Prefetch(bvid);
             else Logger.Write("video cache: skip prefetch (no active /video source), audio-only");
             _currentOwnEntry = new OwnHistoryEntry
             {
@@ -1697,12 +1699,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 Bvid = bvid
             };
 
-            if (_settings.VideoAudio == 1)
+            _videoFollowEffective = (_settings.VideoAudio == 1 && videoClientActive);
+            if (_videoFollowEffective)
             {
                 if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
                 _ownPlayedCount++;
                 StartVideoPlayback(song);
                 return;
+            }
+            if (_settings.VideoAudio == 1)
+            {
+                Logger.Write("video audio: follow requested but no active /video client, fallback to app player audio");
             }
 
             await EnsurePlayer().PlayAsync(song);
@@ -3061,6 +3068,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         if (_videoTimer != null && _videoTimer.Enabled) _videoTimer.Stop();
         _videoSong = null;
+        _videoFollowEffective = false;
     }
 
     private ToolStripMenuItem BuildLyricsThemeMenu()
@@ -3213,9 +3221,15 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             ToolTipIcon.Info);
     }
 
+    private bool HasActiveVideoClientNow()
+    {
+        return _overlay != null && _overlay.HasActiveVideoClient();
+    }
+
     private bool ShouldPrefetchVideo()
     {
-        return _settings.VideoAudio == 1 || (_overlay != null && _overlay.HasActiveVideoClient());
+        // 只有确实存在活跃 /video 浏览器源时才预下载视频；无源时不下载、不浪费带宽
+        return HasActiveVideoClientNow();
     }
 
     private ToolStripMenuItem BuildVideoQualityMenu()
@@ -3228,9 +3242,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             q360, q480, q720,
             new ToolStripSeparator(),
-            new ToolStripMenuItem("未添加 /video 浏览器源时自动仅播音频、不缓存视频") { Enabled = false }
+            new ToolStripMenuItem("未添加 /video 浏览器源时仅播音频（自动回退应用播放器）、不缓存视频") { Enabled = false }
         });
-        menu.DropDownOpening += (_, _) =>
+        Action syncMenu = () =>
         {
             var q = Bilibili.ClampVideoQuality(_settings.VideoQuality);
             q360.Checked = q == 16;
@@ -3238,6 +3252,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             q720.Checked = q == 64;
             menu.Text = "视频小窗画质：" + (q == 16 ? "360P" : (q == 32 ? "480P" : "720P"));
         };
+        syncMenu();
+        menu.DropDownOpening += (_, _) => syncMenu();
         return menu;
     }
 
@@ -3247,8 +3263,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _settings.VideoQuality = clamped;
         Bilibili.VideoQuality = clamped;
         _settings.Save();
+        VideoCache.OnQualityChanged();
         Logger.Write("video quality: qn=" + clamped);
-        ShowToast("视频小窗画质已切换为 " + (clamped == 16 ? "360P 省流" : (clamped == 32 ? "480P 标清" : "720P 高清")));
+        ShowToast("视频小窗画质已切换为 " + (clamped == 16 ? "360P 省流" : (clamped == 32 ? "480P 标清" : "720P 高清")) + "（下一首/重播视频时生效）", 3000, false);
     }
 
     private void SetVideoAudio(int mode)
@@ -5218,9 +5235,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         // 视频点播：叠加层 /video 小窗里同步播放
         _videoBvid = item.Request != null && item.Request.IsVideo ? ExtractVideoBvid(item, song) : "";
 
+        var videoClientActive = !string.IsNullOrEmpty(_videoBvid) && HasActiveVideoClientNow();
         if (!string.IsNullOrEmpty(_videoBvid))
         {
-            if (ShouldPrefetchVideo()) VideoCache.Prefetch(_videoBvid);
+            if (videoClientActive) VideoCache.Prefetch(_videoBvid);
             else Logger.Write("video cache: skip prefetch (no active /video source), audio-only");
         }
 
@@ -5233,13 +5251,18 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Bvid = _videoBvid
         };
 
-        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
+        _videoFollowEffective = (!string.IsNullOrEmpty(_videoBvid) && _settings.VideoAudio == 1 && videoClientActive);
+        if (_videoFollowEffective)
         {
             _resumeSeekSeconds = 0;
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
             _ownPlayedCount++;
             StartVideoPlayback(song);
             return;
+        }
+        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
+        {
+            Logger.Write("video audio: follow requested but no active /video client, fallback to app player audio");
         }
 
         try
@@ -5432,7 +5455,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Toast = DateTime.UtcNow < _toastUntilUtc ? _toastText : "",
             ToastId = _toastId,
             VideoBvid = _videoBvid,
-            VideoSound = _settings.VideoAudio == 1,
+            VideoSound = _videoFollowEffective && !string.IsNullOrEmpty(_videoBvid),
             VideoNonce = _videoNonce,
             PetEvent = _petEvent,
             PetEventText = _petEventText,
@@ -7261,9 +7284,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (entry.Kind == OwnKind.Queue && entry.QueueItem != null)
             _queue.RestoreCurrent(entry.QueueItem);
 
-        // 视频跟随模式：直接用原 bvid 让 overlay 重开，不必等音频直链
-        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
+        // 历史回退到 BV 且存在活跃小窗源时同样预下载视频，避免懒加载慢半拍
+        var historyVideoClientActive = _videoBvid.Length > 0 && HasActiveVideoClientNow();
+        if (historyVideoClientActive)
         {
+            VideoCache.Prefetch(_videoBvid);
+        }
+
+        // 视频跟随模式：有活跃小窗源时直接用原 bvid 让 overlay 出声；无源则回退应用播放器保证有声
+        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1 && historyVideoClientActive)
+        {
+            _videoFollowEffective = true;
             if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
             entry.Started = true;
             _ownPlayedCount++;

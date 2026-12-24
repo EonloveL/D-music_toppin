@@ -285,18 +285,35 @@ internal sealed class OverlayServer : IDisposable
     private long _lastVideoClientUtcTicks;
     private TcpListener _listener;
 
+    // 长阻塞的本地 MP4 流放到独立的限量工作线程，避免占满 ThreadPool 导致 /state 心跳被饿死
+    private const int MaxConcurrentVideoStreamWorkers = 16;
+    private int _activeVideoStreamWorkers;
+    private readonly object _videoStreamThreadsLock = new object();
+    private readonly HashSet<Thread> _videoStreamThreads = new HashSet<Thread>();
+
     internal void MarkVideoClientSeen(DateTime utcNow)
     {
-        Interlocked.Exchange(ref _lastVideoClientUtcTicks, utcNow.Ticks);
+        var utc = utcNow.Kind == DateTimeKind.Utc ? utcNow : utcNow.ToUniversalTime();
+        var newTicks = utc.Ticks;
+        while (true)
+        {
+            var cur = Interlocked.Read(ref _lastVideoClientUtcTicks);
+            // 只前进不后退：乱序到达的旧心跳不会把活跃时间刷回过去
+            if (newTicks <= cur) return;
+            if (Interlocked.CompareExchange(ref _lastVideoClientUtcTicks, newTicks, cur) == cur) return;
+        }
     }
 
     public bool HasActiveVideoClient(DateTime? utcNow = null, int ttlSeconds = 15)
     {
         var ticks = Interlocked.Read(ref _lastVideoClientUtcTicks);
         if (ticks <= 0) return false;
-        var now = utcNow ?? DateTime.UtcNow;
+        var rawNow = utcNow ?? DateTime.UtcNow;
+        var now = rawNow.Kind == DateTimeKind.Utc ? rawNow : rawNow.ToUniversalTime();
         var last = new DateTime(ticks, DateTimeKind.Utc);
-        return (now - last) <= TimeSpan.FromSeconds(Math.Max(1, ttlSeconds));
+        var delta = now - last;
+        if (delta < TimeSpan.Zero) delta = TimeSpan.Zero;
+        return delta <= TimeSpan.FromSeconds(Math.Max(1, ttlSeconds));
     }
     private Thread _thread;
     private volatile bool _running;
@@ -369,13 +386,14 @@ internal sealed class OverlayServer : IDisposable
 
     private void Handle(TcpClient client)
     {
+        Stream stream = null;
+        bool streamHandedOff = false;
         try
         {
-            using (client)
-            using (var stream = client.GetStream())
+            stream = client.GetStream();
+            stream.ReadTimeout = 3000;
+            stream.WriteTimeout = 15000;
             {
-                stream.ReadTimeout = 3000;
-                stream.WriteTimeout = 15000;
                 var request = ReadRequest(stream);
                 if (request == null) return;
 
@@ -412,7 +430,7 @@ internal sealed class OverlayServer : IDisposable
 
                 if (path == "/state" || path == "/state.json")
                 {
-                    if (string.Equals(ExtractQueryValue(request.Path, "from"), "video", StringComparison.OrdinalIgnoreCase))
+                    if (includeBody && string.Equals(ExtractQueryValue(request.Path, "from"), "video", StringComparison.OrdinalIgnoreCase))
                         MarkVideoClientSeen(DateTime.UtcNow);
                     body = CurrentStateJson();
                     contentType = "application/json; charset=utf-8";
@@ -424,13 +442,41 @@ internal sealed class OverlayServer : IDisposable
                 }
                 else if (path == "/video/stream")
                 {
-                    MarkVideoClientSeen(DateTime.UtcNow);
-                    ProxyVideo(stream, request);
+                    int active = Interlocked.Increment(ref _activeVideoStreamWorkers);
+                    if (active > MaxConcurrentVideoStreamWorkers)
+                    {
+                        Interlocked.Decrement(ref _activeVideoStreamWorkers);
+                        WriteResponse(stream, "503 Service Unavailable", "text/plain; charset=utf-8", "too many video streams", includeBody);
+                        return;
+                    }
+
+                    streamHandedOff = true;
+                    var reqSnapshot = request;
+                    var sockStream = stream;
+                    var sockClient = client;
+                    var worker = new Thread(() =>
+                    {
+                        try
+                        {
+                            try { ProxyVideo(sockStream, reqSnapshot); } catch { }
+                            try { sockStream.Dispose(); } catch { }
+                            try { sockClient.Close(); } catch { }
+                        }
+                        finally
+                        {
+                            Interlocked.Decrement(ref _activeVideoStreamWorkers);
+                            lock (_videoStreamThreadsLock) { _videoStreamThreads.Remove(Thread.CurrentThread); }
+                        }
+                    });
+                    worker.IsBackground = true;
+                    worker.Name = "MusicToppinVideoStream";
+                    lock (_videoStreamThreadsLock) { _videoStreamThreads.Add(worker); }
+                    worker.Start();
                     return;
                 }
                 else if (path == "/video")
                 {
-                    MarkVideoClientSeen(DateTime.UtcNow);
+                    if (includeBody) MarkVideoClientSeen(DateTime.UtcNow);
                     body = VideoPage;
                     contentType = "text/html; charset=utf-8";
                 }
@@ -487,7 +533,14 @@ internal sealed class OverlayServer : IDisposable
         }
         catch
         {
-            try { client?.Close(); } catch { }
+        }
+        finally
+        {
+            if (!streamHandedOff)
+            {
+                try { if (stream != null) stream.Dispose(); } catch { }
+                try { client?.Close(); } catch { }
+            }
         }
     }
 
@@ -529,7 +582,11 @@ internal sealed class OverlayServer : IDisposable
             return;
         }
 
-        var entry = VideoCache.Get(bvid);
+        var isHead = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
+        if (!isHead) MarkVideoClientSeen(DateTime.UtcNow);
+
+        // 来自 /video/stream 的请求是前台实际播放流：优先级高于后台预下载，入队画质与取流画质一致
+        var entry = VideoCache.Get(bvid, true);
         if (entry == null || entry.Failed)
         {
             VideoCache.RemoveIfSame(bvid, entry);
@@ -537,14 +594,14 @@ internal sealed class OverlayServer : IDisposable
             return;
         }
 
-        // 等解析出总长度（或失败）；下载本身在后台继续，页面可以先播已缓存的部分
+        // 等解析出总长度（或失败/被取代）；下载本身在后台继续，页面可以先播已缓存的部分
         var wait = Stopwatch.StartNew();
-        while (!entry.Failed && !entry.Complete && entry.Total <= 0 && wait.Elapsed < TimeSpan.FromSeconds(20))
+        while (!entry.Failed && !entry.Superseded && !entry.Complete && entry.Total <= 0 && wait.Elapsed < TimeSpan.FromSeconds(20))
         {
             lock (entry.Gate) Monitor.Wait(entry.Gate, 100);
         }
 
-        if (entry.Failed)
+        if (entry.Failed || entry.Superseded)
         {
             VideoCache.RemoveIfSame(bvid, entry);
             WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "video not found");
@@ -554,12 +611,11 @@ internal sealed class OverlayServer : IDisposable
         var total = entry.Total > 0 ? entry.Total : entry.Downloaded;
         if (total <= 0)
         {
-            // 拿不到总长度（分块响应/解析失败）时不要假装成功，让播放器走回退逻辑
+            // 长时间拿不到长度：标记废弃并清出字典，避免后续请求一直卡同一个空条目
+            VideoCache.CancelEntry(entry);
             WriteResponse(client, "503 Service Unavailable", "text/plain; charset=utf-8", "video not ready");
             return;
         }
-
-        var isHead = string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase);
 
         // Range 起点越界：不要回 200 从头重发，按 416 拒绝并告知总长度
         long rangeStart;
@@ -580,16 +636,40 @@ internal sealed class OverlayServer : IDisposable
         if (!isHead)
         {
             var minBuffer = Math.Min(total, 8L * 1024 * 1024);
-            while (!entry.Failed && entry.Downloaded < minBuffer && wait.Elapsed < TimeSpan.FromSeconds(25))
+            while (!entry.Failed && !entry.Superseded && entry.Downloaded < minBuffer && wait.Elapsed < TimeSpan.FromSeconds(25))
             {
                 lock (entry.Gate) Monitor.Wait(entry.Gate, 100);
             }
+            if (entry.Failed || entry.Superseded)
+            {
+                VideoCache.RemoveIfSame(bvid, entry);
+                WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "video unavailable");
+                return;
+            }
+        }
+
+        // 先确保本地缓存文件能成功打开，再发 200/206 响应头，避免先发 200 后写 0 字节
+        FileStream file = null;
+        if (!isHead)
+        {
+            file = OpenCacheFileWithRetry(entry, TimeSpan.FromSeconds(5));
+            if (file == null)
+            {
+                VideoCache.RemoveIfSame(bvid, entry);
+                WriteResponse(client, "503 Service Unavailable", "text/plain; charset=utf-8", "video cache unavailable");
+                return;
+            }
+        }
+        else if (!File.Exists(entry.Path))
+        {
+            WriteResponse(client, "503 Service Unavailable", "text/plain; charset=utf-8", "video cache unavailable");
+            return;
         }
 
         long start;
         long end;
         var hasRange = TryParseRange(request.Range, total, out start, out end);
-        Logger.Write("video serve: range=" + request.Range + " total=" + total + " start=" + start + " end=" + end + " downloaded=" + entry.Downloaded + " rangeResp=" + hasRange);
+        Logger.Write("video serve: qn=" + entry.Quality + " range=" + request.Range + " total=" + total + " start=" + start + " end=" + end + " downloaded=" + entry.Downloaded + " rangeResp=" + hasRange);
 
         var header = new StringBuilder();
         header.Append(hasRange ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
@@ -606,46 +686,55 @@ internal sealed class OverlayServer : IDisposable
         var headerBytes = Encoding.ASCII.GetBytes(header.ToString());
         client.Write(headerBytes, 0, headerBytes.Length);
 
-        if (string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase)) return;
+        if (isHead) return;
 
-        ServeCachedVideo(client, entry, start, end);
+        ServeCachedVideo(client, entry, file, start, end);
     }
 
-    /// <summary>从本地缓存文件按区间输出；未下载到的部分等后台下载追上。</summary>
-    private static void ServeCachedVideo(Stream client, VideoCacheEntry entry, long start, long end)
+    private static FileStream OpenCacheFileWithRetry(VideoCacheEntry entry, TimeSpan timeout)
     {
         FileStream file = null;
+        var openWait = Stopwatch.StartNew();
+        while (file == null && openWait.Elapsed < timeout)
+        {
+            if (entry.Failed || entry.Superseded || (entry.Complete && !File.Exists(entry.Path))) return null;
+            try
+            {
+                file = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            }
+            catch (FileNotFoundException)
+            {
+                lock (entry.Gate) Monitor.Wait(entry.Gate, 50);
+            }
+            catch (IOException)
+            {
+                lock (entry.Gate) Monitor.Wait(entry.Gate, 50);
+            }
+        }
+        return file;
+    }
+
+    /// <summary>兼容旧签名的包装：从本地缓存文件按区间输出。</summary>
+    private static void ServeCachedVideo(Stream client, VideoCacheEntry entry, long start, long end)
+    {
+        var file = OpenCacheFileWithRetry(entry, TimeSpan.FromSeconds(5));
+        if (file == null) return;
+        ServeCachedVideo(client, entry, file, start, end);
+    }
+
+    private static void ServeCachedVideo(Stream client, VideoCacheEntry entry, FileStream file, long start, long end)
+    {
         var buffer = new byte[64 * 1024];
         var deadline = Stopwatch.StartNew();
 
         try
         {
-            var openWait = Stopwatch.StartNew();
-            while (file == null && openWait.Elapsed < TimeSpan.FromSeconds(20))
-            {
-                if (entry.Failed && entry.Downloaded <= 0) return;
-
-                try
-                {
-                    file = new FileStream(entry.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                }
-                catch (FileNotFoundException)
-                {
-                    lock (entry.Gate) Monitor.Wait(entry.Gate, 50);
-                }
-                catch (IOException)
-                {
-                    lock (entry.Gate) Monitor.Wait(entry.Gate, 50);
-                }
-            }
-
-            if (file == null) return;
-
             file.Seek(start, SeekOrigin.Begin);
             var position = start;
 
             while (position <= end)
             {
+                if (entry.Superseded) break;
                 if (deadline.Elapsed > TimeSpan.FromMinutes(3)) break;
 
                 long available;
@@ -664,7 +753,7 @@ internal sealed class OverlayServer : IDisposable
                     client.Write(buffer, 0, read);
                     position += read;
                 }
-                else if (entry.Complete || entry.Failed)
+                else if (entry.Complete || entry.Failed || entry.Superseded)
                 {
                     break;
                 }
@@ -2294,8 +2383,16 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var p=player.play();
     if(p&&p.catch)p.catch(function(){});
   }
+  var tickBusy=false;
   function tick(){
-    fetch('/state?from=video&t='+Date.now()).then(function(r){return r.json();}).then(apply).catch(function(){});
+    if(tickBusy) return;
+    tickBusy=true;
+    var ctrl=window.AbortController?new AbortController():null;
+    var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},5000):null;
+    var done=function(){if(timer)clearTimeout(timer);tickBusy=false;};
+    fetch('/state?from=video&t='+Date.now(),ctrl?{signal:ctrl.signal}:{})
+      .then(function(r){return r.json();})
+      .then(function(st){done();apply(st);},function(){done();});
   }
   if(location.search.indexOf('debug=1')>=0){
     setInterval(function(){
@@ -2318,5 +2415,12 @@ var lastGlLyricKey='', lastOwLyricKey='';
         _running = false;
         try { _listener?.Stop(); } catch { }
         _listener = null;
+
+        List<Thread> threads;
+        lock (_videoStreamThreadsLock) { threads = _videoStreamThreads.ToList(); }
+        foreach (var t in threads)
+        {
+            try { if (!t.Join(TimeSpan.FromMilliseconds(500))) { } } catch { }
+        }
     }
 }
