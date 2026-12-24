@@ -1,0 +1,83 @@
+namespace MusicToppin;
+
+/// <summary>单曲时长上限纯逻辑校验（默认 0 = 不限制，自定义范围 1–120 分钟）。</summary>
+internal static class SongDurationLimit
+{
+    public const int MaxCustomMinutes = 120;
+
+    public static int ClampMinutes(int minutes)
+    {
+        if (minutes <= 0) return 0;
+        return minutes > MaxCustomMinutes ? MaxCustomMinutes : minutes;
+    }
+
+    public static bool TryParseMinutes(string text, out int minutes, out string error)
+    {
+        minutes = 0;
+        error = "";
+        var trimmed = (text ?? "").Trim();
+        if (trimmed.Length == 0 || trimmed == "0")
+        {
+            minutes = 0;
+            return true;
+        }
+
+        int value;
+        if (!int.TryParse(trimmed, out value))
+        {
+            error = "请输入 0（不限制）或 1–" + MaxCustomMinutes + " 之间的整数分钟数。";
+            return false;
+        }
+        if (value < 0 || value > MaxCustomMinutes)
+        {
+            error = "时长上限需在 0（不限制）到 " + MaxCustomMinutes + " 分钟之间。";
+            return false;
+        }
+
+        minutes = value;
+        return true;
+    }
+
+    /// <summary>判断某条点歌是否受单曲时长上限约束。默认歌单永远豁免。</summary>
+    public static bool ShouldEnforce(
+        int limitMinutes,
+        bool isDefaultPlaylist,
+        bool isSuperChat,
+        bool isLocalTest,
+        bool applyToSuperChat,
+        bool applyToLocalTest)
+    {
+        if (limitMinutes <= 0) return false;
+        if (isDefaultPlaylist) return false;
+        if (isSuperChat) return applyToSuperChat;
+        if (isLocalTest) return applyToLocalTest;
+        return true;
+    }
+
+    /// <summary>未知时长（&lt;= 0）不拦截，避免误杀未返回时长的曲目。</summary>
+    public static bool IsExceeded(TimeSpan songDuration, int limitMinutes)
+    {
+        var limit = ClampMinutes(limitMinutes);
+        if (limit <= 0) return false;
+        if (songDuration <= TimeSpan.Zero) return false;
+        return songDuration > TimeSpan.FromMinutes(limit);
+    }
+
+    public static string FormatDuration(TimeSpan d)
+    {
+        if (d < TimeSpan.Zero) d = TimeSpan.Zero;
+        var totalSeconds = (int)Math.Round(d.TotalSeconds);
+        var h = totalSeconds / 3600;
+        var m = (totalSeconds % 3600) / 60;
+        var s = totalSeconds % 60;
+        return h > 0
+            ? string.Format("{0}:{1:D2}:{2:D2}", h, m, s)
+            : string.Format("{0}:{1:D2}", m, s);
+    }
+
+    public static string FormatRejectMessage(string title, TimeSpan songDuration, int limitMinutes)
+    {
+        var name = string.IsNullOrWhiteSpace(title) ? "该曲目" : ("《" + title.Trim() + "》");
+        return name + "时长 " + FormatDuration(songDuration) + "，超过上限 " + ClampMinutes(limitMinutes) + " 分钟，已跳过";
+    }
+}

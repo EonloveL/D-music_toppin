@@ -38,6 +38,7 @@ internal sealed class TrayApp : ApplicationContext
     private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
     private ToolStripMenuItem _itemBlacklistMenu;
     private ToolStripMenuItem _itemBlacklistCurrent;
+    private ToolStripMenuItem _itemDurationLimitMenu;
     private readonly LocalLibrary _localLibrary = new LocalLibrary();
     private LocalAudioServer _localAudioServer;
     private LocalLibraryForm _localLibraryForm;
@@ -235,6 +236,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _itemLiveDiag,
             _itemQueueList,
             _itemBlacklistMenu = BuildBlacklistMenu(),
+            _itemDurationLimitMenu = BuildDurationLimitMenu(),
             _itemLocalLibraryMenu = BuildLocalLibraryMenu(),
             new ToolStripMenuItem("点歌口令与别名设置…", null, (_, _) => ShowRequestCommandForm()),
             _itemRequestPolicy,
@@ -4500,6 +4502,143 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return menu;
     }
 
+    private ToolStripMenuItem BuildDurationLimitMenu()
+    {
+        var menu = new ToolStripMenuItem("单曲时长上限");
+        var presets = new[] { 0, 5, 6, 8, 10, 15 };
+        var presetItems = new List<(int minutes, ToolStripMenuItem item)>();
+        foreach (var p in presets)
+        {
+            var minutes = p;
+            var label = minutes == 0 ? "不限制（默认）" : (minutes + " 分钟");
+            var item = new ToolStripMenuItem(label, null, (_, _) => SetMaxSongDuration(minutes));
+            menu.DropDownItems.Add(item);
+            presetItems.Add((minutes, item));
+        }
+
+        var customItem = new ToolStripMenuItem("自定义上限（1–" + SongDurationLimit.MaxCustomMinutes + " 分钟）…", null, (_, _) => ShowCustomDurationDialog());
+        var scItem = new ToolStripMenuItem("付费留言（SC）也受时长上限限制", null);
+        scItem.Click += (_, _) =>
+        {
+            _settings.MaxDurationApplyToSuperChat = !_settings.MaxDurationApplyToSuperChat;
+            _settings.Save();
+        };
+        var localTestItem = new ToolStripMenuItem("本地测试/遥控点歌也受时长上限限制", null);
+        localTestItem.Click += (_, _) =>
+        {
+            _settings.MaxDurationApplyToLocalTest = !_settings.MaxDurationApplyToLocalTest;
+            _settings.Save();
+        };
+
+        menu.DropDownItems.Add(customItem);
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add(scItem);
+        menu.DropDownItems.Add(localTestItem);
+
+        menu.DropDownOpening += (_, _) =>
+        {
+            var cur = SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes);
+            var matchedPreset = false;
+            foreach (var pair in presetItems)
+            {
+                var isMatch = pair.minutes == cur;
+                pair.item.Checked = isMatch;
+                if (isMatch) matchedPreset = true;
+            }
+            customItem.Checked = cur > 0 && !matchedPreset;
+            customItem.Text = cur > 0 && !matchedPreset
+                ? "自定义上限（当前 " + cur + " 分钟）…"
+                : "自定义上限（1–" + SongDurationLimit.MaxCustomMinutes + " 分钟）…";
+            scItem.Checked = _settings.MaxDurationApplyToSuperChat;
+            localTestItem.Checked = _settings.MaxDurationApplyToLocalTest;
+        };
+        return menu;
+    }
+
+    private void UpdateDurationLimitMenuText()
+    {
+        if (_itemDurationLimitMenu == null) return;
+        var cur = SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes);
+        _itemDurationLimitMenu.Text = cur <= 0 ? "单曲时长上限：不限制" : ("单曲时长上限：" + cur + " 分钟");
+    }
+
+    private void SetMaxSongDuration(int minutes)
+    {
+        _settings.MaxSongDurationMinutes = SongDurationLimit.ClampMinutes(minutes);
+        _settings.Save();
+        UpdateDurationLimitMenuText();
+        ShowToast(_settings.MaxSongDurationMinutes <= 0
+            ? "单曲时长上限已关闭（不限制）"
+            : "单曲时长上限已设为 " + _settings.MaxSongDurationMinutes + " 分钟");
+    }
+
+    private void ShowCustomDurationDialog()
+    {
+        using var form = new Form
+        {
+            Text = "自定义单曲时长上限",
+            StartPosition = FormStartPosition.CenterScreen,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ShowInTaskbar = false,
+            ClientSize = new Size(360, 176)
+        };
+        UiTheme.ApplyForm(form);
+
+        var hint = new Label
+        {
+            Text = "输入允许点歌的最大单曲时长（分钟）：\n0 = 不限制，自定义范围 1–" + SongDurationLimit.MaxCustomMinutes + " 分钟（未知时长不拦截）。",
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Location = new Point(16, 16),
+            Size = new Size(328, 38)
+        };
+
+        var input = new TextBox
+        {
+            Text = _settings.MaxSongDurationMinutes.ToString(),
+            BorderStyle = BorderStyle.None,
+            BackColor = UiTheme.SurfaceAlt,
+            ForeColor = UiTheme.TextPrimary
+        };
+        var inputWrap = UiTheme.WrapInput(input, new Point(16, 62), 328, 30);
+
+        var errLbl = new Label
+        {
+            Text = "",
+            ForeColor = UiTheme.Danger,
+            BackColor = Color.Transparent,
+            Location = new Point(16, 98),
+            Size = new Size(328, 22),
+            AutoEllipsis = true
+        };
+
+        var okBtn = UiTheme.MakeButton("保存", UiButtonKind.Primary, new Size(88, 30), new Point(160, 128));
+        var cancelBtn = UiTheme.MakeButton("取消", UiButtonKind.Secondary, new Size(88, 30), new Point(256, 128));
+        okBtn.Click += (_, _) =>
+        {
+            int mins;
+            string err;
+            if (!SongDurationLimit.TryParseMinutes(input.Text, out mins, out err))
+            {
+                errLbl.Text = err;
+                input.Focus();
+                input.SelectAll();
+                return;
+            }
+            SetMaxSongDuration(mins);
+            form.DialogResult = DialogResult.OK;
+            form.Close();
+        };
+        cancelBtn.Click += (_, _) => { form.DialogResult = DialogResult.Cancel; form.Close(); };
+
+        form.AcceptButton = okBtn;
+        form.CancelButton = cancelBtn;
+        form.Controls.AddRange(new Control[] { hint, inputWrap, errLbl, okBtn, cancelBtn });
+        form.ShowDialog();
+    }
+
     private string CurrentBlacklistCandidateTitle()
     {
         if (HasOwnPlayback && _activeSong != null && !string.IsNullOrWhiteSpace(_activeSong.Title))
@@ -6161,6 +6300,28 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return;
         }
 
+        // 单曲时长上限校验（默认歌单永不拦截；SC / 本地测试与遥控按开关控制）
+        if (SongDurationLimit.ShouldEnforce(
+                _settings.MaxSongDurationMinutes,
+                isDefaultPlaylist: false,
+                isSuperChat: item.SourceSuperChatId != 0,
+                isLocalTest: item.IsLocalTestRequest,
+                applyToSuperChat: _settings.MaxDurationApplyToSuperChat,
+                applyToLocalTest: _settings.MaxDurationApplyToLocalTest) &&
+            SongDurationLimit.IsExceeded(song.Duration, _settings.MaxSongDurationMinutes))
+        {
+            var msg = SongDurationLimit.FormatRejectMessage(song.Title, song.Duration, _settings.MaxSongDurationMinutes);
+            _lastRequestResult = msg;
+            Logger.Write("queue skip duration: " + msg);
+            ShowOverlayToast(msg);
+            _resumeSeekSeconds = 0;
+            _queue.ClearCurrent();
+            _playingFromQueue = false;
+            UpdateQueueMenu();
+            ContinuePlayback();
+            return;
+        }
+
         // 本地文件起播前再确认文件仍存在，避免播放中途删文件导致卡死
         if (!string.IsNullOrEmpty(song.LocalPath) && !File.Exists(song.LocalPath))
         {
@@ -6280,6 +6441,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (item == null) return;
 
         string previewTitle = null, previewArtist = null, previewLabel = null, previewId = "";
+        var previewDuration = TimeSpan.Zero;
         if (!item.Resolved)
         {
             try
@@ -6291,6 +6453,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                     previewArtist = preview.Artist;
                     previewLabel = preview.SourceLabel;
                     previewId = preview.TrackId ?? "";
+                    previewDuration = preview.Duration;
                 }
             }
             catch (Exception ex)
@@ -6317,6 +6480,35 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 {
                     _queue.RemoveAt(pos);
                     HandleBlacklistedQueueItemFeedback(item, reason, "preview-id");
+                    UpdateQueueMenu();
+                    return;
+                }
+            }
+
+            // 预览阶段提前拦截精确匹配（ID / BV）的超长曲目，避免观众排队干等
+            if (!item.Resolved && item.Request != null && (item.Request.IsId || item.Request.IsVideo) &&
+                previewDuration > TimeSpan.Zero && !ReferenceEquals(_queue.Current, item) &&
+                SongDurationLimit.ShouldEnforce(
+                    _settings.MaxSongDurationMinutes,
+                    isDefaultPlaylist: false,
+                    isSuperChat: item.SourceSuperChatId != 0,
+                    isLocalTest: item.IsLocalTestRequest,
+                    applyToSuperChat: _settings.MaxDurationApplyToSuperChat,
+                    applyToLocalTest: _settings.MaxDurationApplyToLocalTest) &&
+                SongDurationLimit.IsExceeded(previewDuration, _settings.MaxSongDurationMinutes))
+            {
+                var pos = FindPendingPosition(item);
+                if (pos > 0)
+                {
+                    _queue.RemoveAt(pos);
+                    var msg = SongDurationLimit.FormatRejectMessage(
+                        string.IsNullOrWhiteSpace(previewTitle) ? item.DisplayName : previewTitle,
+                        previewDuration,
+                        _settings.MaxSongDurationMinutes);
+                    _requestResultEpoch++;
+                    _lastRequestResult = msg;
+                    Logger.Write("queue skip duration preview: " + msg);
+                    ShowOverlayToast(msg);
                     UpdateQueueMenu();
                     return;
                 }

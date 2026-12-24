@@ -99,6 +99,12 @@ internal sealed class AppSettings
     public bool BlacklistOverlayHint = true;
     /// <summary>严格防重复点同一首歌（跨关键词/跨平台查重，默认关闭）。</summary>
     public bool StrictSongDedupe;
+    /// <summary>单曲时长上限（分钟，0 = 不限制，自定义范围 1–120）。</summary>
+    public int MaxSongDurationMinutes;
+    /// <summary>单曲时长上限是否对付费留言（SC）点歌生效（默认关闭）。</summary>
+    public bool MaxDurationApplyToSuperChat;
+    /// <summary>单曲时长上限是否对本地测试/遥控点歌生效（默认关闭）。</summary>
+    public bool MaxDurationApplyToLocalTest;
     /// <summary>自定义主点歌触发词（留空 = 默认「点歌 / 點歌」）。</summary>
     public string RequestPrimaryCommand = "";
     /// <summary>额外点歌别名（竖线分隔，最多 5 个）。</summary>
@@ -352,6 +358,9 @@ internal sealed class AppSettings
                 s.BlacklistApplyToLocalTest = ReadInt(key, "BlacklistApplyToLocalTest", 0) == 1;
                 s.BlacklistOverlayHint = ReadInt(key, "BlacklistOverlayHint", 1) == 1;
                 s.StrictSongDedupe = ReadInt(key, "StrictSongDedupe", 0) == 1;
+                s.MaxSongDurationMinutes = SongDurationLimit.ClampMinutes(ReadInt(key, "MaxSongDurationMinutes", 0));
+                s.MaxDurationApplyToSuperChat = ReadInt(key, "MaxDurationApplyToSuperChat", 0) == 1;
+                s.MaxDurationApplyToLocalTest = ReadInt(key, "MaxDurationApplyToLocalTest", 0) == 1;
                 s.RequestPrimaryCommand = ReadString(key, "RequestPrimaryCommand", "");
                 s.RequestCommandAliases = ReadString(key, "RequestCommandAliases", "");
                 s.LocalLibraryMode = Math.Max(0, Math.Min(2, ReadInt(key, "LocalLibraryMode", 0)));
@@ -600,6 +609,9 @@ internal sealed class AppSettings
                 WriteInt(key, "BlacklistApplyToLocalTest", BlacklistApplyToLocalTest ? 1 : 0);
                 WriteInt(key, "BlacklistOverlayHint", BlacklistOverlayHint ? 1 : 0);
                 WriteInt(key, "StrictSongDedupe", StrictSongDedupe ? 1 : 0);
+                WriteInt(key, "MaxSongDurationMinutes", SongDurationLimit.ClampMinutes(MaxSongDurationMinutes));
+                WriteInt(key, "MaxDurationApplyToSuperChat", MaxDurationApplyToSuperChat ? 1 : 0);
+                WriteInt(key, "MaxDurationApplyToLocalTest", MaxDurationApplyToLocalTest ? 1 : 0);
                 WriteString(key, "RequestPrimaryCommand", RequestPrimaryCommand ?? "");
                 WriteString(key, "RequestCommandAliases", RequestCommandAliases ?? "");
                 WriteInt(key, "LocalLibraryMode", Math.Max(0, Math.Min(2, LocalLibraryMode)));
