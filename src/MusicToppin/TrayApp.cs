@@ -4724,36 +4724,15 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private static string DescribeResolveFailure(SongRequest request)
     {
-        if (request == null) return "没有点歌请求";
-
-        if (request.Source == SongSource.Local)
-            return "本地曲库未找到匹配歌曲（或文件已移动/删除）";
-
-        if (SongResolvers.LocalMode == 2 && !request.IsVideo && request.Source != SongSource.Bilibili)
-            return "当前为「仅用本地曲库」模式，本地未找到匹配歌曲";
-
-        if (request.Source == SongSource.Auto && Netease.LoginValid == false)
-        {
-            return QQMusic.IsLoggedIn
-                ? "网易云登录已失效，QQ 音乐也没取到这首（可能没版权）"
-                : "网易云登录已失效，QQ 音乐未登录；请重新登录任一平台";
-        }
-
-        if (request.Source == SongSource.QQ && !QQMusic.IsLoggedIn)
-        {
-            return QQMusic.ClientLoggedIn
-                ? "QQ 客户端会话读取失败或已过期，去「曲源（登录）→ QQ 音乐：登录」扫码一次"
-                : "QQ 音乐没在应用内登录，去「曲源（登录）→ QQ 音乐：登录」扫码一次";
-        }
-
-        if (request.Source == SongSource.Netease && !Netease.IsUsable)
-        {
-            return Netease.IsLoggedIn
-                ? "网易云登录已失效，这首不是免费试听；请重新登录网易云或登录 QQ 音乐"
-                : "网易云是游客身份，这首没有免费版权";
-        }
-
-        return "没版权 / 需要登录 / 取不到直链";
+        return SongResolvers.DescribeResolveFailure(
+            request,
+            Netease.IsUsable,
+            Netease.IsLoggedIn,
+            Netease.LoginValid,
+            QQMusic.IsLoggedIn,
+            QQMusic.ClientLoggedIn,
+            QQMusic.Available,
+            SongResolvers.LocalMode);
     }
 
     private void AddRecentDanmaku(string line)
@@ -5398,7 +5377,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         var song = await Task.Run(() => SongResolvers.Resolve(request));
         if (song != null)
         {
-            Logger.Write("resolved: " + request.SourceLabel + " " + request.Query + " -> " + song.Title);
+            Logger.Write("resolved: " + song.SourceLabel + " " + request.Query + " -> " + song.Title);
         }
         return song;
     }

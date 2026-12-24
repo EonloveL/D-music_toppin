@@ -43,7 +43,7 @@ internal sealed class SongRequest
                 case SongSource.AppleMusic: return "Apple Music";
                 case SongSource.Bilibili: return "B站";
                 case SongSource.Local: return "本地";
-                default: return "网易云";
+                default: return "自动";
             }
         }
     }
