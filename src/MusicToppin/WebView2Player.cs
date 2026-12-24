@@ -40,14 +40,43 @@ internal sealed class WebView2Player : IDisposable
         "<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0;background:#000'>" +
         "<audio id='a' preload='auto'></audio>" +
         "<script>" +
-        "function playAudio(u){window.__playError=0;var a=document.getElementById('a');a.src=u;var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}" +
+        "var __normOn=false,__ctx=null,__src=null,__comp=null,__gain=null,__graphMode='';" +
+        "function __isSameOrigin(u){try{if(!u)return false;var p=new URL(u,location.href);return p.origin===location.origin;}catch(e){return false;}}" +
+        "function __ensureGraph(a){" +
+        "if(__ctx)return true;" +
+        "try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;" +
+        "__ctx=new AC();__src=__ctx.createMediaElementSource(a);" +
+        "__comp=__ctx.createDynamicsCompressor();" +
+        "__comp.threshold.value=-22;__comp.knee.value=24;__comp.ratio.value=6;__comp.attack.value=0.005;__comp.release.value=0.20;" +
+        "__gain=__ctx.createGain();__gain.gain.value=1.35;" +
+        "if(window.__lastSink&&__ctx.setSinkId){__ctx.setSinkId(window.__lastSink).catch(function(){});}" +
+        "return true;}catch(e){__ctx=null;__src=null;__comp=null;__gain=null;return false;}}" +
+        "function __routeGraph(on){" +
+        "if(!__src||!__ctx)return;" +
+        "try{__src.disconnect();}catch(e){}" +
+        "try{__comp.disconnect();}catch(e){}" +
+        "try{__gain.disconnect();}catch(e){}" +
+        "if(on){__src.connect(__comp);__comp.connect(__gain);__gain.connect(__ctx.destination);__graphMode='norm';}" +
+        "else{__src.connect(__ctx.destination);__graphMode='bypass';}" +
+        "try{if(__ctx.state==='suspended')__ctx.resume().catch(function(){});}catch(e){}}" +
+        "function setLoudnessNormalize(on){" +
+        "__normOn=!!on;var a=document.getElementById('a');" +
+        "if(__ctx){__routeGraph(__normOn);return;}" +
+        "if(__normOn&&a&&__isSameOrigin(a.src)){if(__ensureGraph(a))__routeGraph(true);}}" +
+        "function playAudio(u,useNorm){" +
+        "window.__playError=0;var a=document.getElementById('a');" +
+        "if(typeof useNorm==='boolean')__normOn=useNorm;" +
+        "if(__ctx){__routeGraph(__normOn&&__isSameOrigin(u));}" +
+        "else if(__normOn&&__isSameOrigin(u)){if(__ensureGraph(a))__routeGraph(true);}" +
+        "a.src=u;var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}" +
         "function pauseAudio(){var a=document.getElementById('a');try{a.pause();}catch(e){}}" +
-        "function resumeAudio(){window.__playError=0;var a=document.getElementById('a');try{var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}catch(e){}}" +
+        "function resumeAudio(){window.__playError=0;var a=document.getElementById('a');try{if(__ctx&&__ctx.state==='suspended')__ctx.resume().catch(function(){});var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}catch(e){}}" +
         "function stopAudio(){var a=document.getElementById('a');a.pause();a.removeAttribute('src');a.load();}" +
         "function seekTo(t){var a=document.getElementById('a');try{a.currentTime=t;}catch(e){}}" +
         "function setVolume(v){var a=document.getElementById('a');try{a.volume=Math.max(0,Math.min(1,v));}catch(e){}}" +
-        "function setSink(id){window.__sinkErr='';var a=document.getElementById('a');if(!a.setSinkId){window.__sinkErr='unsupported';return;}" +
-        "a.setSinkId(id||'default').then(function(){window.__sinkErr='';}).catch(function(e){window.__sinkErr=String(e);});}" +
+        "function setSink(id){window.__sinkErr='';window.__lastSink=id||'default';var a=document.getElementById('a');if(!a.setSinkId){window.__sinkErr='unsupported';return;}" +
+        "a.setSinkId(window.__lastSink).then(function(){window.__sinkErr='';}).catch(function(e){window.__sinkErr=String(e);});" +
+        "if(__ctx&&__ctx.setSinkId){__ctx.setSinkId(window.__lastSink).catch(function(){});}}" +
         "function listSinks(){window.__sinkList='';if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){window.__sinkList='unsupported';return;}" +
         "navigator.mediaDevices.enumerateDevices().then(function(ds){var out=[];for(var i=0;i<ds.length;i++){var d=ds[i];" +
         "if(d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications')" +
@@ -101,6 +130,12 @@ internal sealed class WebView2Player : IDisposable
 
     /// <summary>音量 0..1（默认 0.6，直播时别用满音量）。</summary>
     public float Volume { get; set; } = 0.6f;
+
+    /// <summary>响度均衡开关（默认关闭；开启后通过受限同源代理 + Web Audio 动态压限处理）。</summary>
+    public bool LoudnessNormalize { get; set; }
+
+    private string _activeBackupPlayUrl = "";
+    private bool _activeUseNorm;
 
     /// <summary>
     /// Chromium 的输出设备 id（空 = 跟随系统默认）。选虚拟声卡（如 CABLE Input）后，
@@ -295,7 +330,33 @@ internal sealed class WebView2Player : IDisposable
         await ApplySinkAsync();
         if (token != Volatile.Read(ref _playToken)) return;
 
-        await _web.CoreWebView2.ExecuteScriptAsync("playAudio(" + ToJsString(song.AudioUrl) + ")");
+        var playUrl = song.AudioUrl;
+        var backupUrl = song.BackupUrl ?? "";
+        var useNorm = false;
+        if (LoudnessNormalize && _pageServer != null)
+        {
+            _pageServer.ClearAudioUrls();
+            var proxied = _pageServer.RegisterAudioUrl(song.AudioUrl);
+            if (!string.IsNullOrEmpty(proxied))
+            {
+                playUrl = proxied;
+                useNorm = true;
+                if (!string.IsNullOrEmpty(backupUrl))
+                {
+                    var proxiedBackup = _pageServer.RegisterAudioUrl(backupUrl);
+                    backupUrl = string.IsNullOrEmpty(proxiedBackup) ? "" : proxiedBackup;
+                }
+            }
+        }
+        else if (_pageServer != null)
+        {
+            _pageServer.ClearAudioUrls();
+        }
+        _activeBackupPlayUrl = backupUrl;
+        _activeUseNorm = useNorm;
+
+        await _web.CoreWebView2.ExecuteScriptAsync(
+            "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + ")");
         if (token != Volatile.Read(ref _playToken))
         {
             // 起播期间被停止/切歌：如果最后发生的是「停止」，补一次 stopAudio，
@@ -391,6 +452,20 @@ internal sealed class WebView2Player : IDisposable
     {
         Volume = Math.Max(0f, Math.Min(1f, volume));
         await ApplyVolumeAsync();
+    }
+
+    public async Task SetLoudnessNormalizeAsync(bool enabled)
+    {
+        LoudnessNormalize = enabled;
+        if (!_ready) return;
+        try
+        {
+            await _web.CoreWebView2.ExecuteScriptAsync("setLoudnessNormalize(" + (enabled ? "true" : "false") + ")");
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("player loudness: " + ex.Message);
+        }
     }
 
     private async Task ApplyVolumeAsync()
@@ -656,12 +731,13 @@ internal sealed class WebView2Player : IDisposable
             var error = int.Parse(match.Groups[4].Value);
             var ended = match.Groups[5].Value == "true";
 
-            if (error != 0 && _current != null && !_backupTried && !string.IsNullOrEmpty(_current.BackupUrl))
+            if (error != 0 && _current != null && !_backupTried && !string.IsNullOrEmpty(_activeBackupPlayUrl))
             {
                 _backupTried = true;
                 _lastProgressUtc = DateTime.UtcNow;
                 _lastPosition = TimeSpan.Zero;
-                await _web.CoreWebView2.ExecuteScriptAsync("playAudio(" + ToJsString(_current.BackupUrl) + ")");
+                await _web.CoreWebView2.ExecuteScriptAsync(
+                    "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + ")");
                 return;
             }
 
@@ -743,75 +819,5 @@ internal sealed class WebView2Player : IDisposable
         try { _pageServer?.Dispose(); } catch { }
         try { _web?.Dispose(); } catch { }
         try { _host?.Close(); _host?.Dispose(); } catch { }
-    }
-}
-
-/// <summary>只服务播放页 HTML 的极简本地 HTTP 服务（127.0.0.1，随机端口）。</summary>
-internal sealed class PlayerPageServer : IDisposable
-{
-    private readonly TcpListener _listener;
-    private readonly byte[] _body;
-    private readonly Thread _thread;
-    private volatile bool _running = true;
-
-    public string Origin { get; private set; }
-    public string Url { get; private set; }
-
-    public PlayerPageServer(string html)
-    {
-        _body = Encoding.UTF8.GetBytes(html ?? "");
-        _listener = new TcpListener(IPAddress.Loopback, 0);
-        _listener.Start();
-
-        var port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-        Origin = "http://127.0.0.1:" + port;
-        Url = Origin + "/player.html";
-
-        _thread = new Thread(AcceptLoop) { IsBackground = true, Name = "PlayerPageServer" };
-        _thread.Start();
-    }
-
-    private void AcceptLoop()
-    {
-        while (_running)
-        {
-            try
-            {
-                var client = _listener.AcceptTcpClient();
-                ThreadPool.QueueUserWorkItem(_ => Serve(client));
-            }
-            catch
-            {
-                if (!_running) return;
-            }
-        }
-    }
-
-    private void Serve(TcpClient client)
-    {
-        try
-        {
-            using (client)
-            using (var stream = client.GetStream())
-            {
-                stream.ReadTimeout = 3000;
-                var buffer = new byte[4096];
-                try { stream.Read(buffer, 0, buffer.Length); } catch { }
-
-                var head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
-                           "Cache-Control: no-store\r\nContent-Length: " + _body.Length +
-                           "\r\nConnection: close\r\n\r\n";
-                var headBytes = Encoding.ASCII.GetBytes(head);
-                stream.Write(headBytes, 0, headBytes.Length);
-                stream.Write(_body, 0, _body.Length);
-            }
-        }
-        catch { }
-    }
-
-    public void Dispose()
-    {
-        _running = false;
-        try { _listener.Stop(); } catch { }
     }
 }

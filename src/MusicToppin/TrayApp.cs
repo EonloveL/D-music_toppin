@@ -361,6 +361,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         controlsMenu.DropDownItems.Add(new ToolStripSeparator());
         _volumeMenu = BuildVolumeMenu();
         controlsMenu.DropDownItems.Add(_volumeMenu);
+        _itemLoudnessNormalize = new ToolStripMenuItem("响度均衡（自动平衡音量）", null, (_, _) => ToggleLoudnessNormalize()) { Checked = _settings.LoudnessNormalize };
+        controlsMenu.DropDownItems.Add(_itemLoudnessNormalize);
         controlsMenu.DropDownItems.Add(BuildVideoAudioMenu());
         controlsMenu.DropDownItems.Add(BuildVideoQualityMenu());
         controlsMenu.DropDownItems.Add(new ToolStripMenuItem("局域网手机遥控…", null, (_, _) => ShowRemoteControlForm()));
@@ -928,6 +930,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _itemQueueList;
     private ToolStripMenuItem _itemLiveDiag;
     private ToolStripMenuItem _volumeMenu;
+    private ToolStripMenuItem _itemLoudnessNormalize;
     private ToolStripMenuItem _itemCopyOverlay;
     private ToolStripMenuItem _itemCopyVideo;
     private ToolStripMenuItem _itemCopyCompact;
@@ -2144,6 +2147,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _player = new WebView2Player
             {
                 Volume = ClampVolume(_settings.PlayerVolume) / 100f,
+                LoudnessNormalize = _settings.LoudnessNormalize,
                 OutputDeviceId = _settings.PlayerOutputDevice ?? "",
                 OutputDeviceName = _settings.PlayerOutputDeviceName ?? ""
             };
@@ -3668,6 +3672,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         };
 
         return menu;
+    }
+
+    private void ToggleLoudnessNormalize()
+    {
+        _settings.LoudnessNormalize = !_settings.LoudnessNormalize;
+        _settings.Save();
+        if (_itemLoudnessNormalize != null) _itemLoudnessNormalize.Checked = _settings.LoudnessNormalize;
+        if (_player != null) _ = _player.SetLoudnessNormalizeAsync(_settings.LoudnessNormalize);
+        ShowToast(_settings.LoudnessNormalize
+            ? "已开启响度均衡（下首起生效动态压限）"
+            : "已关闭响度均衡");
     }
 
     private void ToggleVideoRequest()
