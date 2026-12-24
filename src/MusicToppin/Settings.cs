@@ -70,6 +70,12 @@ internal sealed class AppSettings
 
     /// <summary>视频小窗缓存画质：16 = 360P 省流，32 = 480P 标清，64 = 720P 高清（默认）。</summary>
     public int VideoQuality = 64;
+    /// <summary>局域网手机遥控：默认关闭（token 不落盘，每次启动重新生成）。</summary>
+    public bool RemoteControlEnabled;
+    /// <summary>是否已确认首次开启局域网遥控的安全与防火墙提示。</summary>
+    public bool RemoteControlConfirmed;
+    /// <summary>上次选择的局域网 IPv4 绑定地址（失效自动回退）。</summary>
+    public string RemoteControlBindIp = "";
 
     /// <summary>是否允许 BV 视频点播（弹幕点歌 BV / 手动 BV 测试）。默认开启。</summary>
     public bool VideoRequestEnabled = true;
@@ -333,6 +339,9 @@ internal sealed class AppSettings
                 s.PlayerOutputDeviceName = ReadString(key, "PlayerOutputDeviceName", "");
                 s.VideoAudio = ReadInt(key, "VideoAudio", 0);
                 s.VideoQuality = Bilibili.ClampVideoQuality(ReadInt(key, "VideoQuality", 64));
+                s.RemoteControlEnabled = ReadInt(key, "RemoteControlEnabled", 0) == 1;
+                s.RemoteControlConfirmed = ReadInt(key, "RemoteControlConfirmed", 0) == 1;
+                s.RemoteControlBindIp = ReadString(key, "RemoteControlBindIp", "");
                 s.VideoRequestEnabled = ReadInt(key, "VideoRequestEnabled", 1) == 1;
                 legacyLyrics = ReadInt(key, "LyricsOverlayEnabled", -1);
                 s.LyricsTheme = ReadString(key, "LyricsTheme", "siamese");
@@ -559,6 +568,9 @@ internal sealed class AppSettings
                 try { key.SetValue("PlayerOutputDeviceName", PlayerOutputDeviceName ?? "", RegistryValueKind.String); } catch { }
                 WriteInt(key, "VideoAudio", VideoAudio);
                 WriteInt(key, "VideoQuality", Bilibili.ClampVideoQuality(VideoQuality));
+                WriteInt(key, "RemoteControlEnabled", RemoteControlEnabled ? 1 : 0);
+                WriteInt(key, "RemoteControlConfirmed", RemoteControlConfirmed ? 1 : 0);
+                WriteString(key, "RemoteControlBindIp", RemoteControlBindIp ?? "");
                 WriteInt(key, "VideoRequestEnabled", VideoRequestEnabled ? 1 : 0);
                 try { key.SetValue("LyricsTheme", LyricsTheme ?? "siamese", RegistryValueKind.String); } catch { }
                 WriteInt(key, "LyricsEnabled", LyricsEnabled ? 1 : 0);

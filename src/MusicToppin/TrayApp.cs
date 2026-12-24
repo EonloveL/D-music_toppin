@@ -361,6 +361,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         controlsMenu.DropDownItems.Add(_volumeMenu);
         controlsMenu.DropDownItems.Add(BuildVideoAudioMenu());
         controlsMenu.DropDownItems.Add(BuildVideoQualityMenu());
+        controlsMenu.DropDownItems.Add(new ToolStripMenuItem("局域网手机遥控…", null, (_, _) => ShowRemoteControlForm()));
         _itemPlayerDevice = new ToolStripMenuItem("点歌播放设备：" + PlayerDeviceLabel(), null, (_, _) => ShowPlayerDeviceDialog());
         controlsMenu.DropDownItems.Add(_itemPlayerDevice);
         _itemVideoRequest = new ToolStripMenuItem("视频点播（BV 点歌）", null, (_, _) => ToggleVideoRequest()) { Checked = _settings.VideoRequestEnabled };
@@ -812,6 +813,33 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
         RestoreQueueAfterUpdate();
 
+        // 若用户曾确认并开启了局域网手机遥控，启动时重新监听（内存重新生成新 token）
+        if (!_demo && _settings.RemoteControlEnabled && _settings.RemoteControlConfirmed)
+        {
+            var lanList = RemoteNetworkHelper.ListLanIpv4Addresses();
+            var preferred = RemoteNetworkHelper.PickPreferredIp(lanList, _settings.RemoteControlBindIp);
+            if (!string.IsNullOrEmpty(preferred))
+            {
+                string rErr;
+                if (!EnsureRemoteServer().Start(preferred, out rErr))
+                {
+                    _remoteLastError = rErr;
+                    Logger.Write("remote auto-start failed: " + rErr);
+                }
+                else
+                {
+                    _remoteLastError = "";
+                    _settings.RemoteControlBindIp = preferred;
+                    _settings.Save();
+                }
+            }
+            else
+            {
+                _remoteLastError = "未找到可用的局域网 IPv4 地址";
+                Logger.Write("remote auto-start skipped: no private IPv4");
+            }
+        }
+
         if (_settings.UpdateCheckOnStart)
         {
             var updateTimer = new System.Windows.Forms.Timer { Interval = 3200 };
@@ -943,6 +971,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private MultiPlaylistConfig _playlistConfig = new MultiPlaylistConfig();
     private readonly PlaylistTrackSelector _playlistSelector = new PlaylistTrackSelector();
     private PlaylistManagerForm _playlistManagerForm;
+    private RemoteControlServer _remoteServer;
+    private RemoteControlForm _remoteForm;
+    private string _remoteLastError = "";
     private ToolStripMenuItem _itemNeteaseLogin;
     private ToolStripMenuItem _itemNeteaseLogout;
     private ToolStripMenuItem _itemNeteaseSync;
@@ -4517,6 +4548,372 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _requestCommandForm.Show();
     }
 
+    private RemoteControlServer EnsureRemoteServer()
+    {
+        if (_remoteServer == null)
+        {
+            _remoteServer = new RemoteControlServer(BuildRemoteStateSafe, HandleRemoteActionSafe);
+        }
+        return _remoteServer;
+    }
+
+    private RemoteStateSnapshot BuildRemoteStateSafe()
+    {
+        if (System.Threading.Thread.CurrentThread.ManagedThreadId == _uiThreadId)
+            return BuildRemoteStateOnUi();
+
+        var done = new System.Threading.ManualResetEventSlim(false);
+        RemoteStateSnapshot snap = null;
+        _ui.Post(_ =>
+        {
+            try { if (!_exiting) snap = BuildRemoteStateOnUi(); }
+            catch (Exception ex) { Logger.Write("remote state: " + ex.Message); }
+            finally { done.Set(); }
+        }, null);
+        using (done)
+        {
+            if (!done.Wait(RemoteControlServer.StateTimeoutMs)) return null;
+        }
+        return snap;
+    }
+
+    private RemoteStateSnapshot BuildRemoteStateOnUi()
+    {
+        var np = _latest;
+        var hasOwnAudio = HasOwnPlayback && _videoBvid.Length == 0 && _videoSong == null && _player != null && _player.Current != null;
+        var isVideo = _videoBvid.Length > 0 || _videoSong != null;
+        var userPaused = hasOwnAudio && _player != null && _player.IsUserPaused;
+
+        var snap = new RemoteStateSnapshot
+        {
+            LiveConnected = _danmaku != null && _danmaku.IsConnected,
+            LiveRoomId = _danmaku != null ? _danmaku.RoomId : 0,
+            LiveStatus = _danmaku != null ? _danmaku.LiveStatus : 0,
+            DanmakuCount = _danmaku != null ? _danmaku.MessageCount : 0,
+            LastResult = _lastRequestResult ?? "",
+            HasTrack = np.HasSession && !string.IsNullOrWhiteSpace(np.Title),
+            Title = np.HasSession ? (np.Title ?? "") : "",
+            Artist = np.HasSession ? (np.Artist ?? "") : "",
+            Requester = np.HasSession ? (np.Requester ?? "") : "",
+            Platform = _activeSong != null ? (_activeSong.SourceLabel ?? "") : (np.HasSession && !HasOwnPlayback ? "外部播放器" : ""),
+            OwnPlayback = HasOwnPlayback,
+            Playing = np.Playing && !userPaused,
+            UserPaused = userPaused,
+            CanPause = RemoteStateSnapshot.CanPausePlayback(hasOwnAudio, isVideo, np.HasSession),
+            CanReplay = hasOwnAudio || isVideo,
+            HasTimeline = np.HasTimeline && np.Duration > TimeSpan.Zero,
+            Position = np.Position.TotalSeconds,
+            Duration = np.Duration.TotalSeconds,
+            Volume = ClampVolume(_settings.PlayerVolume),
+            Style = _settings.Style,
+            StyleName = RemoteStateSnapshot.StyleLabel(_settings.Style),
+            HudVisible = _hud != null && !_hud.IsDisposed && _hud.Visible,
+            CanToggleHud = !BrowserOnly(_settings.Style)
+        };
+
+        var items = _queue.Items;
+        for (var i = 0; i < items.Count; i++)
+        {
+            var it = items[i];
+            if (it == null) continue;
+            snap.Queue.Add(new RemoteQueueEntry
+            {
+                Id = it.Id,
+                Index = i + 1,
+                Name = it.DisplayName,
+                Requester = it.Requester,
+                Platform = it.Platform,
+                Pinned = it.Pinned,
+                Resolving = !it.Resolved && string.IsNullOrWhiteSpace(it.Title)
+            });
+        }
+
+        for (var i = 0; i < _recentDanmaku.Count; i++)
+            snap.RecentDanmaku.Add(_recentDanmaku[i]);
+
+        return snap;
+    }
+
+    private RemoteActionResult HandleRemoteActionSafe(RemoteRole role, RemoteActionInput input)
+    {
+        if (System.Threading.Thread.CurrentThread.ManagedThreadId == _uiThreadId)
+            return HandleRemoteActionOnUi(role, input);
+
+        var done = new System.Threading.ManualResetEventSlim(false);
+        RemoteActionResult result = null;
+        _ui.Post(_ =>
+        {
+            try
+            {
+                result = _exiting
+                    ? RemoteActionResult.Fail(503, "应用正在退出")
+                    : HandleRemoteActionOnUi(role, input);
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("remote action error: " + ex.Message);
+                result = RemoteActionResult.Fail(500, "执行失败");
+            }
+            finally { done.Set(); }
+        }, null);
+        using (done)
+        {
+            if (!done.Wait(RemoteControlServer.ActionTimeoutMs))
+                return RemoteActionResult.Fail(504, "操作超时，请刷新状态确认");
+        }
+        return result ?? RemoteActionResult.Fail(500, "操作无响应");
+    }
+
+    private RemoteActionResult HandleRemoteActionOnUi(RemoteRole role, RemoteActionInput input)
+    {
+        if (input == null) return RemoteActionResult.Fail(400, "无效请求");
+
+        // UI 线程二次角色守卫
+        if (role != RemoteRole.Host && RemoteValidation.IsHostOnlyRoute(input.Route))
+            return RemoteActionResult.Fail(403, "房管链接无此权限");
+
+        switch (input.Route)
+        {
+            case "/api/action/request":
+                return HandleRemoteRequestSong(role, input.Query);
+
+            case "/api/action/queue/move":
+            {
+                var idx = FindQueueIndexById(input.ItemId);
+                if (idx < 0) return RemoteActionResult.Fail(409, "队列已变化，已刷新");
+                var target = idx + input.Direction;
+                if (target < 0 || target >= _queue.Count)
+                    return RemoteActionResult.Success("已在边界位置");
+                _queue.Move(idx, target);
+                UpdateQueueMenu();
+                return RemoteActionResult.Success(input.Direction < 0 ? "已上移" : "已下移");
+            }
+
+            case "/api/action/queue/promote":
+            {
+                if (FindQueueIndexById(input.ItemId) < 0) return RemoteActionResult.Fail(409, "队列已变化，已刷新");
+                _queue.Promote(input.ItemId, pinned: null);
+                UpdateQueueMenu();
+                return RemoteActionResult.Success("已移到待播第 1 位");
+            }
+
+            case "/api/action/queue/remove":
+            {
+                var idx = FindQueueIndexById(input.ItemId);
+                if (idx < 0) return RemoteActionResult.Fail(409, "队列已变化，已刷新");
+                var name = _queue.Items[idx].DisplayName;
+                _queue.Remove(input.ItemId);
+                UpdateQueueMenu();
+                return RemoteActionResult.Success("已移除：" + name);
+            }
+
+            case "/api/action/queue/clear":
+                ClearQueue();
+                return RemoteActionResult.Success("已清空待播队列");
+
+            case "/api/action/playback/prev":
+                _ = SkipAsync(previous: true);
+                return RemoteActionResult.Success("已切到上一首");
+
+            case "/api/action/playback/next":
+                _ = SkipAsync(previous: false);
+                return RemoteActionResult.Success("已切到下一首");
+
+            case "/api/action/playback/replay":
+                if (!HasOwnPlayback) return RemoteActionResult.Fail(409, "当前没有本应用播放内容可重播");
+                RestartOwnPlayback();
+                return RemoteActionResult.Success("已重播当前歌曲");
+
+            case "/api/action/playback/pause":
+            {
+                var hasOwnAudio = HasOwnPlayback && _videoBvid.Length == 0 && _videoSong == null && _player != null && _player.Current != null;
+                if (!RemoteStateSnapshot.CanPausePlayback(hasOwnAudio, _videoBvid.Length > 0 || _videoSong != null, _latest.HasSession))
+                    return RemoteActionResult.Fail(409, "当前内容不支持暂停（仅应用内音频生效）");
+                _ = _player.PauseAsync();
+                RefreshOverlaySnapshot();
+                return RemoteActionResult.Success("已暂停播放");
+            }
+
+            case "/api/action/playback/resume":
+            {
+                var hasOwnAudio = HasOwnPlayback && _videoBvid.Length == 0 && _videoSong == null && _player != null && _player.Current != null;
+                if (!RemoteStateSnapshot.CanPausePlayback(hasOwnAudio, _videoBvid.Length > 0 || _videoSong != null, _latest.HasSession))
+                    return RemoteActionResult.Fail(409, "当前内容不支持继续播放");
+                _ = _player.ResumeAsync();
+                RefreshOverlaySnapshot();
+                return RemoteActionResult.Success("已继续播放");
+            }
+
+            case "/api/action/volume":
+                SetPlayerVolume(input.Volume);
+                return RemoteActionResult.Success("音量已设为 " + input.Volume + "%");
+
+            case "/api/action/style":
+                _hud?.TouchInteraction();
+                SetStyle(input.Style);
+                return RemoteActionResult.Success("样式已切换为：" + RemoteStateSnapshot.StyleLabel(input.Style));
+
+            case "/api/action/hud":
+                if (BrowserOnly(_settings.Style))
+                    return RemoteActionResult.Fail(409, "守望先锋模式只在 OBS 浏览器源显示");
+                _hud?.TouchInteraction();
+                SetHudVisible(input.Visible);
+                return RemoteActionResult.Success(input.Visible ? "已显示桌面浮窗" : "已隐藏桌面浮窗");
+
+            default:
+                return RemoteActionResult.Fail(404, "不支持的操作");
+        }
+    }
+
+    private int FindQueueIndexById(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return -1;
+        var items = _queue.Items;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i] != null && string.Equals(items[i].Id, id, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return -1;
+    }
+
+    private RemoteActionResult HandleRemoteRequestSong(RemoteRole role, string query)
+    {
+        var requester = role == RemoteRole.Host ? "手机遥控" : "房管遥控";
+        var cmdCfg = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
+        SongRequest parsed;
+        var text = query;
+        if (!SongRequestParser.TryParse(query, requester, 0, cmdCfg, out parsed))
+        {
+            text = cmdCfg.EffectivePrimaryLabel() + " " + query;
+            if (!SongRequestParser.TryParse(text, requester, 0, cmdCfg, out parsed))
+                return RemoteActionResult.Fail(400, "无法解析点歌内容，请输入歌名或 wy/qq/local/BV");
+        }
+        if (parsed.IsVideo && !_settings.VideoRequestEnabled)
+            return RemoteActionResult.Fail(409, "视频点播已关闭");
+
+        _lastRequestResult = "";
+        HandleDanmaku(new DanmakuMessage { Text = text, UserName = requester, Uid = 0, IsLocalTest = true });
+        var result = _lastRequestResult ?? "";
+        if (result.StartsWith("被拒绝", StringComparison.Ordinal))
+            return RemoteActionResult.Fail(409, result);
+        if (string.IsNullOrEmpty(result))
+            return RemoteActionResult.Success("已提交代点：" + query);
+        return RemoteActionResult.Success(result);
+    }
+
+    private void ShowRemoteControlForm()
+    {
+        if (_remoteForm != null && !_remoteForm.IsDisposed)
+        {
+            _remoteForm.WindowState = FormWindowState.Normal;
+            _remoteForm.RefreshView(keepSelection: true);
+            _remoteForm.BringToFront();
+            _remoteForm.Activate();
+            return;
+        }
+
+        _remoteForm = new RemoteControlForm(
+            () => _remoteServer != null && _remoteServer.IsRunning,
+            () =>
+            {
+                if (_remoteServer != null && _remoteServer.IsRunning)
+                    return "运行中：" + _remoteServer.BaseUrl + "（仅局域网）";
+                if (!string.IsNullOrEmpty(_remoteLastError))
+                    return "启动失败：" + _remoteLastError;
+                return "已关闭";
+            },
+            () => _remoteServer != null ? _remoteServer.HostUrl : "",
+            () => _remoteServer != null ? _remoteServer.AdminUrl : "",
+            () => _settings.RemoteControlBindIp ?? "",
+            ToggleRemoteControl,
+            ChangeRemoteControlIp,
+            () => _remoteServer?.RotateTokens());
+        _remoteForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_remoteForm, sender)) _remoteForm = null;
+        };
+        _remoteForm.Show();
+    }
+
+    private bool ToggleRemoteControl(bool enable, string selectedIp)
+    {
+        if (!enable)
+        {
+            _remoteServer?.Stop();
+            _remoteLastError = "";
+            _settings.RemoteControlEnabled = false;
+            _settings.Save();
+            ShowToast("局域网手机遥控已关闭");
+            return true;
+        }
+
+        if (!_settings.RemoteControlConfirmed)
+        {
+            var msg =
+                "开启后，本机会在局域网内开放一个带随机令牌的遥控网页：\n\n" +
+                "• 拿到「主机链接」的人可控制播放、音量、样式、浮窗和清空队列；\n" +
+                "• 拿到「房管链接」的人仅可代点歌和管理单曲队列；\n" +
+                "• Windows 防火墙首次可能弹窗，请仅允许「专用/家庭网络」，不要在公用网络放行，也不要将端口映射到公网；\n" +
+                "• 可随时关闭开关或点「换新链接」立即收回权限。\n\n" +
+                "确定启用局域网手机遥控吗？";
+            var answer = UiDialog.Show(_remoteForm ?? (IWin32Window)_hud, msg, "安全提示 · 启用局域网遥控",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, defaultCancel: true);
+            if (answer != DialogResult.Yes) return false;
+            _settings.RemoteControlConfirmed = true;
+        }
+
+        var ip = selectedIp;
+        if (!RemoteNetworkHelper.IsPrivateIpv4(ip))
+        {
+            var candidates = RemoteNetworkHelper.ListLanIpv4Addresses();
+            ip = RemoteNetworkHelper.PickPreferredIp(candidates, _settings.RemoteControlBindIp);
+        }
+
+        string err;
+        if (!EnsureRemoteServer().Start(ip, out err))
+        {
+            _remoteLastError = err;
+            _settings.RemoteControlEnabled = false;
+            _settings.Save();
+            ShowToast(err, 3200, true);
+            return false;
+        }
+
+        _remoteLastError = "";
+        _settings.RemoteControlEnabled = true;
+        _settings.RemoteControlBindIp = ip;
+        _settings.Save();
+        ShowToast("局域网手机遥控已开启：" + _remoteServer.BaseUrl);
+        return true;
+    }
+
+    private bool ChangeRemoteControlIp(string newIp)
+    {
+        if (!RemoteNetworkHelper.IsPrivateIpv4(newIp)) return false;
+        var prevIp = _remoteServer != null ? _remoteServer.BindIp : "";
+        if (string.Equals(prevIp, newIp, StringComparison.OrdinalIgnoreCase)) return true;
+
+        string err;
+        if (!EnsureRemoteServer().Start(newIp, out err))
+        {
+            _remoteLastError = err;
+            ShowToast("切换地址失败：" + err, 3000, true);
+            if (!string.IsNullOrEmpty(prevIp))
+            {
+                string ignored;
+                if (EnsureRemoteServer().Start(prevIp, out ignored)) _remoteLastError = "";
+            }
+            return false;
+        }
+
+        _remoteLastError = "";
+        _settings.RemoteControlBindIp = newIp;
+        _settings.Save();
+        ShowToast("遥控地址已切换至：" + _remoteServer.BaseUrl);
+        return true;
+    }
+
     private void ShowBlacklistForm()
     {
         if (_blacklistForm != null && !_blacklistForm.IsDisposed)
@@ -8041,6 +8438,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var localLibraryForm = _localLibraryForm; _localLibraryForm = null;
             var requestCommandForm = _requestCommandForm; _requestCommandForm = null;
             var playlistManagerForm = _playlistManagerForm; _playlistManagerForm = null;
+            var remoteForm = _remoteForm; _remoteForm = null;
+            try { remoteForm?.Close(); remoteForm?.Dispose(); } catch { }
+            try { _remoteServer?.Dispose(); } catch { }
+            _remoteServer = null;
             try { playlistManagerForm?.Close(); playlistManagerForm?.Dispose(); } catch { }
             try { requestCommandForm?.Close(); requestCommandForm?.Dispose(); } catch { }
             try { localLibraryForm?.Close(); localLibraryForm?.Dispose(); } catch { }

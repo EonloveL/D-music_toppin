@@ -41,6 +41,8 @@ internal sealed class WebView2Player : IDisposable
         "<audio id='a' preload='auto'></audio>" +
         "<script>" +
         "function playAudio(u){window.__playError=0;var a=document.getElementById('a');a.src=u;var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}" +
+        "function pauseAudio(){var a=document.getElementById('a');try{a.pause();}catch(e){}}" +
+        "function resumeAudio(){window.__playError=0;var a=document.getElementById('a');try{var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}catch(e){}}" +
         "function stopAudio(){var a=document.getElementById('a');a.pause();a.removeAttribute('src');a.load();}" +
         "function seekTo(t){var a=document.getElementById('a');try{a.currentTime=t;}catch(e){}}" +
         "function setVolume(v){var a=document.getElementById('a');try{a.volume=Math.max(0,Math.min(1,v));}catch(e){}}" +
@@ -65,6 +67,7 @@ internal sealed class WebView2Player : IDisposable
     private bool _ready;
     private bool _backupTried;
     private bool _failureReported;
+    private volatile bool _userPaused;
     private ResolvedSong _current;
     private DateTime _lastProgressUtc = DateTime.MinValue;
     private TimeSpan _lastPosition;
@@ -89,6 +92,11 @@ internal sealed class WebView2Player : IDisposable
     public bool IsReady
     {
         get { return _ready; }
+    }
+
+    public bool IsUserPaused
+    {
+        get { return _userPaused; }
     }
 
     /// <summary>音量 0..1（默认 0.6，直播时别用满音量）。</summary>
@@ -281,6 +289,7 @@ internal sealed class WebView2Player : IDisposable
         _current = null;
         _backupTried = false;
         _failureReported = false;
+        _userPaused = false;
 
         await ApplyVolumeAsync();
         await ApplySinkAsync();
@@ -312,10 +321,45 @@ internal sealed class WebView2Player : IDisposable
         // 先清当前项，避免「停止」的异步收尾把下一首的 Current 抹掉
         _current = null;
         _failureReported = false;
+        _userPaused = false;
 
         var task = StopCoreAsync();
         _stopTask = task;
         return task;
+    }
+
+    public async Task<bool> PauseAsync()
+    {
+        if (!_ready || _current == null) return false;
+        _userPaused = true;
+        _lastProgressUtc = DateTime.UtcNow;
+        try
+        {
+            await _web.CoreWebView2.ExecuteScriptAsync("pauseAudio()");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("player pause: " + ex.Message);
+            return false;
+        }
+    }
+
+    public async Task<bool> ResumeAsync()
+    {
+        if (!_ready || _current == null) return false;
+        _userPaused = false;
+        _lastProgressUtc = DateTime.UtcNow;
+        try
+        {
+            await _web.CoreWebView2.ExecuteScriptAsync("resumeAudio()");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("player resume: " + ex.Message);
+            return false;
+        }
     }
 
     private async Task StopCoreAsync()
@@ -618,7 +662,12 @@ internal sealed class WebView2Player : IDisposable
             }
 
             var now = DateTime.UtcNow;
-            if (position > _lastPosition.TotalSeconds + 0.2)
+            if (_userPaused)
+            {
+                // 用户主动暂停：不断刷新进度时间戳，避免看门狗误判卡住自动切歌
+                _lastProgressUtc = now;
+            }
+            else if (position > _lastPosition.TotalSeconds + 0.2)
             {
                 _lastPosition = TimeSpan.FromSeconds(position);
                 _lastProgressUtc = now;
@@ -626,7 +675,7 @@ internal sealed class WebView2Player : IDisposable
 
             // 自动播放被拦、WebView2 渲染进程卡住、或网络一直起不来：按不同情况设看门狗
             var stuckSeconds = paused && position < 0.2 ? 8 : 20;
-            if (_current != null && error == 0 && !ended &&
+            if (!_userPaused && _current != null && error == 0 && !ended &&
                 (now - _lastProgressUtc).TotalSeconds > stuckSeconds)
             {
                 _failureReported = true;

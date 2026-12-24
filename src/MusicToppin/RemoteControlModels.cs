@@ -323,7 +323,7 @@ internal sealed class RemoteQueueEntry
 internal sealed class RemoteStateSnapshot
 {
     public bool LiveConnected;
-    public int LiveRoomId;
+    public long LiveRoomId;
     public int LiveStatus; // 0=未开播/未知, 1=直播中, 2=轮播
     public int DanmakuCount;
     public string LastResult = "";
