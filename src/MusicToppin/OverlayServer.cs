@@ -294,6 +294,7 @@ internal sealed class OverlayServer : IDisposable
     private int _activeVideoStreamWorkers;
     private readonly object _videoStreamThreadsLock = new object();
     private readonly HashSet<Thread> _videoStreamThreads = new HashSet<Thread>();
+    private readonly HashSet<TcpClient> _videoStreamClients = new HashSet<TcpClient>();
 
     internal void MarkVideoClientSeen(DateTime utcNow)
     {
@@ -447,15 +448,21 @@ internal sealed class OverlayServer : IDisposable
                 }
                 else if (path == "/video/stream")
                 {
+                    // 非法 BV 直接快速 400，不占流 worker 配额、不打活跃心跳
+                    if (!IsValidBvid(ExtractQueryValue(request.Path, "bvid")))
+                    {
+                        ProxyVideo(stream, request, null);
+                        return;
+                    }
+
                     int active = Interlocked.Increment(ref _activeVideoStreamWorkers);
-                    if (active > MaxConcurrentVideoStreamWorkers)
+                    if (active > MaxConcurrentVideoStreamWorkers || !_running)
                     {
                         Interlocked.Decrement(ref _activeVideoStreamWorkers);
                         WriteResponse(stream, "503 Service Unavailable", "text/plain; charset=utf-8", "too many video streams", includeBody);
                         return;
                     }
 
-                    streamHandedOff = true;
                     var reqSnapshot = request;
                     var sockStream = stream;
                     var sockClient = client;
@@ -464,19 +471,42 @@ internal sealed class OverlayServer : IDisposable
                         try
                         {
                             try { ProxyVideo(sockStream, reqSnapshot, sockClient.Client); } catch { }
-                            try { sockStream.Dispose(); } catch { }
-                            try { sockClient.Close(); } catch { }
                         }
                         finally
                         {
+                            try { sockStream.Dispose(); } catch { }
+                            try { sockClient.Close(); } catch { }
                             Interlocked.Decrement(ref _activeVideoStreamWorkers);
-                            lock (_videoStreamThreadsLock) { _videoStreamThreads.Remove(Thread.CurrentThread); }
+                            lock (_videoStreamThreadsLock)
+                            {
+                                _videoStreamThreads.Remove(Thread.CurrentThread);
+                                _videoStreamClients.Remove(sockClient);
+                            }
                         }
                     });
                     worker.IsBackground = true;
                     worker.Name = "MusicToppinVideoStream";
-                    lock (_videoStreamThreadsLock) { _videoStreamThreads.Add(worker); }
-                    worker.Start();
+                    try
+                    {
+                        lock (_videoStreamThreadsLock)
+                        {
+                            if (!_running) throw new ObjectDisposedException("OverlayServer");
+                            _videoStreamThreads.Add(worker);
+                            _videoStreamClients.Add(sockClient);
+                        }
+                        worker.Start();
+                        streamHandedOff = true; // Start 成功后才移交 socket 所有权（B-L6）
+                    }
+                    catch
+                    {
+                        lock (_videoStreamThreadsLock)
+                        {
+                            _videoStreamThreads.Remove(worker);
+                            _videoStreamClients.Remove(sockClient);
+                        }
+                        Interlocked.Decrement(ref _activeVideoStreamWorkers);
+                        throw;
+                    }
                     return;
                 }
                 else if (path == "/video")
@@ -2506,10 +2536,30 @@ var lastGlLyricKey='', lastOwLyricKey='';
         _listener = null;
 
         List<Thread> threads;
-        lock (_videoStreamThreadsLock) { threads = _videoStreamThreads.ToList(); }
+        List<TcpClient> clients;
+        lock (_videoStreamThreadsLock)
+        {
+            threads = _videoStreamThreads.ToList();
+            clients = _videoStreamClients.ToList();
+        }
+
+        // 主动关闭活跃流 socket，使 100ms 等待循环在下次醒来时立即感知退出；Join 用总预算而非逐个累加（B-M4）
+        foreach (var c in clients)
+        {
+            try { c.Close(); } catch { }
+        }
+
+        var sw = Stopwatch.StartNew();
         foreach (var t in threads)
         {
-            try { if (!t.Join(TimeSpan.FromMilliseconds(500))) { } } catch { }
+            var remain = 1500 - (int)sw.ElapsedMilliseconds;
+            if (remain <= 0) break;
+            try { t.Join(remain); } catch { }
+        }
+
+        foreach (var c in clients)
+        {
+            try { c.Dispose(); } catch { }
         }
     }
 }

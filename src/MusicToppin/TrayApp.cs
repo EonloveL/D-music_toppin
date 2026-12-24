@@ -7305,6 +7305,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             StartVideoPlayback(entry.Song);
             return true;
         }
+        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
+        {
+            Logger.Write("video audio: follow requested but no active /video client, fallback to app player audio");
+        }
 
         ResolvedSong fresh = null;
         try
