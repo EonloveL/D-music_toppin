@@ -67,6 +67,9 @@ internal sealed class OverlayState
     /// <summary>视频声音是否跟随视频（true = iframe 出声、音画同步；false = 静音，声音走应用播放器）。</summary>
     public bool VideoSound;
 
+    /// <summary>当前选择的视频小窗画质（16/32/64），供小窗回退播放器按同一省流档位请求。</summary>
+    public int VideoQuality = 64;
+
     /// <summary>视频重开标记：变一次就强制前端重建 iframe（用于「上一首」重播视频）。</summary>
     public int VideoNonce;
     public string PetEvent = "";
@@ -111,6 +114,7 @@ internal sealed class OverlayState
         AppendString(builder, "toast", Toast);
         AppendString(builder, "videoBvid", VideoBvid);
         builder.Append(",\"videoSound\":").Append(VideoSound ? "true" : "false");
+        builder.Append(",\"videoQuality\":").Append(VideoQuality);
         builder.Append(",\"videoNonce\":").Append(VideoNonce);
         AppendString(builder, "petEvent", PetEvent);
         AppendString(builder, "petEventText", PetEventText);
@@ -430,7 +434,8 @@ internal sealed class OverlayServer : IDisposable
 
                 if (path == "/state" || path == "/state.json")
                 {
-                    if (includeBody && string.Equals(ExtractQueryValue(request.Path, "from"), "video", StringComparison.OrdinalIgnoreCase))
+                    if (includeBody && (string.Equals(ExtractQueryValue(request.Path, "from"), "video", StringComparison.OrdinalIgnoreCase) ||
+                                        IsVideoPageReferer(request.Referer)))
                         MarkVideoClientSeen(DateTime.UtcNow);
                     body = CurrentStateJson();
                     contentType = "application/json; charset=utf-8";
@@ -458,7 +463,7 @@ internal sealed class OverlayServer : IDisposable
                     {
                         try
                         {
-                            try { ProxyVideo(sockStream, reqSnapshot); } catch { }
+                            try { ProxyVideo(sockStream, reqSnapshot, sockClient.Client); } catch { }
                             try { sockStream.Dispose(); } catch { }
                             try { sockClient.Close(); } catch { }
                         }
@@ -477,7 +482,7 @@ internal sealed class OverlayServer : IDisposable
                 else if (path == "/video")
                 {
                     if (includeBody) MarkVideoClientSeen(DateTime.UtcNow);
-                    body = VideoPage;
+                    body = GetVideoPageHtml();
                     contentType = "text/html; charset=utf-8";
                 }
                 else if (path == "/lyrics/state")
@@ -548,6 +553,7 @@ internal sealed class OverlayServer : IDisposable
 
     private static string ExtractQueryValue(string path, string name)
     {
+        if (string.IsNullOrEmpty(path)) return "";
         var index = path.IndexOf('?');
         if (index < 0) return "";
 
@@ -568,6 +574,11 @@ internal sealed class OverlayServer : IDisposable
 
     /// <summary>把 B 站 CDN 的 MP4 原样转发给页面（带 Referer / Range），页面只看到纯净画面，没有 B 站播放器 UI。</summary>
     private void ProxyVideo(Stream client, HttpRequestInfo request)
+    {
+        ProxyVideo(client, request, null);
+    }
+
+    private void ProxyVideo(Stream client, HttpRequestInfo request, System.Net.Sockets.Socket socket)
     {
         var bvid = ExtractQueryValue(request.Path, "bvid");
         if (string.IsNullOrWhiteSpace(bvid))
@@ -596,10 +607,13 @@ internal sealed class OverlayServer : IDisposable
 
         // 等解析出总长度（或失败/被取代）；下载本身在后台继续，页面可以先播已缓存的部分
         var wait = Stopwatch.StartNew();
-        while (!entry.Failed && !entry.Superseded && !entry.Complete && entry.Total <= 0 && wait.Elapsed < TimeSpan.FromSeconds(20))
+        while (!entry.Failed && !entry.Superseded && !entry.Complete && entry.Total <= 0 &&
+               wait.Elapsed < TimeSpan.FromSeconds(20) && !IsClientDisconnected(socket))
         {
             lock (entry.Gate) Monitor.Wait(entry.Gate, 100);
         }
+
+        if (IsClientDisconnected(socket)) return;
 
         if (entry.Failed || entry.Superseded)
         {
@@ -636,10 +650,12 @@ internal sealed class OverlayServer : IDisposable
         if (!isHead)
         {
             var minBuffer = Math.Min(total, 8L * 1024 * 1024);
-            while (!entry.Failed && !entry.Superseded && entry.Downloaded < minBuffer && wait.Elapsed < TimeSpan.FromSeconds(25))
+            while (!entry.Failed && !entry.Superseded && entry.Downloaded < minBuffer &&
+                   wait.Elapsed < TimeSpan.FromSeconds(25) && !IsClientDisconnected(socket))
             {
                 lock (entry.Gate) Monitor.Wait(entry.Gate, 100);
             }
+            if (IsClientDisconnected(socket)) return;
             if (entry.Failed || entry.Superseded)
             {
                 VideoCache.RemoveIfSame(bvid, entry);
@@ -688,7 +704,7 @@ internal sealed class OverlayServer : IDisposable
 
         if (isHead) return;
 
-        ServeCachedVideo(client, entry, file, start, end);
+        ServeCachedVideo(client, entry, file, start, end, socket);
     }
 
     private static FileStream OpenCacheFileWithRetry(VideoCacheEntry entry, TimeSpan timeout)
@@ -719,10 +735,15 @@ internal sealed class OverlayServer : IDisposable
     {
         var file = OpenCacheFileWithRetry(entry, TimeSpan.FromSeconds(5));
         if (file == null) return;
-        ServeCachedVideo(client, entry, file, start, end);
+        ServeCachedVideo(client, entry, file, start, end, null);
     }
 
     private static void ServeCachedVideo(Stream client, VideoCacheEntry entry, FileStream file, long start, long end)
+    {
+        ServeCachedVideo(client, entry, file, start, end, null);
+    }
+
+    private static void ServeCachedVideo(Stream client, VideoCacheEntry entry, FileStream file, long start, long end, System.Net.Sockets.Socket socket)
     {
         var buffer = new byte[64 * 1024];
         var deadline = Stopwatch.StartNew();
@@ -759,6 +780,7 @@ internal sealed class OverlayServer : IDisposable
                 }
                 else
                 {
+                    if (IsClientDisconnected(socket)) break;
                     lock (entry.Gate) Monitor.Wait(entry.Gate, 100);
                 }
             }
@@ -1038,6 +1060,7 @@ internal sealed class OverlayServer : IDisposable
         public string Path = "/";
         public string Host = "";
         public string Range = "";
+        public string Referer = "";
     }
 
     /// <summary>
@@ -1086,6 +1109,12 @@ internal sealed class OverlayServer : IDisposable
             if (line.StartsWith("Range:", StringComparison.OrdinalIgnoreCase))
             {
                 info.Range = line.Substring(6).Trim();
+                continue;
+            }
+
+            if (line.StartsWith("Referer:", StringComparison.OrdinalIgnoreCase))
+            {
+                info.Referer = line.Substring(8).Trim();
             }
         }
 
@@ -2249,7 +2278,32 @@ var lastGlLyricKey='', lastOwLyricKey='';
     /// </summary>
     /// <summary>测试用：主叠加层页面模板。</summary>
     internal static string PageHtml { get { return Page; } }
-    internal static string VideoPageHtml { get { return VideoPage; } }
+    internal static string VideoPageHtml { get { return GetVideoPageHtml(); } }
+
+    private static string GetVideoPageHtml()
+    {
+        return VideoPage.Replace("__VPV__", OverlayState.PageVersion.ToString());
+    }
+
+    /// <summary>识别来自 /video 小窗页本身的 /state 轮询 Referer（兼容升级后尚未刷新 HTML 的旧版 /video 页面）。</summary>
+    internal static bool IsVideoPageReferer(string referer)
+    {
+        if (string.IsNullOrWhiteSpace(referer)) return false;
+        Uri uri;
+        if (!Uri.TryCreate(referer, UriKind.Absolute, out uri)) return false;
+        if (!uri.IsLoopback) return false;
+        return string.Equals(uri.AbsolutePath, "/video", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsClientDisconnected(System.Net.Sockets.Socket socket)
+    {
+        if (socket == null) return false;
+        try
+        {
+            return socket.Poll(0, System.Net.Sockets.SelectMode.SelectRead) && socket.Available == 0;
+        }
+        catch { return true; }
+    }
 
     private const string CheckPage = @"<!DOCTYPE html>
 <html lang=""zh-CN"">
@@ -2320,9 +2374,28 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var stage=document.getElementById('stage');
   var player=document.getElementById('player');
   var fallback=document.getElementById('fallback');
+  var VIDEO_PAGE_VERSION=__VPV__;
   var current='';
   var currentBv='';
   var currentSound=true;
+  var currentVideoQn=64;
+  function checkPageVersion(st){
+    if(!st||!st.pageVersion) return false;
+    var mtPv=null; try{mtPv=sessionStorage.getItem('mt_video_pv');}catch(e){mtPv=null;}
+    var urlPv=null; try{urlPv=new URLSearchParams(location.search).get('vpv');}catch(e){urlPv=null;}
+    if(st.pageVersion!==VIDEO_PAGE_VERSION){
+      if(mtPv!==String(st.pageVersion)&&urlPv!==String(st.pageVersion)){
+        try{sessionStorage.setItem('mt_video_pv',String(st.pageVersion));}catch(e){}
+        var q=new URLSearchParams(location.search);
+        q.set('vpv',String(st.pageVersion));
+        q.set('t',String(Date.now()));
+        location.replace(location.pathname+'?'+q.toString());
+      }
+      return true;
+    }
+    if(mtPv!==String(st.pageVersion)){try{sessionStorage.setItem('mt_video_pv',String(st.pageVersion));}catch(e){}}
+    return false;
+  }
   function fitStage(){
     // 按视频真实宽高比缩放到浏览器源内，留白保持透明，避免 letterbox 黑边
     var vw=player.videoWidth||0, vh=player.videoHeight||0;
@@ -2353,7 +2426,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(!currentBv) return;
     resetStage();
     fallback.src='https://player.bilibili.com/player.html?bvid='+encodeURIComponent(currentBv)+
-      '&p=1&autoplay=1&muted='+(currentSound?'0':'1')+'&danmaku=0&high_quality=1&as_wide=1';
+      '&p=1&autoplay=1&muted='+(currentSound?'0':'1')+'&danmaku=0&high_quality='+(currentVideoQn>=64?'1':'0')+'&qn='+currentVideoQn+'&as_wide=1';
     fallback.style.display='block';
     player.style.display='none';
   }
@@ -2367,6 +2440,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
   player.addEventListener('canplay',clearStall);
   player.addEventListener('pause',clearStall);
   function apply(st){
+    if(st&&st.videoQuality) currentVideoQn=Number(st.videoQuality)||64;
+    if(checkPageVersion(st)) return;
     var bv=st.videoBvid||'';
     var sound=!!st.videoSound;
     var key=bv+(sound?'|1':'|0')+'|'+(st.videoNonce||0);

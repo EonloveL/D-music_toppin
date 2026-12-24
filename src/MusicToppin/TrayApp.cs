@@ -1700,6 +1700,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             };
 
             _videoFollowEffective = (_settings.VideoAudio == 1 && videoClientActive);
+            // 起播先把 _videoBvid 与声音标志推进叠加层快照，让小窗 <video> 与音频 PlayAsync 并行起步（减少懒加载画面滞后）
+            RefreshOverlaySnapshot();
             if (_videoFollowEffective)
             {
                 if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
@@ -5252,6 +5254,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         };
 
         _videoFollowEffective = (!string.IsNullOrEmpty(_videoBvid) && _settings.VideoAudio == 1 && videoClientActive);
+        if (!string.IsNullOrEmpty(_videoBvid)) RefreshOverlaySnapshot();
         if (_videoFollowEffective)
         {
             _resumeSeekSeconds = 0;
@@ -5456,6 +5459,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             ToastId = _toastId,
             VideoBvid = _videoBvid,
             VideoSound = _videoFollowEffective && !string.IsNullOrEmpty(_videoBvid),
+            VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality),
             VideoNonce = _videoNonce,
             PetEvent = _petEvent,
             PetEventText = _petEventText,

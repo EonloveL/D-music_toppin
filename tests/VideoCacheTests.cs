@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Threading;
 
@@ -92,6 +93,7 @@ namespace MusicToppin.Tests
             TestQualityAndUrlPure();
             TestCacheKeyAndBvidGuard();
             TestHeartbeatMonotonicAndTtl();
+            TestVideoUpgradeRefererAndFallback();
             TestToctouInFlightViewAndQueue();
             TestPriorityAndFailReferenceSafety();
         }
@@ -244,6 +246,79 @@ namespace MusicToppin.Tests
             {
                 server.Dispose();
             }
+        }
+
+        private static int RawHttpGetStatus(string urlPath, int port, string referer)
+        {
+            using (var tcp = new TcpClient())
+            {
+                tcp.Connect("127.0.0.1", port);
+                tcp.ReceiveTimeout = 3000;
+                var req = "GET " + urlPath + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n" +
+                          (string.IsNullOrEmpty(referer) ? "" : "Referer: " + referer + "\r\n") +
+                          "Connection: close\r\n\r\n";
+                var bytes = System.Text.Encoding.ASCII.GetBytes(req);
+                var s = tcp.GetStream();
+                s.Write(bytes, 0, bytes.Length);
+                var buf = new byte[2048];
+                int read = s.Read(buf, 0, buf.Length);
+                if (read <= 0) return 0;
+                var head = System.Text.Encoding.ASCII.GetString(buf, 0, read);
+                var parts = head.Split(' ');
+                int code;
+                return parts.Length > 1 && int.TryParse(parts[1], out code) ? code : 0;
+            }
+        }
+
+        private static void TestVideoUpgradeRefererAndFallback()
+        {
+            // 纯函数 Referer 判定矩阵
+            Check(OverlayServer.IsVideoPageReferer("http://127.0.0.1:59999/video") &&
+                  OverlayServer.IsVideoPageReferer("http://localhost:59999/video?pv=14"),
+                  "Referer 小窗判定：本机 /video（带不带 query）识别为 true");
+            Check(!OverlayServer.IsVideoPageReferer("http://127.0.0.1:59999/") &&
+                  !OverlayServer.IsVideoPageReferer("http://127.0.0.1:59999/index.html") &&
+                  !OverlayServer.IsVideoPageReferer("http://127.0.0.1:59999/videox") &&
+                  !OverlayServer.IsVideoPageReferer("http://evil.example.com/video") &&
+                  !OverlayServer.IsVideoPageReferer("") && !OverlayServer.IsVideoPageReferer(null),
+                  "Referer 小窗判定：主页 / /index.html /videox / 外部域名 / 空值全部 false");
+
+            // 真实回环 TCP HTTP：模拟 v1.12.0 旧版 /video 页面轮询 /state（不带 from=video，只带 Referer 为 /video）
+            using (var server = new OverlayServer(() => new OverlayState()))
+            {
+                int port;
+                var probe = new TcpListener(System.Net.IPAddress.Loopback, 0);
+                probe.Start(); port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+                bool started = server.Start(port);
+                bool okPort = started && server.Port == port && (port < 4681 || port > 4750);
+
+                var codeOld = RawHttpGetStatus("/state?t=123", port, "http://127.0.0.1:" + port + "/video");
+                bool activeOld = server.HasActiveVideoClient(DateTime.UtcNow);
+
+                using (var server2 = new OverlayServer(() => new OverlayState()))
+                {
+                    var p2 = new TcpListener(System.Net.IPAddress.Loopback, 0);
+                    p2.Start(); int port2 = ((System.Net.IPEndPoint)p2.LocalEndpoint).Port; p2.Stop();
+                    server2.Start(port2);
+                    RawHttpGetStatus("/state?t=123", port2, "http://127.0.0.1:" + port2 + "/");
+                    bool activeMain = server2.HasActiveVideoClient(DateTime.UtcNow);
+                    Check(okPort && codeOld == 200 && activeOld && !activeMain,
+                          "回环实测：旧版 /video 页面 Referer=/video 无 from 参数也恢复预取心跳，主页 Referer=/ 不误判",
+                          "started=" + started + " codeOld=" + codeOld + " activeOld=" + activeOld + " activeMain=" + activeMain);
+                }
+            }
+
+            // JSON 与 VideoPage 自刷新/回退画质参数
+            var st = new OverlayState { VideoQuality = 16, VideoBvid = "BV1xx411c7mD", VideoSound = false };
+            var parsed = Json.Parse(st.ToJson());
+            Check(parsed["videoQuality"] != null && parsed["videoQuality"].AsInt == 16,
+                  "OverlayState.ToJson 输出 videoQuality=16");
+            var html = OverlayServer.VideoPageHtml;
+            Check(!html.Contains("__VPV__") &&
+                  html.Contains("VIDEO_PAGE_VERSION=" + OverlayState.PageVersion) &&
+                  html.Contains("checkPageVersion") && html.Contains("mt_video_pv") &&
+                  html.Contains("high_quality='+(currentVideoQn>=64?'1':'0')+'&qn='"),
+                  "VideoPageHtml 注入页面版本常量、防重自刷新与回退画质参数");
         }
 
         private static void TestToctouInFlightViewAndQueue()
