@@ -6,7 +6,7 @@ using System.Text;
 
 namespace MusicToppin;
 
-/// <summary>一条已成功点播并解析的歌曲 / BV 视频历史记录（不含未命中弹幕与默认歌单）。</summary>
+/// <summary>一条入队的点歌请求历史记录（含成功起播与入队后未播成/被跳过；不含未命中弹幕与默认歌单）。</summary>
 internal sealed class RequestHistoryEntry
 {
     public string Title = "";
@@ -274,8 +274,16 @@ internal sealed class RequestHistoryStore
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 File.WriteAllText(tmp, Serialize(), new UTF8Encoding(false));
-                if (File.Exists(file)) File.Copy(tmp, file, true);
-                else File.Move(tmp, file);
+                // 同目录临时文件原子替换，避免覆盖到一半断电/崩溃把整本历史截断；File.Replace 不可用时退回覆盖复制
+                if (File.Exists(file))
+                {
+                    try { File.Replace(tmp, file, null); }
+                    catch { File.Copy(tmp, file, true); }
+                }
+                else
+                {
+                    File.Move(tmp, file);
+                }
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
                 return true;
             }

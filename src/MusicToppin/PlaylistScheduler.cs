@@ -13,6 +13,22 @@ internal enum PlaylistPlayMode
     TimeWeightedRandom = 2
 }
 
+/// <summary>默认歌单轮播模式默认值解析（纯逻辑，兼顾全新安装与老用户升级兼容）。</summary>
+internal static class PlaylistDefaults
+{
+    /// <summary>
+    /// 解析 PlaylistPlayMode：
+    /// - 注册表已有值（0/1/2）原样保留（老用户显式选择永不覆盖）；
+    /// - 键缺失时：已有其它配置的老用户升级保持顺序播放（兼容旧行为），
+    ///   全新安装/空注册表默认时间权重随机。
+    /// </summary>
+    public static int ResolvePlaylistMode(bool existingUserRegistry, int? storedValue)
+    {
+        if (storedValue.HasValue) return Math.Max(0, Math.Min(2, storedValue.Value));
+        return existingUserRegistry ? (int)PlaylistPlayMode.Sequential : (int)PlaylistPlayMode.TimeWeightedRandom;
+    }
+}
+
 internal sealed class PlaylistEntry
 {
     public PlaylistSource Source;
@@ -39,6 +55,7 @@ internal sealed class MultiPlaylistConfig
     public const string AllTargetKey = "all";
 
     public List<PlaylistEntry> Playlists { get; private set; } = new List<PlaylistEntry>();
+    /// <summary>构造默认顺序（旧单歌单迁移/旧配置兼容）；全新安装的默认值由 PlaylistDefaults.ResolvePlaylistMode 解析为时间权重随机。</summary>
     public PlaylistPlayMode PlayMode { get; set; } = PlaylistPlayMode.Sequential;
     public bool ScheduleEnabled { get; set; }
     public List<PlaylistScheduleRule> ScheduleRules { get; private set; } = new List<PlaylistScheduleRule>();
@@ -581,13 +598,20 @@ internal sealed class PlaylistTrackSelector
 
     public void ClearAllTracks()
     {
+        // 歌单刷新/重新保存时只清曲目缓存与游标，保留跨歌单的 LastPlayed 衰减记忆（按平台:ID 键，最多 1000 条），
+        // 否则仅编辑歌单配置就会把刚播过的歌全部重置成「未播过」。
         _tracksByPlaylist.Clear();
         _loadedPlaylistKeys.Clear();
         _seqCursorByTarget.Clear();
         _recentShuffleKeys.Clear();
-        _lastPlayedAtByTrack.Clear();
         _lockedNext = null;
         ResetCircuit();
+    }
+
+    /// <summary>显式清空 LastPlayed 衰减记忆（仅用于调试/测试；正常刷新歌单不清空）。</summary>
+    public void ClearLastPlayedHistory()
+    {
+        _lastPlayedAtByTrack.Clear();
     }
 
     public void InvalidatePreview()
@@ -696,7 +720,8 @@ internal sealed class PlaylistTrackSelector
             {
                 RememberShuffleKey(next.TrackKey, BuildPool(cfg, next.TargetKey).Count);
             }
-            RecordLastPlayed(next.TrackKey, localNow);
+            // 注意：LastPlayed 不在这里记录——选中候选不代表实际起播成功（可能取流失败/被抢占），
+            // 由 TrayApp 在 PlayAsync 成功且 generation 未变后调用 RecordLastPlayed 落盘。
             return next;
         }
 
@@ -713,7 +738,7 @@ internal sealed class PlaylistTrackSelector
             _seqCursorByTarget[picked.TargetKey] = (picked.PoolIndex + 1) % fullPool.Count;
         else if (cfg.PlayMode == PlaylistPlayMode.Shuffle)
             RememberShuffleKey(picked.TrackKey, fullPool.Count);
-        RecordLastPlayed(picked.TrackKey, localNow);
+        // 同上：只在 TrayApp 实际起播成功后记录 LastPlayed，失败候选不污染最近播放表
         return picked;
     }
 

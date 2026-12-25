@@ -95,6 +95,22 @@ namespace MusicToppin.Tests
                           richSnap.CurrentSuperChatId == 900099 && richSnap.CurrentIsLocalTest &&
                           Math.Abs(richSnap.CurrentPositionSeconds - 33.25) < 0.01,
                 "队列往返：新 9 段 item（含 scId/localTest）与 12 段 current 完整还原且保留原字段");
+            TestRun.Check(richSnap.ItemPriorityTiers.Count == 3 && richSnap.ItemPriorityTiers[0] == QueueItem.PrioritySuperChat &&
+                          richSnap.ItemPriorityTiers[1] == 0 && richSnap.ItemPriorityTiers[2] == QueueItem.PrioritySuperChat &&
+                          richSnap.ItemPinnedFlags[0] && !richSnap.ItemPinnedFlags[1] && richSnap.ItemPinnedFlags[2],
+                "队列兼容：未传 tier 列表时旧 SC 推导为插队+置顶，普通项为 0/非置顶");
+
+            // 新 11 段 item：送礼/SC 插队层级与显式置顶区分往返
+            var tierList = new List<int> { QueueItem.PriorityGift, QueueItem.PrioritySuperChat, 0 };
+            var pinList = new List<bool> { false, true, false };
+            var tiersEncoded = QueuePersistence.Encode(requests, savedAt, current, 33.25,
+                scIds, localFlags, 900099, true, tierList, pinList);
+            var tiersSnap = QueuePersistence.Decode(tiersEncoded);
+            TestRun.Check(tiersSnap != null && tiersSnap.ItemPriorityTiers.Count == 3 && tiersSnap.ItemPinnedFlags.Count == 3 &&
+                          tiersSnap.ItemPriorityTiers[0] == QueueItem.PriorityGift && !tiersSnap.ItemPinnedFlags[0] &&
+                          tiersSnap.ItemPriorityTiers[1] == QueueItem.PrioritySuperChat && tiersSnap.ItemPinnedFlags[1] &&
+                          tiersSnap.ItemPriorityTiers[2] == 0 && !tiersSnap.ItemPinnedFlags[2],
+                "队列往返：热更新快照完整保留送礼插队层级（不置顶）与 SC 置顶标记");
 
             // 混合旧行与新行、非法 scId 降级 0
             var b64q = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("旧行"));

@@ -774,6 +774,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _killDetector.Hit += OnKillDetected;
         _queue.Changed += () => _ui.Post(_ =>
         {
+            SweepGiftPriorityItems();
             RefreshOverlaySnapshot();
             if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Reload();
             if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.ReloadQueue();
@@ -1000,6 +1001,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _itemSuperChatRequest;
     private ToolStripMenuItem _itemGiftPriority;
     private readonly GiftPriorityTracker _giftPriority = new GiftPriorityTracker();
+    private readonly List<QueueItem> _giftPriorityPendingItems = new List<QueueItem>();
     private ToolStripMenuItem _defaultPlaylistMenu;
     private ToolStripMenuItem _defaultPlaylistStatus;
     private ToolStripMenuItem _defaultPlaylistToggle;
@@ -1627,6 +1629,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         var requests = new System.Collections.Generic.List<SongRequest>();
         var itemScIds = new System.Collections.Generic.List<long>();
         var itemLocalFlags = new System.Collections.Generic.List<bool>();
+        var itemPriorityTiers = new System.Collections.Generic.List<int>();
+        var itemPinnedFlags = new System.Collections.Generic.List<bool>();
         // 只保存还没播的待播队列：队列满 20 首时不会丢掉任何一首
         foreach (var item in _queue.Items)
         {
@@ -1635,6 +1639,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 requests.Add(item.Request);
                 itemScIds.Add(item.SourceSuperChatId);
                 itemLocalFlags.Add(item.IsLocalTestRequest);
+                itemPriorityTiers.Add(item.PriorityTier);
+                itemPinnedFlags.Add(item.Pinned);
             }
         }
         var current = BuildResumeRequest();
@@ -1644,7 +1650,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         var currentScId = currentQueueItem != null ? currentQueueItem.SourceSuperChatId : 0;
         var currentLocalFlag = currentQueueItem != null && currentQueueItem.IsLocalTestRequest;
         var position = HasOwnPlayback && _latest.HasSession ? Math.Max(0, _latest.Position.TotalSeconds) : 0;
-        var saved = QueuePersistence.Save(requests, current, position, itemScIds, itemLocalFlags, currentScId, currentLocalFlag);
+        var saved = QueuePersistence.Save(requests, current, position, itemScIds, itemLocalFlags, currentScId, currentLocalFlag,
+            itemPriorityTiers, itemPinnedFlags);
         Logger.Write("update queue " + (saved ? "saved: " : "save failed: ") + requests.Count + " pending" +
                      (current == null ? "" : " + current " + current.Query + " @" + position.ToString("0.0") + "s"));
         if (!saved) ShowOverlayToast("点歌队列保存失败，更新后可能无法恢复待播歌曲");
@@ -1699,10 +1706,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 result.Item.SkipBlacklistCheck = true; // 升级恢复队列豁免黑名单
                 result.Item.SourceSuperChatId = i < snapshot.ItemSuperChatIds.Count ? snapshot.ItemSuperChatIds[i] : 0;
-                if (result.Item.SourceSuperChatId != 0)
+                result.Item.PriorityTier = i < snapshot.ItemPriorityTiers.Count ? snapshot.ItemPriorityTiers[i] : 0;
+                result.Item.Pinned = i < snapshot.ItemPinnedFlags.Count && snapshot.ItemPinnedFlags[i];
+                if (result.Item.PriorityTier == QueueItem.PriorityGift && result.Item.SourceSuperChatId == 0)
                 {
-                    result.Item.PriorityTier = QueueItem.PrioritySuperChat;
-                    result.Item.Pinned = true;
+                    // 送礼插队项在热更新前已消费过资格：恢复后保持插队层级，若后续未播成被移除仍可凭同场次 epoch 退还
+                    result.Item.UsedGiftPriority = true;
+                    result.Item.GiftPriorityUid = result.Item.Request != null ? result.Item.Request.RequesterUid : 0;
+                    result.Item.GiftPriorityUserName = result.Item.Requester ?? "";
+                    result.Item.GiftPriorityEpoch = _giftPriority.CurrentEpoch;
+                    _giftPriorityPendingItems.Add(result.Item);
                 }
                 result.Item.IsLocalTestRequest = i < snapshot.ItemLocalTestFlags.Count && snapshot.ItemLocalTestFlags[i];
                 restored++;
@@ -1949,7 +1962,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             np.NextArtist = forward.Song.Artist;
             np.QueueCount = 1;
         }
-        else if (_settings.DefaultPlaylistEnabled && HasAnyDefaultPlaylist())
+        else if (_settings.DefaultPlaylistEnabled && HasAnyDefaultPlaylist() && !_outroMode)
         {
             var peek = _playlistSelector.PeekNext(_playlistConfig, DateTime.Now);
             if (peek != null && peek.Track != null)
@@ -2321,16 +2334,18 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(new ToolStripMenuItem("自由调节（0%–200%）…", null, (_, _) =>
         {
-            var currentEff = VideoVolumePolicy.ResolveEffectivePercent(_settings.VideoVolume, _settings.PlayerVolume);
+            var initialSetting = _settings.VideoVolume;
+            var currentEff = VideoVolumePolicy.ResolveEffectivePercent(initialSetting, _settings.PlayerVolume);
             using (var dialog = new VolumeDialog(
                 "视频点播（BV）音量 · Music Toppin",
                 "视频点播（BV）音量",
-                "仅作用于 B 站 BV 视频点播；超过 100% 启用软限幅软件增益",
+                "仅作用于 B 站 BV 视频点播；超过 100% 为带软限幅保护的增益",
                 currentEff,
                 VideoVolumePolicy.MaxPercent,
                 ApplyVideoVolume,
                 SetVideoVolume,
-                onResetToFollow: () => SetVideoVolume(VideoVolumePolicy.FollowPlayerVolume)))
+                onResetToFollow: () => SetVideoVolume(VideoVolumePolicy.FollowPlayerVolume),
+                onCancelUnchanged: () => ApplyVideoVolume(initialSetting)))
             {
                 dialog.ShowDialog(_hud);
             }
@@ -2616,9 +2631,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
             var tmp = path + ".tmp";
-            File.WriteAllText(tmp, _playlistSelector.SerializeLastPlayed());
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(tmp, path);
+            File.WriteAllText(tmp, _playlistSelector.SerializeLastPlayed(), new System.Text.UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
         }
         catch { }
     }
@@ -3202,6 +3217,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 if (generation != _playGeneration) return;
                 if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
                 _ownPlayedCount++;
+                _playlistSelector.RecordLastPlayed(PlaylistTrackSelector.TrackKeyFor(track), DateTime.Now);
                 _playlistSelector.RecordSuccess();
                 SavePlaylistLastPlayed();
                 _defaultPlaylistPauseUntil = DateTime.MinValue;
@@ -3257,6 +3273,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (_queue.Count > 0)
         {
             StartNextQueuedSong();
+            return;
+        }
+
+        // 下播感谢模式：停接新单，剩余待播队列播完后收尾，不自动续播新的默认歌单曲目
+        if (_outroMode)
+        {
+            if (_service != null) _service.SetOwnPlayback(null);
+            RefreshOverlaySnapshot();
             return;
         }
 
@@ -4190,11 +4214,69 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private void ToggleGiftPriority()
     {
         _settings.GiftPriorityEnabled = !_settings.GiftPriorityEnabled;
+        if (!_settings.GiftPriorityEnabled)
+        {
+            // 关闭时同时作废本场已累积但未消费的资格，重新开启后只认新收到的付费礼物/上舰
+            _giftPriority.Reset();
+            _giftPriorityPendingItems.Clear();
+        }
         _settings.Save();
         if (_itemGiftPriority != null) _itemGiftPriority.Checked = _settings.GiftPriorityEnabled;
         ShowToast(_settings.GiftPriorityEnabled
-            ? "已开启：本场送礼 / 上舰观众下一次点歌自动插队"
+            ? "已开启：本场付费礼物 / 上舰观众下一次点歌自动插队"
             : "已关闭：送礼观众点歌按普通队列顺序播放");
+    }
+
+    private void MarkGiftPriorityUsed(QueueItem item, DanmakuMessage message)
+    {
+        if (item == null) return;
+        item.UsedGiftPriority = true;
+        item.GiftPriorityUid = message != null ? message.Uid : 0;
+        item.GiftPriorityUserName = message != null ? (message.UserName ?? "") : "";
+        item.GiftPriorityEpoch = _giftPriority.CurrentEpoch;
+        if (!_giftPriorityPendingItems.Contains(item)) _giftPriorityPendingItems.Add(item);
+    }
+
+    /// <summary>歌曲实际起播成功：送礼插队资格正式核销，不再参与后续退款。</summary>
+    private void ConfirmGiftPriorityItem(QueueItem item)
+    {
+        if (item == null) return;
+        item.UsedGiftPriority = false;
+        _giftPriorityPendingItems.Remove(item);
+    }
+
+    /// <summary>幂等退还送礼插队资格（同一场次 epoch 内才恢复；已被核销或跨场次则仅清理追踪）。</summary>
+    private void RefundGiftPriorityIfUsed(QueueItem item)
+    {
+        if (item == null || !item.UsedGiftPriority) return;
+        item.UsedGiftPriority = false;
+        _giftPriorityPendingItems.Remove(item);
+        _giftPriority.Refund(item.GiftPriorityUid, item.GiftPriorityUserName, item.GiftPriorityEpoch);
+    }
+
+    /// <summary>扫描已被移出待播且不再是当前项的送礼插队项（队列管理窗/直播台/遥控/清空/撤回等路径统一兜底退还）。</summary>
+    private void SweepGiftPriorityItems()
+    {
+        if (_giftPriorityPendingItems.Count == 0) return;
+        var current = _queue.Current;
+        var items = _queue.Items;
+        for (var i = _giftPriorityPendingItems.Count - 1; i >= 0; i--)
+        {
+            var item = _giftPriorityPendingItems[i];
+            if (item == null)
+            {
+                _giftPriorityPendingItems.RemoveAt(i);
+                continue;
+            }
+            if (ReferenceEquals(current, item)) continue;
+            var stillPending = false;
+            for (var j = 0; j < items.Count; j++)
+            {
+                if (ReferenceEquals(items[j], item)) { stillPending = true; break; }
+            }
+            if (stillPending) continue;
+            RefundGiftPriorityIfUsed(item);
+        }
     }
 
     /// <summary>给观众看的一次性提示（叠加层网页顶部弹 4.5 秒），不影响主播的画面和键鼠。</summary>
@@ -4648,6 +4730,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _danmaku.FollowReceived += OnDanmakuFollow;
         _danmaku.SuperChatReceived += OnDanmakuSuperChat;
             _danmaku.ViewerActive += (uid, name) => _viewerPresence.Observe(uid, name, DateTime.UtcNow);
+            _danmaku.LiveEnded += () =>
+            {
+                // 本场直播结束（下播/准备中）：作废本场未消费送礼插队资格并推进 epoch，隔场不残留
+                _giftPriority.Reset();
+                _ui.Post(_ => _giftPriorityPendingItems.Clear(), null);
+                Logger.Write("danmaku live ended: gift priority reset");
+            };
             _danmaku.ConnectionChanged += connected => _ui.Post(_ => OnLiveConnectionChanged(connected), null);
             _danmaku.StatusChanged += status =>
             {
@@ -5051,6 +5140,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 Requester = it.Requester,
                 Platform = it.Platform,
                 Pinned = it.Pinned,
+                PriorityTier = it.PriorityTier,
                 Resolving = !it.Resolved && string.IsNullOrWhiteSpace(it.Title)
             });
         }
@@ -5581,6 +5671,59 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
     }
 
+    /// <summary>入队成功即记录点歌历史（含之后未播成/被跳过/被拒的请求），供主播追溯并一键拉黑。</summary>
+    private void RecordEnqueuedRequestHistory(QueueItem item)
+    {
+        if (item == null || item.Request == null || item.HistoryEntry != null) return;
+        try
+        {
+            var req = item.Request;
+            var entry = _requestHistory.Record(
+                string.IsNullOrWhiteSpace(req.Query) ? "" : req.Query.Trim(),
+                "",
+                req.SourceLabel ?? "",
+                req.IsId ? (req.Query ?? "").Trim() : "",
+                req.Requester ?? "",
+                DateTime.UtcNow,
+                req.IsVideo);
+            if (entry == null) return;
+            item.HistoryEntry = entry;
+            _requestHistory.SaveToFile();
+            _requestHistoryForm?.Reload();
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("request history record: " + ex.Message);
+        }
+    }
+
+    /// <summary>预览/正式解析后回填历史条目的真实歌名、歌手、平台与精确 ID/BV 号。</summary>
+    private void UpdateRequestHistoryMetadata(QueueItem item, string title, string artist, string platform, string trackId, bool isVideo)
+    {
+        var entry = item != null ? item.HistoryEntry : null;
+        if (entry == null) return;
+        var newTitle = (title ?? "").Trim();
+        var newArtist = (artist ?? "").Trim();
+        var newPlatform = (platform ?? "").Trim();
+        var newTrackId = (trackId ?? "").Trim();
+        var changed = false;
+        if (newTitle.Length > 0 && !string.Equals(entry.Title, newTitle, StringComparison.Ordinal)) { entry.Title = newTitle; changed = true; }
+        if (!string.Equals(entry.Artist, newArtist, StringComparison.Ordinal)) { entry.Artist = newArtist; changed = true; }
+        if (newPlatform.Length > 0 && !string.Equals(entry.Platform, newPlatform, StringComparison.Ordinal)) { entry.Platform = newPlatform; changed = true; }
+        if (newTrackId.Length > 0 && !string.Equals(entry.TrackId, newTrackId, StringComparison.Ordinal)) { entry.TrackId = newTrackId; changed = true; }
+        if (entry.IsVideo != isVideo) { entry.IsVideo = isVideo; changed = true; }
+        if (!changed) return;
+        try
+        {
+            _requestHistory.SaveToFile();
+            _requestHistoryForm?.Reload();
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("request history update: " + ex.Message);
+        }
+    }
+
     private void ShowRequestHistoryForm()
     {
         if (_requestHistoryForm != null && !_requestHistoryForm.IsDisposed)
@@ -5984,7 +6127,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private void OnDanmakuGift(DanmakuGift gift)
     {
         if (_exiting || gift == null) return;
-        _giftPriority.RecordGift(gift.Uid, gift.UserName);
+        // 仅付费礼物 / 上舰记入送礼插队资格（免费银瓜子礼物、price<=0 或缺少价格信息的包不算）
+        if (_settings.GiftPriorityEnabled && gift.IsPaidGift)
+            _giftPriority.RecordGift(gift.Uid, gift.UserName);
 
         var text = gift.Kind == "up"
             ? (string.IsNullOrEmpty(gift.UserName) ? "有人上舰" : gift.UserName + " 上舰")
@@ -6139,13 +6284,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         result.Item.SourceSuperChatId = sc.Id;
-        var priorityPos = _queue.InsertByPriority(result.Item.Id, QueueItem.PrioritySuperChat, pinned: true);
+        RecordEnqueuedRequestHistory(result.Item);
+        // 所有 SC 点歌自动进入 SC 插队层（同级 FIFO）；只有原文显式含「置顶」才保留 📌 置顶标记
+        var priorityPos = _queue.InsertByPriority(result.Item.Id, QueueItem.PrioritySuperChat, pinned: pin);
 
-        item.Pinned = true;
+        item.Pinned = pin;
+        item.PriorityTier = QueueItem.PrioritySuperChat;
         item.Song = result.Item.DisplayName;
         var position = priorityPos > 0 ? priorityPos : result.Position;
-        var message = position == 1
-            ? "付费留言已插队置顶：" + item.Song
+        var message = pin && position == 1
+            ? "付费留言已置顶点歌：" + item.Song
             : "付费留言已插队（第 " + position + " 位）：" + item.Song;
 
         _lastRequestResult = message;
@@ -6289,12 +6437,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (result.Accepted)
         {
             result.Item.IsLocalTestRequest = message.IsLocalTest;
+            RecordEnqueuedRequestHistory(result.Item);
             var giftJump = !message.IsLocalTest && _settings.GiftPriorityEnabled &&
                            _giftPriority.TryConsume(message.Uid, message.UserName);
             var position = result.Position;
             if (giftJump)
             {
-                var pos = _queue.InsertByPriority(result.Item.Id, QueueItem.PriorityGift, pinned: true);
+                MarkGiftPriorityUsed(result.Item, message);
+                var pos = _queue.InsertByPriority(result.Item.Id, QueueItem.PriorityGift, pinned: false);
                 if (pos > 0) position = pos;
             }
             _lastRequestResult = (giftJump ? "送礼插队（第 " : "已入队（第 ") + position + " 位）：" + request.SourceLabel + " " + request.Query;
@@ -6626,6 +6776,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void UpdateQueueMenu()
     {
+        SweepGiftPriorityItems();
         if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.ReloadQueue();
         if (_itemQueueNext == null) return;
 
@@ -6661,7 +6812,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             foreach (var item in _queue.Items.Take(10))
             {
                 var position = index;
-                var text = (item.Pinned ? "📌 " : "") + position + ". " + item.DisplayName +
+                var text = (item.Pinned ? "📌 " : (item.PriorityTier > 0 ? "⚡ " : "")) + position + ". " + item.DisplayName +
                            (string.IsNullOrWhiteSpace(item.Requester) ? "" : "  ·  " + item.Requester);
                 var songItem = new ToolStripMenuItem(text);
 
@@ -6746,11 +6897,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (generation != _playGeneration)
         {
             Logger.Write("queue resolve: stale (generation " + generation + " != " + _playGeneration + "), discard");
+            RefundGiftPriorityIfUsed(item);
             return;
         }
 
         if (song == null)
         {
+            RefundGiftPriorityIfUsed(item);
             var label = item.Request != null ? item.Request.SourceLabel : "";
             if (label == "自动" || label == "未知来源") label = "";
             if (string.IsNullOrWhiteSpace(label) && !string.IsNullOrWhiteSpace(item.Platform) && item.Platform != "自动") label = item.Platform;
@@ -6774,6 +6927,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         item.ApplyResolved(song);
+        var resolvedHistoryVideo = item.Request != null && item.Request.IsVideo;
+        var resolvedHistoryId = !string.IsNullOrWhiteSpace(song.TrackId)
+            ? song.TrackId
+            : (resolvedHistoryVideo ? ExtractVideoBvid(item, song) : "");
+        UpdateRequestHistoryMetadata(item, song.Title, song.Artist, song.SourceLabel, resolvedHistoryId, resolvedHistoryVideo);
 
         // 第二道防线（起播前终检）：按真实歌名、歌手、平台 ID 再核对一次黑名单
         if (_settings.BlacklistEnabled && IsQueueItemBlacklisted(item, song))
@@ -6781,6 +6939,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var blHit = _blacklist.MatchResolved(song.Title, song.Artist, song.SourceLabel, song.TrackId);
             var reason = SongBlacklist.FormatRejectMessage(blHit);
             HandleBlacklistedQueueItemFeedback(item, reason, "preplay");
+            RefundGiftPriorityIfUsed(item);
             _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
             _playingFromQueue = false;
@@ -6793,6 +6952,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (IsQueueItemDurationBlocked(item, song.Duration))
         {
             HandleDurationRejectedQueueItem(item, song.Duration, "preplay");
+            RefundGiftPriorityIfUsed(item);
             _resumeSeekSeconds = 0;
             _queue.ReleaseRejectedItem(item);
             _playingFromQueue = false;
@@ -6809,6 +6969,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _lastRequestResult = "本地文件不存在，已跳过：" + song.Title;
             Logger.Write("queue skip missing local: " + song.LocalPath);
             ShowOverlayToast("本地文件已移动或删除，跳过：" + song.Title);
+            RefundGiftPriorityIfUsed(item);
             _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
             _playingFromQueue = false;
@@ -6825,6 +6986,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                          ") | " + item.DisplayName);
             ShowOverlayToast("点歌人不在直播间，跳过：" + item.DisplayName);
             LiveNotify("点歌人不在直播间，跳过", item.Requester + "：" + item.DisplayName, ToolTipIcon.Info);
+            RefundGiftPriorityIfUsed(item);
             _resumeSeekSeconds = 0;
             _queue.ClearCurrent();
             _playingFromQueue = false;
@@ -6851,7 +7013,6 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             QueueItem = item,
             Bvid = _videoBvid
         };
-        RecordRequestHistory(song, item.Requester, !string.IsNullOrEmpty(_videoBvid), _videoBvid);
 
         _videoFollowEffective = (!string.IsNullOrEmpty(_videoBvid) && _settings.VideoAudio == 1 && videoClientActive);
         if (!string.IsNullOrEmpty(_videoBvid)) RefreshOverlaySnapshot();
@@ -6859,6 +7020,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _resumeSeekSeconds = 0;
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
+            ConfirmGiftPriorityItem(item);
             _ownPlayedCount++;
             StartVideoPlayback(song);
             return;
@@ -6876,6 +7038,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (generation != _playGeneration) return;
             await ApplyResumeSeekAsync(song);
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
+            ConfirmGiftPriorityItem(item);
             _ownPlayedCount++;
             PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
             Logger.Write("queue play: " + song.Title + (string.IsNullOrEmpty(song.Artist) ? "" : " - " + song.Artist));
@@ -6886,6 +7049,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         catch (Exception ex)
         {
             _resumeSeekSeconds = 0;
+            RefundGiftPriorityIfUsed(item);
             Logger.Write("queue play failed: " + ex.Message);
             _lastRequestResult = "播放失败：" + song.Title + "（" + ex.Message + "）";
             LiveNotify("Music Toppin", ex.Message, ToolTipIcon.Warning);
@@ -6952,6 +7116,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             // 与正式解析同在 UI 线程执行：迟到的预览绝不能覆盖已正式解析/正在播放的 QueueItem 元数据
             var previewApplied = item.ApplyPreview(previewTitle, previewArtist, previewLabel, previewId);
+            if (previewApplied)
+                UpdateRequestHistoryMetadata(item, previewTitle, previewArtist, previewLabel, previewId, item.Request != null && item.Request.IsVideo);
 
             // 第二道防线（预览阶段剔除）：仅对网易云数字 IsId（Preview 与 Resolve 指向同一唯一歌曲 ID，无多候选误删风险）提前剔除；
             // 普通关键词多候选（预览取候选1而正式解析会跳过无版权候选取候选2）不在这里不可逆删除，统一交给起播前终检精准拦截（绝不出声）。
@@ -6965,6 +7131,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 if (pos > 0)
                 {
                     _queue.RemoveAt(pos);
+                    RefundGiftPriorityIfUsed(item);
                     HandleBlacklistedQueueItemFeedback(item, reason, "preview-id");
                     UpdateQueueMenu();
                     return;
@@ -6987,6 +7154,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 {
                     if (!string.IsNullOrWhiteSpace(previewTitle)) item.Title = previewTitle;
                     _queue.ReleaseRejectedItem(item);
+                    RefundGiftPriorityIfUsed(item);
                     HandleDurationRejectedQueueItem(item, previewDuration, "preview");
                     if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Reload();
                     return;
@@ -7170,7 +7338,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             VideoBvid = _videoBvid,
             VideoSound = _videoFollowEffective && !string.IsNullOrEmpty(_videoBvid),
             VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality),
-            VideoVolume = VideoVolumePolicy.ResolveEffectivePercent(_settings.VideoVolume, _settings.PlayerVolume),
+            VideoVolume = VideoVolumePolicy.ResolveOverlayPercent(_settings.VideoVolume, _settings.PlayerVolume,
+                _videoFollowEffective && !string.IsNullOrEmpty(_videoBvid)),
             VideoNonce = _videoNonce,
             PetEvent = _petEvent,
             PetEventText = _petEventText,
@@ -7782,7 +7951,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 Title = row.Title,
                 Requester = row.Requester,
                 Platform = row.Platform,
-                Pinned = row.Pinned
+                Pinned = row.Pinned,
+                PriorityTier = row.PriorityTier
             });
         }
         return list;
@@ -9121,7 +9291,15 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             entry.Started = true;
             _ownPlayedCount++;
             PushOwnState(entry.Song, new PlaybackState { Playing = true, Duration = entry.Song.Duration });
-            if (entry.Kind == OwnKind.DefaultPlaylist) _defaultPlaylistFailStreak = 0;
+            if (entry.Kind == OwnKind.DefaultPlaylist)
+            {
+                _defaultPlaylistFailStreak = 0;
+                if (entry.Track != null)
+                {
+                    _playlistSelector.RecordLastPlayed(PlaylistTrackSelector.TrackKeyFor(entry.Track), DateTime.Now);
+                    SavePlaylistLastPlayed();
+                }
+            }
             Logger.Write((goingBack ? "previous" : "forward") + " play: " + entry.Song.Title +
                          (string.IsNullOrEmpty(entry.Song.Artist) ? "" : " - " + entry.Song.Artist));
         }
@@ -9173,11 +9351,22 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (_player != null && _player.Current != null)
         {
-            _ = _player.RewindAsync(RefreshOwnAudioForRewindAsync);
+            _ = RewindAndTrackLastPlayedAsync();
             return;
         }
 
         Logger.Write("restart current: no own playback");
+    }
+
+    private async Task RewindAndTrackLastPlayedAsync()
+    {
+        var entry = _currentOwnEntry;
+        await _player.RewindAsync(RefreshOwnAudioForRewindAsync);
+        if (entry != null && entry.Kind == OwnKind.DefaultPlaylist && entry.Track != null && ReferenceEquals(entry, _currentOwnEntry))
+        {
+            _playlistSelector.RecordLastPlayed(PlaylistTrackSelector.TrackKeyFor(entry.Track), DateTime.Now);
+            SavePlaylistLastPlayed();
+        }
     }
 
     private void RestartVideo()

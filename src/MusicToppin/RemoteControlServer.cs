@@ -1324,7 +1324,7 @@ internal sealed class RemoteControlServer : IDisposable
           row.className = 'qitem';
           var nm = document.createElement('div');
           nm.className = 'qname';
-          nm.textContent = item.index + '. ' + (item.pinned ? '📌 ' : '') + (item.name || '');
+          nm.textContent = item.index + '. ' + (item.pinned ? '📌 ' : (item.priorityTier > 0 ? '⚡ ' : '')) + (item.name || '');
           var sb = document.createElement('div');
           sb.className = 'qsub';
           var parts = [];

@@ -19,6 +19,12 @@ namespace MusicToppin.Tests
             TestRun.Check(VideoVolumePolicy.ResolveEffectivePercent(0, 80) == 0, "resolve: 独立静音不受点歌音量影响");
             TestRun.Check(VideoVolumePolicy.ResolveEffectivePercent(160, 40) == 160, "resolve: 独立 160% 增益生效");
 
+            // 叠加层 /video 小窗：跟随视频自出声且缺省跟随时保持 100%（不因升级变小），显式独立音量生效
+            TestRun.Check(VideoVolumePolicy.ResolveOverlayPercent(-1, 60, true) == 100, "overlay: 跟随视频缺省 -1 保持小窗 100%");
+            TestRun.Check(VideoVolumePolicy.ResolveOverlayPercent(-1, 60, false) == 60, "overlay: 应用播放器路径跟随点歌音量 60");
+            TestRun.Check(VideoVolumePolicy.ResolveOverlayPercent(150, 60, true) == 150, "overlay: 独立 150% 在跟随视频路径也生效");
+            TestRun.Check(VideoVolumePolicy.ResolveOverlayPercent(0, 60, true) == 0, "overlay: 独立静音在跟随视频路径生效");
+
             TestRun.Check(!VideoVolumePolicy.NeedsWebAudioGain(100) && VideoVolumePolicy.NeedsWebAudioGain(101), "gain: 仅 >100% 启用软件增益");
 
             TestRun.Check(VideoVolumePolicy.IsBilibiliTrack(null, "BV1xx411c7mD"), "isBili: 有 videoBvid 即为 B 站");
@@ -38,10 +44,23 @@ namespace MusicToppin.Tests
             TestRun.Check(PlayerAudioRouting.ShouldReloadForRewind(true, true, true, false), "rewind: 均衡+增益切纯增益需要换路");
             TestRun.Check(!PlayerAudioRouting.ShouldReloadForRewind(true, false, true, false), "rewind: 路由与压限状态一致直接 seek");
 
+            // 播放中调音量跨阈值换路判定
+            TestRun.Check(PlayerAudioRouting.ShouldSwitchRouteForVolume(false, false, 1.5f), "volume route: 直连播放大到 >100% 需要换到纯增益");
+            TestRun.Check(!PlayerAudioRouting.ShouldSwitchRouteForVolume(false, false, 0.6f), "volume route: 直连播放内 <=100% 不换路");
+            TestRun.Check(PlayerAudioRouting.ShouldSwitchRouteForVolume(true, false, 0.5f), "volume route: 纯增益降回 <=100% 需要换回直连");
+            TestRun.Check(!PlayerAudioRouting.ShouldSwitchRouteForVolume(true, false, 1.6f), "volume route: 纯增益内继续调高不换路");
+            TestRun.Check(!PlayerAudioRouting.ShouldSwitchRouteForVolume(true, true, 0.5f) &&
+                          !PlayerAudioRouting.ShouldSwitchRouteForVolume(false, true, 1.5f),
+                "volume route: 响度均衡开启时调音量固定当前路由不换路");
+
             // 播放器页支持 0..2 与旁路压限
             var pageHtml = PlayerAudioPage.Html;
             TestRun.Check(pageHtml.Contains("Math.min(2,v)") && pageHtml.Contains("__boost") && pageHtml.Contains("__routeGraph(wantComp)"),
                 "player page: 支持 0..2 音量增益与可选压限路由");
+            TestRun.Check(pageHtml.Contains("oversample='2x'") && pageHtml.Contains("T=0.75") &&
+                          pageHtml.Contains("trim.gain.value=1.6") && pageHtml.Contains("*2-1") &&
+                          pageHtml.Contains("__boost.connect(__master)") && pageHtml.Contains("startPaused"),
+                "player page: 软限幅 2x 抗混叠/高拐点/规范[-1,1]曲线域、非压缩低音量旁路 lim、起播支持起始位置与暂停态");
 
             // OverlayState JSON 与 VideoPageHtml
             var st = new OverlayState { VideoBvid = "BV1xx411c7mD", VideoSound = true, VideoVolume = 165 };
@@ -52,6 +71,9 @@ namespace MusicToppin.Tests
             var vhtml = OverlayServer.VideoPageHtml;
             TestRun.Check(vhtml.Contains("applyVideoVolume") && vhtml.Contains("st.videoVolume") &&
                           vhtml.Contains("createWaveShaper"), "video page: 支持实时 videoVolume 与 0-200% 软限幅增益");
+            TestRun.Check(vhtml.Contains("vGainPending") && vhtml.Contains("setupVideoChain") &&
+                          vhtml.Contains("T=0.75") && vhtml.Contains("oversample='2x'"),
+                "video page: AudioContext 未 running 前不绑定 MediaElementSource，避免整路静音；限幅同步 2x/高拐点");
         }
     }
 }

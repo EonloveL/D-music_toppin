@@ -17,6 +17,9 @@ internal sealed class QueueSnapshot
     /// <summary>与 Requests 平行的来源标记（付费留言 ID / 本地测试标记），旧格式缺省为 0/false。</summary>
     public List<long> ItemSuperChatIds = new List<long>();
     public List<bool> ItemLocalTestFlags = new List<bool>();
+    /// <summary>与 Requests 平行的插队层级（2=SC, 1=送礼, 0=普通）与显式置顶标记；旧格式按付费留言 ID 推导。</summary>
+    public List<int> ItemPriorityTiers = new List<int>();
+    public List<bool> ItemPinnedFlags = new List<bool>();
     public long CurrentSuperChatId;
     public bool CurrentIsLocalTest;
 
@@ -47,7 +50,8 @@ internal static class QueuePersistence
     }
 
     public static string Encode(IEnumerable<SongRequest> requests, DateTime savedAtUtc, SongRequest current = null, double currentPositionSeconds = 0,
-        IList<long> itemSuperChatIds = null, IList<bool> itemLocalTestFlags = null, long currentSuperChatId = 0, bool currentIsLocalTest = false)
+        IList<long> itemSuperChatIds = null, IList<bool> itemLocalTestFlags = null, long currentSuperChatId = 0, bool currentIsLocalTest = false,
+        IList<int> itemPriorityTiers = null, IList<bool> itemPinnedFlags = null)
     {
         var sb = new StringBuilder();
         sb.Append(Header).Append('\n');
@@ -84,6 +88,12 @@ internal static class QueuePersistence
 
                 long scId = itemSuperChatIds != null && idx < itemSuperChatIds.Count ? itemSuperChatIds[idx] : 0;
                 var localTest = itemLocalTestFlags != null && idx < itemLocalTestFlags.Count && itemLocalTestFlags[idx];
+                var tier = itemPriorityTiers != null && idx < itemPriorityTiers.Count
+                    ? Math.Max(0, Math.Min(2, itemPriorityTiers[idx]))
+                    : (scId != 0 ? QueueItem.PrioritySuperChat : 0);
+                var pinned = itemPinnedFlags != null && idx < itemPinnedFlags.Count
+                    ? itemPinnedFlags[idx]
+                    : (scId != 0);
 
                 sb.Append("item=")
                   .Append(B64(request.Raw)).Append('|')
@@ -94,7 +104,9 @@ internal static class QueuePersistence
                   .Append(request.IsId ? '1' : '0').Append('|')
                   .Append(request.IsVideo ? '1' : '0').Append('|')
                   .Append(scId.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|')
-                  .Append(localTest ? '1' : '0')
+                  .Append(localTest ? '1' : '0').Append('|')
+                  .Append(tier).Append('|')
+                  .Append(pinned ? '1' : '0')
                   .Append('\n');
             }
         }
@@ -164,6 +176,11 @@ internal static class QueuePersistence
             if (parts.Length >= 8 && long.TryParse(parts[7], out var parsedSc) && parsedSc >= 0) itemSc = parsedSc;
             snapshot.ItemSuperChatIds.Add(itemSc);
             snapshot.ItemLocalTestFlags.Add(parts.Length >= 9 && parts[8] == "1");
+            int tier = itemSc != 0 ? QueueItem.PrioritySuperChat : 0;
+            if (parts.Length >= 10 && int.TryParse(parts[9], out var parsedTier))
+                tier = Math.Max(0, Math.Min(2, parsedTier));
+            snapshot.ItemPriorityTiers.Add(tier);
+            snapshot.ItemPinnedFlags.Add(parts.Length >= 11 ? parts[10] == "1" : itemSc != 0);
 
             if (snapshot.Requests.Count >= MaxItems) break;
         }
@@ -203,14 +220,16 @@ internal static class QueuePersistence
     }
 
     public static bool Save(IEnumerable<SongRequest> requests, SongRequest current = null, double currentPositionSeconds = 0,
-        IList<long> itemSuperChatIds = null, IList<bool> itemLocalTestFlags = null, long currentSuperChatId = 0, bool currentIsLocalTest = false)
+        IList<long> itemSuperChatIds = null, IList<bool> itemLocalTestFlags = null, long currentSuperChatId = 0, bool currentIsLocalTest = false,
+        IList<int> itemPriorityTiers = null, IList<bool> itemPinnedFlags = null)
     {
         try
         {
             var path = FilePath;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, Encode(requests, DateTime.UtcNow, current, currentPositionSeconds,
-                itemSuperChatIds, itemLocalTestFlags, currentSuperChatId, currentIsLocalTest), new UTF8Encoding(false));
+                itemSuperChatIds, itemLocalTestFlags, currentSuperChatId, currentIsLocalTest,
+                itemPriorityTiers, itemPinnedFlags), new UTF8Encoding(false));
             return true;
         }
         catch (Exception ex)

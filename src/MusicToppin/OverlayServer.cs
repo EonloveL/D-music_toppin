@@ -249,6 +249,8 @@ internal sealed class OverlayQueueItem
     public string Requester = "";
     public string Platform = "";
     public bool Pinned;
+    /// <summary>插队层级：0=普通，1=送礼插队，2=SC 插队（用于显示 ⚡，与显式置顶 📌 区分）。</summary>
+    public int PriorityTier;
     /// <summary>true = 当前播放/正在起播行（显示 ▶）；false = 待播行（编号 1..N，与「切歌 N」一致）。</summary>
     public bool Current;
 }
@@ -268,6 +270,8 @@ internal sealed class OverlaySuperChat
     public string Color = "";
     public string Song = "";
     public bool Pinned;
+    /// <summary>SC 点歌已自动插队（2）时用于横幅显示 ⚡ 已插队；显式含「置顶」才显示 📌 已置顶。</summary>
+    public int PriorityTier;
 }
 
 internal static class SuperChatJson
@@ -294,6 +298,7 @@ internal static class SuperChatJson
                 OverlayState.AppendString(builder, "color", item.Color ?? "", true);
                 OverlayState.AppendString(builder, "song", item.Song ?? "", true);
                 builder.Append(",\"pinned\":").Append(item.Pinned ? "true" : "false");
+                builder.Append(",\"priorityTier\":").Append(Math.Max(0, Math.Min(2, item.PriorityTier)));
                 builder.Append('}');
             }
         }
@@ -316,6 +321,7 @@ internal static class QueueJson
                 OverlayState.AppendString(builder, "requester", items[i].Requester ?? "", true);
                 OverlayState.AppendString(builder, "platform", items[i].Platform ?? "", true);
                 builder.Append(",\"pinned\":").Append(items[i].Pinned ? "true" : "false");
+                builder.Append(",\"priorityTier\":").Append(Math.Max(0, Math.Min(2, items[i].PriorityTier)));
                 builder.Append(",\"current\":").Append(items[i].Current ? "true" : "false");
                 builder.Append('}');
             }
@@ -1630,7 +1636,7 @@ internal sealed class OverlayServer : IDisposable
   .ext-vfd-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#10b981,#38f9d7,#a5f3fc);}
   .ext-vfd-foot{display:flex;justify-content:space-between;font-size:10px;opacity:.8;margin-top:5px;}
   /* ---- 下播感谢模式 · 苹果液态玻璃折射叠层 ---- */
-  #outroOverlay{position:fixed;inset:0;display:none;overflow:hidden;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;color:#fff;z-index:80;background:radial-gradient(circle at 20% 25%,rgba(56,189,248,.30),transparent 45%),radial-gradient(circle at 80% 70%,rgba(167,139,250,.32),transparent 48%),linear-gradient(135deg,#0b1020 0%,#161c34 50%,#0e1629 100%);}
+  #outroOverlay{position:fixed;inset:0;display:none;overflow:hidden;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;color:#fff;z-index:100;background:radial-gradient(circle at 20% 25%,rgba(56,189,248,.30),transparent 45%),radial-gradient(circle at 80% 70%,rgba(167,139,250,.32),transparent 48%),linear-gradient(135deg,#0b1020 0%,#161c34 50%,#0e1629 100%);}
   #outroOverlay.on{display:block;}
   #outroBgWrap{position:absolute;inset:-24px;overflow:hidden;pointer-events:none;}
   #outroBgImg{width:100%;height:100%;object-fit:cover;display:none;transform:scale(1.04);}
@@ -2094,6 +2100,7 @@ internal sealed class OverlayServer : IDisposable
   var vpNext=document.getElementById('vpNext');
   var scBanner=document.getElementById('scBanner');
   var scLastId=0;
+  var scLastSig='';
 
   // SC 放哪：OW 卡片在下方，SC 放顶部；其他样式卡片在上方，SC 放底部。?sc=top|bottom 可强制。
   function scPlacement(st){
@@ -2118,9 +2125,12 @@ internal sealed class OverlayServer : IDisposable
       if(cur){ document.body.classList.add('has-sc'); document.body.classList.toggle('sc-top', posMode==='top'); }
       else { document.body.classList.remove('has-sc'); document.body.classList.remove('sc-top'); }
     }
-    if(!cur){ scBanner.className=cls; scBanner.textContent=''; scLastId=0; return; }
+    if(!cur){ scBanner.className=cls; scBanner.textContent=''; scLastId=0; scLastSig=''; return; }
 
-    if(cur.id!==scLastId){
+    // 同一 SC 在显示期间可能延迟解析出歌名、或置顶/插队层级变化：按动态签名重建，避免旧文案不刷新
+    var scSig=cur.id+'|'+(cur.pinned?1:0)+'|'+(cur.priorityTier||0)+'|'+(cur.song||'')+'|'+(cur.color||'');
+    if(scSig!==scLastSig){
+      scLastSig=scSig;
       scLastId=cur.id;
       scBanner.textContent='';
       var head=document.createElement('div'); head.className='sc-head';
@@ -2131,7 +2141,7 @@ internal sealed class OverlayServer : IDisposable
 
       var text=document.createElement('div'); text.className='sc-text'; text.textContent=cur.text||'';
       var song=document.createElement('div'); song.className='sc-song';
-      song.textContent=cur.song?((cur.pinned?'📌 已置顶：':'已点歌：')+cur.song):'';
+      song.textContent=cur.song?((cur.pinned?'📌 已置顶：':(cur.priorityTier>0?'⚡ 已插队：':'已点歌：'))+cur.song):'';
       var bar=document.createElement('div'); bar.className='sc-bar';
       var fill=document.createElement('i'); bar.appendChild(fill);
 
@@ -2712,7 +2722,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal, qSmallVinyl];
     for(var qi=0; qi<queueItems.length; qi++){
       qSigParts.push(queueItems[qi].current?1:0, queueItems[qi].title||'', queueItems[qi].requester||'',
-                     queueItems[qi].platform||'', queueItems[qi].pinned?1:0);
+                     queueItems[qi].platform||'', queueItems[qi].pinned?1:0, queueItems[qi].priorityTier||0);
     }
     var qSig = JSON.stringify(qSigParts);
     if(qSig === owQueueSig) return;
@@ -2744,7 +2754,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       var idxSpan=document.createElement('span'); idxSpan.className='q-idx';
       idxSpan.textContent = isCur ? '▶' : (pendingNo++ + '.');
       var name=document.createElement('span'); name.className='q-name';
-      name.textContent = (it.pinned ? '📌 ' : '') + (it.title || '');
+      name.textContent = (it.pinned ? '📌 ' : (it.priorityTier > 0 ? '⚡ ' : '')) + (it.title || '');
       var qp=it.platform || '';
       var qr=it.requester || '';
       var who=document.createElement('span'); who.className='q-who';
@@ -3096,27 +3106,43 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var currentBv='';
   var currentSound=true;
   var currentVideoQn=64;
-  var vCtx=null,vSrc=null,vGain=null,vLim=null,vVolPct=100;
+  var vCtx=null,vSrc=null,vGain=null,vLim=null,vVolPct=100,vGainFail=false,vGainPending=false;
+  function setupVideoChain(ctx){
+    var src=ctx.createMediaElementSource(player);
+    var gain=ctx.createGain(); gain.gain.value=1;
+    var lim=ctx.createWaveShaper();
+    var curve=new Float32Array(2049),T=0.75,C=0.95;
+    for(var i=0;i<curve.length;i++){
+      var x=(i/(curve.length-1))*2-1,ax=Math.abs(x),sg=x<0?-1:1;
+      curve[i]=ax<=T?x:sg*(T+(C-T)*(1-Math.exp(-(ax-T)/(C-T))));
+    }
+    lim.curve=curve; lim.oversample='2x';
+    src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+    vCtx=ctx; vSrc=src; vGain=gain; vLim=lim;
+    player.volume=1;
+  }
   function ensureVideoGain(){
     if(vCtx&&vGain) return true;
+    if(vGainFail||vGainPending) return false;
     try{
-      var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
+      var AC=window.AudioContext||window.webkitAudioContext; if(!AC){vGainFail=true;return false;}
       var ctx=new AC();
-      var src=ctx.createMediaElementSource(player);
-      var gain=ctx.createGain(); gain.gain.value=1;
-      var lim=ctx.createWaveShaper();
-      var curve=new Float32Array(2049),T=0.55,C=0.85;
-      for(var i=0;i<curve.length;i++){
-        var x=(i/(curve.length-1))*4-2,ax=Math.abs(x),sg=x<0?-1:1;
-        curve[i]=ax<=T?x:sg*(T+(C-T)*(1-Math.exp(-(ax-T)/(C-T))));
-      }
-      lim.curve=curve; lim.oversample='none';
-      src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
-      vCtx=ctx; vSrc=src; vGain=gain; vLim=lim;
-      player.volume=1;
-      return true;
-    }catch(e){
+      if(ctx.state==='running'){ setupVideoChain(ctx); return true; }
+      // 只有 AudioContext 真正 running 后才绑定 createMediaElementSource（永久改道）；
+      // 未 running / resume 被拒时保持 <video> 直连输出，避免把小窗整路变无声。
+      vGainPending=true;
+      var p;
+      try{p=ctx.resume();}catch(e){p=null;}
+      if(!p||!p.then){ vGainPending=false; vGainFail=true; try{ctx.close();}catch(e){} return false; }
+      p.then(function(){
+        vGainPending=false;
+        if(vVolPct<=100){ try{ctx.close();}catch(e){} return; }
+        if(ctx.state==='running'){ try{ setupVideoChain(ctx); vGain.gain.value=vVolPct/100; }catch(e){ vGainFail=true; } }
+        else { vGainFail=true; try{ctx.close();}catch(e){} }
+      },function(){ vGainPending=false; vGainFail=true; try{ctx.close();}catch(e){} });
       return false;
+    }catch(e){
+      vGainPending=false; vGainFail=true; return false;
     }
   }
   function applyVideoVolume(pct){
@@ -3129,7 +3155,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
         vGain.gain.value=v/100;
         if(vCtx.state==='suspended'){try{vCtx.resume().catch(function(){});}catch(e){}}
       }else{
-        player.volume=1;
+        player.volume=Math.min(1,v/100);
       }
     }else if(vCtx&&vGain){
       player.volume=1;

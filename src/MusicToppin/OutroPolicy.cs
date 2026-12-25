@@ -15,14 +15,23 @@ internal static class OutroPolicy
     {
         var s = NormalizeText(raw, allowNewlines: false);
         if (s.Length == 0) return DefaultTitle;
-        return s.Length > MaxTitleLength ? s.Substring(0, MaxTitleLength) : s;
+        return TruncateSafely(s, MaxTitleLength);
     }
 
     public static string SanitizeMessage(string raw)
     {
         var s = NormalizeText(raw, allowNewlines: true);
         if (s.Length == 0) return DefaultMessage;
-        return s.Length > MaxMessageLength ? s.Substring(0, MaxMessageLength) : s;
+        return TruncateSafely(s, MaxMessageLength);
+    }
+
+    private static string TruncateSafely(string s, int max)
+    {
+        if (s.Length <= max) return s;
+        var len = max;
+        // 截断点落在 UTF-16 代理对中间时回退一位，避免把 emoji 等高/低代理拆成乱码
+        if (len > 0 && char.IsHighSurrogate(s[len - 1])) len--;
+        return len > 0 ? s.Substring(0, len) : "";
     }
 
     private static string NormalizeText(string raw, bool allowNewlines)

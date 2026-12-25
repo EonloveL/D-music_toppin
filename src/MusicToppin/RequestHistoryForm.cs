@@ -49,7 +49,7 @@ internal sealed class RequestHistoryForm : Form
 
         var header = UiTheme.MakeHeader(
             "点歌历史追溯",
-            "追溯已点播成功的歌曲与 B 站 BV 号（不含未命中弹幕与默认歌单），可一键拉进或移出黑名单",
+            "追溯入队的点歌与 B 站 BV 号（含未播成/被跳过记录，不含未命中弹幕与默认歌单），可一键拉进或移出黑名单",
             64);
 
         // 筛选卡片
@@ -142,7 +142,7 @@ internal sealed class RequestHistoryForm : Form
         _emptyState = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Surface, Visible = false };
         _emptyLabel = new Label
         {
-            Text = "暂无点歌历史\n\n直播间成功点播并解析的歌曲或 B 站 BV 号会自动记录在这里",
+            Text = "暂无点歌历史\n\n观众发弹幕点歌、SC 点歌或手动点播 BV 入队后会自动记录在这里",
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
             Dock = DockStyle.Fill,
@@ -532,7 +532,7 @@ internal sealed class RequestHistoryForm : Form
         var isFiltered = !string.IsNullOrWhiteSpace(filter) || onlyBlacklisted;
         _emptyLabel.Text = isFiltered
             ? "没有符合当前筛选条件的记录"
-            : "暂无点歌历史\n\n直播间成功点播并解析的歌曲或 B 站 BV 号会自动记录在这里";
+            : "暂无点歌历史\n\n观众发弹幕点歌、SC 点歌或手动点播 BV 入队后会自动记录在这里";
         _emptyState.Visible = visibleCount == 0;
         if (_emptyState.Visible) _emptyState.BringToFront();
 

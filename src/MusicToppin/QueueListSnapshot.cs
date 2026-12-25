@@ -8,6 +8,7 @@ internal sealed class QueueDisplayRow
     public string Requester = "";
     public string Platform = "";
     public bool Pinned;
+    public int PriorityTier;
 }
 
 internal static class QueueListSnapshot
@@ -36,7 +37,8 @@ internal static class QueueListSnapshot
             Title = item.DisplayName ?? "",
             Requester = item.Requester ?? "",
             Platform = item.Platform ?? "",
-            Pinned = item.Pinned
+            Pinned = item.Pinned,
+            PriorityTier = item.PriorityTier
         };
     }
 }

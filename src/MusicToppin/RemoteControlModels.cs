@@ -317,6 +317,7 @@ internal sealed class RemoteQueueEntry
     public string Requester = "";
     public string Platform = "";
     public bool Pinned;
+    public int PriorityTier;
     public bool Resolving;
 }
 
@@ -425,6 +426,7 @@ internal sealed class RemoteStateSnapshot
                 AppendStr(sb, "requester", q.Requester ?? "", true);
                 AppendStr(sb, "platform", q.Platform ?? "", true);
                 sb.Append(",\"pinned\":").Append(q.Pinned ? "true" : "false");
+                sb.Append(",\"priorityTier\":").Append(Math.Max(0, Math.Min(2, q.PriorityTier)));
                 sb.Append(",\"resolving\":").Append(q.Resolving ? "true" : "false");
                 sb.Append('}');
             }

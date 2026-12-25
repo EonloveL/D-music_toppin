@@ -719,11 +719,11 @@ internal sealed class LiveConsoleForm : Form
                 foreach (var item in _ctx.Queue.Items)
                 {
                     var row = new ListViewItem(index.ToString());
-                    row.SubItems.Add((item.Pinned ? "📌 " : "") + item.DisplayName);
+                    row.SubItems.Add((item.Pinned ? "📌 " : (item.PriorityTier > 0 ? "⚡ " : "")) + item.DisplayName);
                     row.SubItems.Add(item.Requester ?? "");
                     row.SubItems.Add(item.Platform ?? "");
-                    row.SubItems.Add(item.Pinned ? "置顶" : "");
-                    if (item.Pinned) row.ForeColor = UiTheme.Warning;
+                    row.SubItems.Add(item.Pinned ? "置顶" : (item.PriorityTier > 0 ? "插队" : ""));
+                    if (item.Pinned || item.PriorityTier > 0) row.ForeColor = UiTheme.Warning;
                     row.Tag = item;
                     _list.Items.Add(row);
                     index++;

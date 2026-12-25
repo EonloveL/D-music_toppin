@@ -338,6 +338,7 @@ internal sealed class AppSettings
             using (var key = Registry.CurrentUser.OpenSubKey(KeyPath))
             {
                 if (key == null) return s;
+                var existingUserRegistry = key.ValueCount > 0 || key.SubKeyCount > 0;
                 s.X = ReadInt(key, "X", -1);
                 s.Y = ReadInt(key, "Y", -1);
                 s.Green = ReadInt(key, "Green", 0) == 1;
@@ -431,7 +432,10 @@ internal sealed class AppSettings
                 s.QQPlaylistName = ReadString(key, "QQPlaylistName", "");
                 s.MultiPlaylistRaw = ReadString(key, "MultiPlaylistRaw", "");
                 s.MultiPlaylistInitialized = ReadInt(key, "MultiPlaylistInitialized", 0) == 1;
-                s.PlaylistPlayMode = Math.Max(0, Math.Min(2, ReadInt(key, "PlaylistPlayMode", (int)MusicToppin.PlaylistPlayMode.TimeWeightedRandom)));
+                var storedPlaylistMode = ReadInt(key, "PlaylistPlayMode", -1);
+                s.PlaylistPlayMode = PlaylistDefaults.ResolvePlaylistMode(
+                    existingUserRegistry,
+                    storedPlaylistMode >= 0 ? (int?)storedPlaylistMode : null);
                 s.PlaylistScheduleEnabled = ReadInt(key, "PlaylistScheduleEnabled", 0) == 1;
                 s.PlaylistScheduleRaw = ReadString(key, "PlaylistScheduleRaw", "");
                 s.OutroBgPath = ReadString(key, "OutroBgPath", "");

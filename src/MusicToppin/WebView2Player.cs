@@ -96,6 +96,9 @@ internal sealed class WebView2Player : IDisposable
     private string _activeBackupPlayUrl = "";
     private bool _activeUseNorm;
     private bool _activeCompOn;
+    private double _currentStartPositionSeconds;
+    private bool _currentStartPaused;
+    private int _volumeRouteEpoch;
 
     /// <summary>
     /// Chromium 的输出设备 id（空 = 跟随系统默认）。选虚拟声卡（如 CABLE Input）后，
@@ -250,11 +253,15 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task PlayAsync(ResolvedSong song)
     {
-        await PlayInternalAsync(song, null, null, 0);
+        await PlayInternalAsync(song, null, null, 0, 0, false);
     }
 
-    /// <summary>内部起播：支持只覆盖流 URL（保持原 song 对象引用不变）与期望 token 原子守卫（防延迟刷新重播盖过停止/新曲）。</summary>
-    private async Task PlayInternalAsync(ResolvedSong song, string overridePlayUrl, string overrideBackupUrl, int expectedToken)
+    /// <summary>
+    /// 内部起播：支持只覆盖流 URL（保持原 song 对象引用不变）、期望 token 原子守卫（防延迟刷新重播盖过停止/新曲），
+    /// 以及跨路由调音量时的进度/暂停态保留（startPositionSeconds / startPaused）。
+    /// </summary>
+    private async Task PlayInternalAsync(ResolvedSong song, string overridePlayUrl, string overrideBackupUrl, int expectedToken,
+        double startPositionSeconds = 0, bool startPaused = false)
     {
         var primary = string.IsNullOrWhiteSpace(overridePlayUrl) ? (song != null ? song.AudioUrl : null) : overridePlayUrl;
         if (song == null || string.IsNullOrWhiteSpace(primary)) return;
@@ -263,7 +270,7 @@ internal sealed class WebView2Player : IDisposable
         await _playGate.WaitAsync();
         try
         {
-            await PlayCoreAsync(song, overridePlayUrl, overrideBackupUrl, expectedToken);
+            await PlayCoreAsync(song, overridePlayUrl, overrideBackupUrl, expectedToken, startPositionSeconds, startPaused);
         }
         finally
         {
@@ -271,7 +278,8 @@ internal sealed class WebView2Player : IDisposable
         }
     }
 
-    private async Task PlayCoreAsync(ResolvedSong song, string overridePlayUrl = null, string overrideBackupUrl = null, int expectedToken = 0)
+    private async Task PlayCoreAsync(ResolvedSong song, string overridePlayUrl = null, string overrideBackupUrl = null, int expectedToken = 0,
+        double startPositionSeconds = 0, bool startPaused = false)
     {
         int token;
         lock (_tokenSync)
@@ -302,7 +310,9 @@ internal sealed class WebView2Player : IDisposable
             _current = null;
             _backupTried = false;
             _failureReported = false;
-            // 注意：此处不提前改 _userPaused，留到 playAudio 完成且 token 校验通过后再置 false
+            _currentStartPositionSeconds = Math.Max(0, startPositionSeconds);
+            _currentStartPaused = startPaused;
+            // 注意：此处不提前改 _userPaused，留到 playAudio 完成且 token 校验通过后再置最终暂停态
 
             var playUrl = string.IsNullOrWhiteSpace(overridePlayUrl) ? song.AudioUrl : overridePlayUrl;
             var backupUrl = overrideBackupUrl ?? (song.BackupUrl ?? "");
@@ -371,7 +381,9 @@ internal sealed class WebView2Player : IDisposable
             }
 
             var playRes = await _web.CoreWebView2.ExecuteScriptAsync(
-                "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + "," + (wantComp ? "true" : "false") + ")");
+                "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + "," + (wantComp ? "true" : "false") + "," +
+                _currentStartPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "," +
+                (startPaused ? "true" : "false") + ")");
             if (token != Volatile.Read(ref _playToken))
             {
                 // 起播期间被停止/切歌：如果最后发生的是「停止」，补一次 stopAudio，
@@ -383,13 +395,13 @@ internal sealed class WebView2Player : IDisposable
                 return;
             }
 
-            // token 校验通过后再提交实际路由与播放状态：新歌已启动未暂停，与刚执行的 playAudio 保持一致
+            // token 校验通过后再提交实际路由与播放状态：与刚执行的 playAudio 保持一致（含换路时的进度/暂停态）
             _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(playRes);
             _activeCompOn = _activeUseNorm && wantComp;
-            _userPaused = false;
+            _userPaused = startPaused;
             _current = song;
             _lastProgressUtc = DateTime.UtcNow;
-            _lastPosition = TimeSpan.Zero;
+            _lastPosition = TimeSpan.FromSeconds(_currentStartPositionSeconds);
             _poll.Start();
         }
         finally
@@ -412,6 +424,8 @@ internal sealed class WebView2Player : IDisposable
             _activeUseNorm = false;
             _activeCompOn = false;
             _activeBackupPlayUrl = "";
+            _currentStartPositionSeconds = 0;
+            _currentStartPaused = false;
         }
 
         var task = StopCoreAsync();
@@ -517,8 +531,68 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task SetVolumeAsync(float volume)
     {
-        Volume = Math.Max(0f, Math.Min(2f, volume));
+        var next = Math.Max(0f, Math.Min(2f, volume));
+        Volume = next;
+        if (!_ready) return;
+
+        // 播放中跨 100% 阈值（直连 <-> 纯增益 Web Audio）时保留进度与暂停态换路；
+        // 否则只即时改音量。连续拖滑块用短防抖（Task.Delay，不新增 Timer）合并为一次换路。
+        if (PlayerAudioRouting.ShouldSwitchRouteForVolume(_activeUseNorm, LoudnessNormalize, next) &&
+            _current != null && !_playTransitioning)
+        {
+            var epoch = Interlocked.Increment(ref _volumeRouteEpoch);
+            await ApplyVolumeAsync();
+            try { await Task.Delay(180); } catch { }
+            if (epoch != Volatile.Read(ref _volumeRouteEpoch)) return;
+            if (_disposed || !_ready || _current == null || _playTransitioning) return;
+            if (!PlayerAudioRouting.ShouldSwitchRouteForVolume(_activeUseNorm, LoudnessNormalize, Volume)) return;
+            await SwitchRouteForCurrentVolumeAsync();
+            return;
+        }
+
+        Interlocked.Increment(ref _volumeRouteEpoch);
         await ApplyVolumeAsync();
+    }
+
+    private async Task<double> TryReadPositionSecondsAsync()
+    {
+        try
+        {
+            if (!_ready || _web == null) return _lastPosition.TotalSeconds;
+            var json = await _web.CoreWebView2.ExecuteScriptAsync("getState()");
+            if (string.IsNullOrEmpty(json)) return _lastPosition.TotalSeconds;
+            json = json.Trim();
+            if (json.Length >= 2 && json[0] == '"') json = Regex.Unescape(json.Substring(1, json.Length - 2));
+            var match = StateRegex.Match(json);
+            double seconds;
+            if (match.Success &&
+                double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out seconds) &&
+                !double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0)
+            {
+                return seconds;
+            }
+        }
+        catch { }
+        return Math.Max(0, _lastPosition.TotalSeconds);
+    }
+
+    private async Task SwitchRouteForCurrentVolumeAsync()
+    {
+        var song = _current;
+        if (song == null) return;
+        int expectedToken;
+        lock (_tokenSync)
+        {
+            expectedToken = Volatile.Read(ref _playToken);
+        }
+        if (expectedToken == 0) return;
+
+        var position = await TryReadPositionSecondsAsync();
+        if (expectedToken != Volatile.Read(ref _playToken) || !ReferenceEquals(song, _current) || _disposed) return;
+        var wasPaused = _userPaused;
+        Logger.Write("player volume route switch: " + (int)Math.Round(Volume * 100f) + "% @" + position.ToString("0.0") + "s");
+        await PlayInternalAsync(song, null, null, expectedToken, position, wasPaused);
     }
 
     public Task SetLoudnessNormalizeAsync(bool enabled)
@@ -838,9 +912,10 @@ internal sealed class WebView2Player : IDisposable
             {
                 _backupTried = true;
                 _lastProgressUtc = DateTime.UtcNow;
-                _lastPosition = TimeSpan.Zero;
+                _lastPosition = TimeSpan.FromSeconds(_currentStartPositionSeconds);
                 var bRes = await _web.CoreWebView2.ExecuteScriptAsync(
-                    "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + "," + (_activeCompOn ? "true" : "false") + ")");
+                    "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + "," + (_activeCompOn ? "true" : "false") + "," +
+                    _currentStartPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "," + (_currentStartPaused ? "true" : "false") + ")");
                 _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(bRes);
                 if (!_activeUseNorm) _activeCompOn = false;
                 return;
@@ -884,9 +959,10 @@ internal sealed class WebView2Player : IDisposable
                     // 起播/流中长时间无进展（如上游慢首字节后卡住）先尝试备用直链，不直接按自动播放拦截切歌
                     _backupTried = true;
                     _lastProgressUtc = now;
-                    _lastPosition = TimeSpan.Zero;
+                    _lastPosition = TimeSpan.FromSeconds(_currentStartPositionSeconds);
                     var bRes = await _web.CoreWebView2.ExecuteScriptAsync(
-                        "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + "," + (_activeCompOn ? "true" : "false") + ")");
+                        "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + "," + (_activeCompOn ? "true" : "false") + "," +
+                        _currentStartPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "," + (_currentStartPaused ? "true" : "false") + ")");
                     _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(bRes);
                     if (!_activeUseNorm) _activeCompOn = false;
                     return;

@@ -34,7 +34,20 @@ namespace MusicToppin.Tests
             // 1) 旧单歌单迁移与默认全新空配置
             var emptyCfg = MultiPlaylistConfig.MigrateFromLegacy(0, "", "", "", "");
             TestRun.Check(emptyCfg.Playlists.Count == 0 && emptyCfg.PlayMode == PlaylistPlayMode.Sequential && !emptyCfg.ScheduleEnabled,
-                "全新默认配置：列表空、顺序播放、定时关闭");
+                "MultiPlaylistConfig 构造/迁移默认：列表空、顺序播放、定时关闭");
+
+            // 1.1) PlaylistPlayMode 默认迁移矩阵：新装时间权重随机，老用户缺键保留顺序，已有值原样保留
+            TestRun.Check(PlaylistDefaults.ResolvePlaylistMode(false, null) == (int)PlaylistPlayMode.TimeWeightedRandom,
+                "全新安装默认时间权重随机");
+            TestRun.Check(PlaylistDefaults.ResolvePlaylistMode(true, null) == (int)PlaylistPlayMode.Sequential,
+                "老用户升级缺键保留顺序播放（向后兼容）");
+            TestRun.Check(PlaylistDefaults.ResolvePlaylistMode(true, 0) == 0 &&
+                          PlaylistDefaults.ResolvePlaylistMode(true, 1) == 1 &&
+                          PlaylistDefaults.ResolvePlaylistMode(false, 2) == 2,
+                "注册表已有 0/1/2 显式模式原样保留");
+            TestRun.Check(PlaylistDefaults.ResolvePlaylistMode(false, 99) == 2 &&
+                          PlaylistDefaults.ResolvePlaylistMode(true, -5) == 0,
+                "非法 PlaylistPlayMode 钳制到 0..2");
 
             var migrated = MultiPlaylistConfig.MigrateFromLegacy(1, "123456", "老歌单", "", "");
             TestRun.Check(migrated.Playlists.Count == 1 && migrated.Playlists[0].Source == PlaylistSource.Netease &&
@@ -345,6 +358,25 @@ namespace MusicToppin.Tests
             TestRun.Check(twSel2.TryGetLastPlayed("1:W2", out restored) &&
                           Math.Abs((restored - (baseTime - TimeSpan.FromMinutes(20))).TotalSeconds) < 1.0,
                 "时间权重上次播放时间戳序列化往返一致");
+
+            // 记录时机：ConsumeNext 仅选中不记 LastPlayed（失败候选不污染）；刷新缓存不清衰减记忆
+            var twSel3 = new PlaylistTrackSelector(new Random(5));
+            twSel3.SetPlaylistTracks(twCfg.Playlists[0].Key, twTracks);
+            var picked3 = twSel3.ConsumeNext(twCfg, baseTime);
+            DateTime lastPlayed3;
+            TestRun.Check(picked3 != null && !twSel3.TryGetLastPlayed(picked3.TrackKey, out lastPlayed3),
+                "ConsumeNext 仅选中不写 LastPlayed（未播成/解析失败候选不污染衰减）");
+            var failedEx = new HashSet<string> { picked3.TrackKey };
+            var picked4 = twSel3.ConsumeNext(twCfg, baseTime, failedEx);
+            TestRun.Check(picked4 != null && !twSel3.TryGetLastPlayed(picked3.TrackKey, out lastPlayed3),
+                "被排除的失败候选仍未写入 LastPlayed");
+            twSel3.RecordLastPlayed(picked4.TrackKey, baseTime);
+            twSel3.ClearAllTracks();
+            TestRun.Check(twSel3.TryGetLastPlayed(picked4.TrackKey, out lastPlayed3),
+                "ClearAllTracks 刷新歌单缓存不清空 LastPlayed 衰减记忆");
+            twSel3.ClearLastPlayedHistory();
+            TestRun.Check(!twSel3.TryGetLastPlayed(picked4.TrackKey, out lastPlayed3),
+                "ClearLastPlayedHistory 可显式清空衰减记忆");
         }
     }
 }

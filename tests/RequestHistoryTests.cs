@@ -250,6 +250,26 @@ namespace MusicToppin.Tests
                 File.WriteAllText(tmp, "corrupt-line-1\ncorrupt-line-2\n");
                 fileStore.LoadFromFile(tmp);
                 TestRun.Check(fileStore.Count == 2, "corrupt file keeps existing in-memory history");
+
+                // 覆盖已有文件（走原子替换路径）且不留 *.tmp 残留
+                TestRun.Check(store.SaveToFile(tmp), "second save over existing file succeeds");
+                var fileStore2 = new RequestHistoryStore();
+                fileStore2.LoadFromFile(tmp);
+                TestRun.Check(fileStore2.Count == 2, "existing file replaced cleanly");
+                var dir = Path.GetDirectoryName(tmp) ?? "";
+                var baseName = Path.GetFileName(tmp);
+                var strayTmp = false;
+                foreach (var fn in Directory.GetFiles(dir, baseName + ".*.tmp")) { strayTmp = true; }
+                TestRun.Check(!strayTmp, "no temporary history file left behind");
+
+                // 入队占位记录（查询串）可在预览/解析后原地回填真实歌名/歌手/ID
+                var live = store.Record("BV1xx411c7mD", "", "B站", "", "观众乙", t1.AddMinutes(3), true);
+                live.Title = "千本樱";
+                live.Artist = "UP主";
+                live.TrackId = "BV1xx411c7mD";
+                TestRun.Check(store.Snapshot("千本樱").Count == 1 && store.Snapshot("千本樱 UP主").Count == 1 &&
+                              store.Snapshot("千本樱").Contains(live),
+                    "enqueued placeholder metadata updates in place and remains searchable");
             }
             finally
             {

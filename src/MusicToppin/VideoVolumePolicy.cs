@@ -25,6 +25,18 @@ internal static class VideoVolumePolicy
         return setting;
     }
 
+    /// <summary>
+    /// 叠加层 /video 小窗实际下发音量：默认「跟随点歌音量」（-1）且由 /video 小窗自出声（跟随视频）时
+    /// 保持 100%（与 v1.12.3 小窗缺省一致，不因升级突然变小）；应用播放器出声路径另按点歌音量跟随；
+    /// 显式 0–200% 独立音量在两条路径都按设置生效。
+    /// </summary>
+    public static int ResolveOverlayPercent(int videoVolumeSetting, int playerVolumePercent, bool videoFollowSound)
+    {
+        var setting = ClampSetting(videoVolumeSetting);
+        if (setting == FollowPlayerVolume && videoFollowSound) return 100;
+        return ResolveEffectivePercent(setting, playerVolumePercent);
+    }
+
     public static bool NeedsWebAudioGain(int effectivePercent)
     {
         return effectivePercent > 100;

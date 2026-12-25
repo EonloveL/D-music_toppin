@@ -44,8 +44,17 @@ internal sealed class QueueItem
     /// <summary>队列插队层级：2=SC 付费点歌，1=本场送礼优先点歌，0=普通点歌（同级按先来后到顺序播）。</summary>
     public int PriorityTier;
 
-    /// <summary>付费留言置顶进来的歌（列表里标出来，播完自动清掉）。</summary>
+    /// <summary>显式置顶标记（仅付费留言原文含「置顶」或主播手动置顶；不随自动插队设置，也不会自动清除）。</summary>
     public bool Pinned;
+
+    /// <summary>本项入队时是否消耗了送礼插队资格（未实际播成被拒/移除时用于幂等退还）。</summary>
+    public bool UsedGiftPriority;
+    public long GiftPriorityUid;
+    public string GiftPriorityUserName = "";
+    public long GiftPriorityEpoch;
+
+    /// <summary>关联的点歌历史条目（入队时创建，预览/正式解析后回填元数据；恢复热更新队列等场景可为 null）。</summary>
+    internal RequestHistoryEntry HistoryEntry;
 
     /// <summary>来源付费留言的 B 站 id（0 = 普通点歌）；撤回 SC 时用来撤歌。</summary>
     public long SourceSuperChatId;
@@ -542,10 +551,10 @@ internal sealed class RequestQueue
     }
 
     /// <summary>
-    /// 分层先来后到插队（SC > 本场送礼 > 普通点歌，同级按到达顺序排在后方）。
-    /// 返回插队后的 1 起位置；未找到返回 -1。
+    /// 分层先来后到插队（SC &gt; 本场送礼 &gt; 普通点歌，同级按到达顺序排在后方）。
+    /// pinned 仅在本调用显式传入时改写「置顶」标记（自动插队不应把它当置顶）；返回插队后的 1 起位置，未找到返回 -1。
     /// </summary>
-    public int InsertByPriority(string id, int priorityTier, bool pinned = true)
+    public int InsertByPriority(string id, int priorityTier, bool? pinned = null)
     {
         QueueItem item = null;
         var currentIndex = -1;
@@ -561,7 +570,7 @@ internal sealed class RequestQueue
         if (item == null) return -1;
 
         item.PriorityTier = Math.Max(0, priorityTier);
-        item.Pinned = pinned;
+        if (pinned.HasValue) item.Pinned = pinned.Value;
         _items.RemoveAt(currentIndex);
 
         var insertIdx = _items.Count;

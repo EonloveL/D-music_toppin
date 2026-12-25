@@ -7,9 +7,11 @@ internal sealed class VolumeDialog : Form
     private readonly Label _value;
     private readonly Action<int> _preview;
     private readonly Action<int> _commit;
+    private readonly Action _onCancelUnchanged;
+    private readonly int _initialValue;
     private bool _skipCommit;
 
-    public VolumeDialog(int current, Action<int> preview, Action<int> commit)
+    public VolumeDialog(int current, Action<int> preview, Action<int> commit, Action onCancelUnchanged = null)
         : this(
             "点歌音量 · Music Toppin",
             "点歌音量",
@@ -18,7 +20,8 @@ internal sealed class VolumeDialog : Form
             100,
             preview,
             commit,
-            onResetToFollow: null)
+            onResetToFollow: null,
+            onCancelUnchanged: onCancelUnchanged)
     {
     }
 
@@ -30,12 +33,15 @@ internal sealed class VolumeDialog : Form
         int maxPercent,
         Action<int> preview,
         Action<int> commit,
-        Action onResetToFollow = null)
+        Action onResetToFollow = null,
+        Action onCancelUnchanged = null)
     {
         _preview = preview;
         _commit = commit;
+        _onCancelUnchanged = onCancelUnchanged;
         var max = Math.Max(100, maxPercent);
         var initVal = Math.Max(0, Math.Min(max, current));
+        _initialValue = initVal;
 
         Text = caption;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -113,10 +119,18 @@ internal sealed class VolumeDialog : Form
             Controls.Add(followBtn);
         }
 
-        // 拖动只改内存（实时听效果），关闭时才写注册表
+        // 拖动只改内存（实时听效果），关闭时才写注册表；值未改动（如「跟随点歌音量」直接 Esc/关闭）不提交固定值
         FormClosed += (_, _) =>
         {
-            if (!_skipCommit && _commit != null) _commit(_slider.Value);
+            if (_skipCommit) return;
+            if (_slider.Value != _initialValue)
+            {
+                if (_commit != null) _commit(_slider.Value);
+            }
+            else if (_onCancelUnchanged != null)
+            {
+                _onCancelUnchanged();
+            }
         };
     }
 }

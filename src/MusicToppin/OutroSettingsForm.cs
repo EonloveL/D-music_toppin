@@ -222,8 +222,9 @@ internal sealed class OutroSettingsForm : Form
                     MessageBoxIcon.Warning,
                     defaultCancel: true);
                 if (dr != DialogResult.OK) return;
+                if (!SaveCore(showSuccess: false)) return;
             }
-            if (!SaveCore(showSuccess: false)) return;
+            // 退出下播不依赖当前背景/文案校验（背景图被删或改名时也必须能一键退出）
             _onToggleOutro?.Invoke(!cur);
             RefreshStatus();
         };

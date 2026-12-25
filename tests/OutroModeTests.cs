@@ -15,8 +15,14 @@ namespace MusicToppin.Tests
             TestRun.Check(OutroPolicy.SanitizeTitle("") == OutroPolicy.DefaultTitle, "outro: 空标题回落默认值");
             TestRun.Check(OutroPolicy.SanitizeTitle("晚安\r\n各位").IndexOf('\n') < 0, "outro: 标题剔除换行");
             TestRun.Check(OutroPolicy.SanitizeTitle(new string('A', 200)).Length == OutroPolicy.MaxTitleLength, "outro: 标题截断到 80");
+            var emojiTitle = OutroPolicy.SanitizeTitle(new string('A', OutroPolicy.MaxTitleLength - 1) + "😀B");
+            TestRun.Check(emojiTitle.Length == OutroPolicy.MaxTitleLength - 1 && emojiTitle == new string('A', OutroPolicy.MaxTitleLength - 1),
+                "outro: 标题截断落在代理对中间时回退一位不拆 emoji");
             TestRun.Check(OutroPolicy.SanitizeMessage("第一行\r\n第二行") == "第一行\n第二行", "outro: 正文保留规范化换行");
             TestRun.Check(OutroPolicy.SanitizeMessage(new string('B', 500)).Length == OutroPolicy.MaxMessageLength, "outro: 正文截断到 320");
+            var emojiMsg = OutroPolicy.SanitizeMessage(new string('B', OutroPolicy.MaxMessageLength - 1) + "😀C");
+            TestRun.Check(emojiMsg.Length == OutroPolicy.MaxMessageLength - 1 && !char.IsHighSurrogate(emojiMsg[emojiMsg.Length - 1]),
+                "outro: 正文截断同样不拆代理对");
             TestRun.Check(OutroPolicy.IsAllowedBgImageExtension("bg.png") &&
                           OutroPolicy.IsAllowedBgImageExtension("bg.JPG") &&
                           OutroPolicy.IsAllowedBgImageExtension("bg.webp") &&
@@ -93,6 +99,15 @@ namespace MusicToppin.Tests
                           oh.Contains("rotateY(16deg)") && oh.Contains("/outro-bg?n=") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
                 "overlay H5: 包含液态玻璃 SVG 折射、3D 折叠弹幕墙与 /outro-bg");
+            TestRun.Check(oh.Contains("⚡ 已插队：") && oh.Contains("priorityTier > 0 ? '⚡ ' : ''") &&
+                          oh.Contains("z-index:100"),
+                "overlay H5: 自动插队显示 ⚡ 已插队与显式置顶 📌 区分，下播层 z-index 盖过 toast");
+            // 优先级 JSON 字段（SC/队列）
+            var scState = new OverlayState { SuperChats = new System.Collections.Generic.List<OverlaySuperChat> { new OverlaySuperChat { Id = 1, Song = "晴天", Pinned = false, PriorityTier = 2 } }, QueueList = new System.Collections.Generic.List<OverlayQueueItem> { new OverlayQueueItem { Title = "晴天", Pinned = false, PriorityTier = 1 } } };
+            var scj = Json.Parse(scState.ToJson());
+            TestRun.Check(scj["scList"][0]["priorityTier"].AsInt == 2 && !scj["scList"][0]["pinned"].AsBool &&
+                          scj["queueList"][0]["priorityTier"].AsInt == 1 && !scj["queueList"][0]["pinned"].AsBool,
+                "overlay json: SC/队列插队项输出 priorityTier 且不误标 pinned");
 
             // 6) Real loopback /outro-bg HTTP test
             var pngStub = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };

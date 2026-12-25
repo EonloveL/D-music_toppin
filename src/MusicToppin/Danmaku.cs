@@ -15,6 +15,25 @@ internal sealed class DanmakuGift
     public string GiftName = "";
     public int Count;
     public int GuardLevel;
+    /// <summary>礼物单价（明文 SEND_GIFT 的 price 字段；免费银瓜子礼物/无价格信息的 V2 包为 0）。</summary>
+    public int Price;
+    /// <summary>礼物币种（明文 SEND_GIFT 的 coin_type：gold / silver；未知为空）。</summary>
+    public string CoinType = "";
+
+    /// <summary>
+    /// 是否付费礼物/上舰：上舰必计；礼物必须是金币付费礼物（price &gt; 0 且非银瓜子/免费道具）。
+    /// 没有价格信息的 SEND_GIFT_V2 protobuf 包从严不计，避免免费礼物刷插队资格。
+    /// </summary>
+    public bool IsPaidGift
+    {
+        get
+        {
+            if (string.Equals(Kind, "up", StringComparison.Ordinal)) return true;
+            if (!string.Equals(Kind, "gift", StringComparison.Ordinal)) return false;
+            if (Price <= 0) return false;
+            return !string.Equals(CoinType, "silver", StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }
 
 /// <summary>关注事件（喂给叠加层宠物互动用）。</summary>
@@ -449,7 +468,9 @@ internal static class DanmakuProtocol
             Uid = data["uid"] != null ? data["uid"].AsLong : 0,
             UserName = data["uname"] != null ? data["uname"].AsString : "",
             GiftName = data["giftName"] != null ? data["giftName"].AsString : "",
-            Count = data["num"] != null ? data["num"].AsInt : 1
+            Count = data["num"] != null ? data["num"].AsInt : 1,
+            Price = data["price"] != null ? data["price"].AsInt : 0,
+            CoinType = data["coin_type"] != null ? (data["coin_type"].AsString ?? "") : ""
         };
     }
 
@@ -1179,11 +1200,27 @@ internal sealed class DanmakuClient : IDisposable
     /// <summary>直播状态：1 = 直播中，0 = 未开播（未开播时通常收不到弹幕）。</summary>
     private volatile int _liveStatus = -1;
 
+    /// <summary>本场直播结束事件（开播状态由 1 直播中 变为 0 未开播/准备中时触发；跨线程触发，处理方需自行线程安全）。</summary>
+    public event Action LiveEnded;
+
     /// <summary>房间开播状态（1=直播中，0=未开播，-1=未知）；跨 WS 线程写、UI 线程读，用 volatile 保证可见性。</summary>
     public int LiveStatus
     {
         get { return _liveStatus; }
-        private set { _liveStatus = value; }
+        private set
+        {
+            var prev = _liveStatus;
+            _liveStatus = value;
+            if (prev == 1 && value == 0) NotifyLiveEnded();
+        }
+    }
+
+    private void NotifyLiveEnded()
+    {
+        var handler = LiveEnded;
+        if (handler == null) return;
+        try { handler(); }
+        catch (Exception ex) { Logger.Write("danmaku live ended handler: " + ex.Message); }
     }
 
     /// <summary>最后一条弹幕的时间（UTC），没收到过就是 MinValue。</summary>
@@ -1572,6 +1609,7 @@ internal sealed class DanmakuClient : IDisposable
             if (RoomListContains(root, RoomId))
             {
                 Logger.Write("danmaku lifecycle: 本房间出现在下播列表，重连");
+                if (LiveStatus == 1) LiveStatus = 0;
                 RequestReconnect();
             }
             return true;
