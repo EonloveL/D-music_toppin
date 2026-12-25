@@ -908,6 +908,16 @@ internal sealed class RemoteControlServer : IDisposable
   .modalmsg{font-size:14px;line-height:1.5;margin-bottom:14px;word-break:break-word;}
   .modalbtns{display:flex;gap:8px;}
   .modalbtns button{flex:1;}
+  .plmodes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+  .guard-details summary{cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:var(--warn);padding:4px 0;user-select:none;}
+  .guard-details summary::-webkit-details-marker{display:none;}
+  .guard-body{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:10px;}
+  .guard-chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--txt);cursor:pointer;min-height:36px;}
+  .guard-chk input{width:20px;height:20px;accent-color:var(--warn);}
+  .holdbtn{position:relative;overflow:hidden;width:100%;user-select:none;-webkit-user-select:none;touch-action:none;}
+  .holdbtn i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(251,191,36,.32);pointer-events:none;}
+  .holdbtn span{position:relative;z-index:1;}
+  .banner.warn{background:rgba(251,191,36,.16);border-color:rgba(251,191,36,.5);color:#fde68a;}
   .hidden{display:none !important;}
 </style>
 </head>
@@ -917,6 +927,7 @@ internal sealed class RemoteControlServer : IDisposable
     <div style=""display:flex;gap:6px;align-items:center;""><span id=""svcState"" class=""badge"">连接中</span><span id=""roleBadge"" class=""badge"">未连接</span></div>
   </div>
   <div id=""banner"" class=""banner""></div>
+  <div id=""outroBanner"" class=""banner warn hidden"">当前处于下播感谢模式 · 已停止接收新点歌（下次启动自动恢复直播）</div>
   <div id=""app"" class=""hidden"">
     <div class=""card"">
       <div class=""ctitle""><span>直播状态</span><span id=""connLabel""></span></div>
@@ -956,6 +967,8 @@ internal sealed class RemoteControlServer : IDisposable
         <input id=""volSlider"" type=""range"" min=""0"" max=""100"" step=""1"" value=""60"">
         <span id=""volVal"" style=""width:38px;text-align:right;font-weight:700;"">60%</span>
       </div>
+      <div class=""ctitle"" style=""margin-top:12px;""><span>默认歌单轮播</span><span id=""plModeState""></span></div>
+      <div class=""plmodes"" id=""plModeBtns""></div>
       <div class=""ctitle"" style=""margin-top:12px;""><span>HUD 样式</span><span id=""hudState""></span></div>
       <div class=""styles"" id=""styleBtns""></div>
       <div class=""row"" style=""margin-top:8px;"">
@@ -976,6 +989,17 @@ internal sealed class RemoteControlServer : IDisposable
       <div class=""ctitle""><span>最近弹幕（只读）</span></div>
       <div id=""dmList"" class=""muted"">暂无弹幕</div>
     </div>
+
+    <div id=""outroCard"" class=""card hidden"">
+      <details id=""outroGuard"" class=""guard-details"">
+        <summary>下播感谢与收尾控制（防误触保护，点击展开）</summary>
+        <div class=""guard-body"">
+          <div class=""muted"">开启后将停止接收新点歌，并把 OBS 叠层切换为液态玻璃下播感谢画面；下次启动自动恢复直播模式。</div>
+          <label class=""guard-chk""><input id=""outroUnlock"" type=""checkbox""><span>我确认要操作下播感谢模式</span></label>
+          <button id=""btnOutroHold"" class=""holdbtn dan"" type=""button"" disabled><i id=""outroHoldFill""></i><span id=""outroHoldLabel"">长按 1.5 秒开启下播感谢模式</span></button>
+        </div>
+      </details>
+    </div>
   </div>
   <div id=""confirmModal"" class=""modal hidden"" role=""dialog"" aria-modal=""true"" aria-labelledby=""confirmMsg"">
     <div class=""modalbox"">
@@ -993,6 +1017,11 @@ internal sealed class RemoteControlServer : IDisposable
   'use strict';
   var TOKEN_KEY = 'mt_remote_token';
   var STYLE_NAMES = ['击杀播报','极简','环状毛玻璃','守望先锋模式','黑胶卡片','液态玻璃封面卡','灵动岛音浪胶囊','极简电影字幕','日系杂志侧标','逐字流光歌词','无框 LED 点阵灯牌','经典 GameBoy LCD','Hi-Fi 荧光管功放屏'];
+  var PL_MODES = ['顺序播放','随机洗牌','时间权重随机'];
+  var outroHoldTimer = null;
+  var outroHoldRaf = null;
+  var outroHoldStart = 0;
+  var OUTRO_HOLD_MS = 1500;
   var token = '';
   var pollTimer = null;
   var inflight = false;
@@ -1137,8 +1166,9 @@ internal sealed class RemoteControlServer : IDisposable
     });
   }
 
-  function askConfirm(msg, onOk){
+  function askConfirm(msg, onOk, okLabel){
     el('confirmMsg').textContent = msg;
+    el('confirmOk').textContent = okLabel || '确定清空';
     confirmCallback = onOk;
     el('confirmModal').className = 'modal';
     try { el('confirmCancel').focus(); } catch(e) {}
@@ -1162,6 +1192,38 @@ internal sealed class RemoteControlServer : IDisposable
         wrap.appendChild(b);
       })(si);
     }
+    var pmWrap = el('plModeBtns');
+    if (pmWrap){
+      pmWrap.textContent = '';
+      for (var pi = 0; pi < PL_MODES.length; pi++){
+        (function(idx){
+          var pb = document.createElement('button');
+          pb.type = 'button';
+          pb.textContent = PL_MODES[idx];
+          pb.onclick = function(){ postAction('/api/action/playlist/mode', { value: idx }, 'playlistMode'); };
+          pmWrap.appendChild(pb);
+        })(pi);
+      }
+    }
+  }
+  function resetOutroHold(){
+    if (outroHoldTimer){ clearTimeout(outroHoldTimer); outroHoldTimer = null; }
+    if (outroHoldRaf){ cancelAnimationFrame(outroHoldRaf); outroHoldRaf = null; }
+    outroHoldStart = 0;
+    var f = el('outroHoldFill');
+    if (f) f.style.width = '0%';
+  }
+  function updateOutroUi(isHost, outroOn){
+    var card = el('outroCard');
+    var banner = el('outroBanner');
+    if (banner) banner.className = outroOn ? 'banner warn' : 'banner warn hidden';
+    if (!card) return;
+    card.className = isHost ? 'card' : 'card hidden';
+    var unlock = el('outroUnlock');
+    var btn = el('btnOutroHold');
+    var lbl = el('outroHoldLabel');
+    if (lbl) lbl.textContent = outroOn ? '长按 1.5 秒退出下播感谢模式' : '长按 1.5 秒开启下播感谢模式';
+    if (btn) btn.disabled = !(unlock && unlock.checked) || !!busy['outro'];
   }
 
   function render(st){
@@ -1232,9 +1294,18 @@ internal sealed class RemoteControlServer : IDisposable
         btns[bi].className = ctl.style === bi ? 'act' : '';
         btns[bi].disabled = !!busy['style'];
       }
+      var pmBtns = el('plModeBtns') ? el('plModeBtns').children : [];
+      var curPm = (ctl.playlistMode != null) ? ctl.playlistMode : 0;
+      el('plModeState').textContent = ctl.playlistModeName || PL_MODES[curPm] || '';
+      for (var pmi = 0; pmi < pmBtns.length; pmi++){
+        pmBtns[pmi].className = curPm === pmi ? 'act' : '';
+        pmBtns[pmi].disabled = !!busy['playlistMode'];
+      }
+      updateOutroUi(true, !!ctl.outroMode);
     } else {
       hostCard.className = 'card hidden';
       clrBtn.className = 'dan sm hidden';
+      updateOutroUi(false, !!(st.controls && st.controls.outroMode));
     }
     clrBtn.disabled = !!busy['queueClear'];
 
@@ -1333,8 +1404,62 @@ internal sealed class RemoteControlServer : IDisposable
   el('btnClearQueue').onclick = function(){
     askConfirm('确定清空全部待播队列吗？（不影响当前播放）', function(){
       postAction('/api/action/queue/clear', {}, 'queueClear');
-    });
+    }, '确定清空');
   };
+  var outroGuardEl = el('outroGuard');
+  var outroUnlockEl = el('outroUnlock');
+  var outroHoldBtn = el('btnOutroHold');
+  if (outroGuardEl){
+    outroGuardEl.addEventListener('toggle', function(){
+      if (!outroGuardEl.open){
+        if (outroUnlockEl) outroUnlockEl.checked = false;
+        resetOutroHold();
+        updateOutroUi(!!(curState && curState.role === 'host'), !!(curState && curState.controls && curState.controls.outroMode));
+      }
+    });
+  }
+  if (outroUnlockEl){
+    outroUnlockEl.addEventListener('change', function(){
+      resetOutroHold();
+      updateOutroUi(!!(curState && curState.role === 'host'), !!(curState && curState.controls && curState.controls.outroMode));
+    });
+  }
+  function startOutroHold(e){
+    if (outroHoldBtn.disabled) return;
+    if (e && e.cancelable) e.preventDefault();
+    resetOutroHold();
+    outroHoldStart = Date.now();
+    var step = function(){
+      if (!outroHoldStart) return;
+      var pct = Math.min(100, ((Date.now() - outroHoldStart) / OUTRO_HOLD_MS) * 100);
+      var f = el('outroHoldFill');
+      if (f) f.style.width = pct.toFixed(1) + '%';
+      if (pct < 100) outroHoldRaf = requestAnimationFrame(step);
+    };
+    outroHoldRaf = requestAnimationFrame(step);
+    outroHoldTimer = setTimeout(function(){
+      resetOutroHold();
+      var currentlyOn = !!(curState && curState.controls && curState.controls.outroMode);
+      var targetOn = !currentlyOn;
+      var msg = targetOn
+        ? '确定开启「下播感谢模式」吗？开启后停止接收新点歌，OBS 叠层切为液态玻璃感谢画面，下次启动自动恢复直播模式。'
+        : '确定退出「下播感谢模式」并恢复正常直播点歌吗？';
+      askConfirm(msg, function(){
+        if (outroUnlockEl) outroUnlockEl.checked = false;
+        if (outroGuardEl) outroGuardEl.open = false;
+        updateOutroUi(!!(curState && curState.role === 'host'), currentlyOn);
+        postAction('/api/action/outro', { enabled: targetOn, confirm: true }, 'outro');
+      }, targetOn ? '确认开启' : '确认退出');
+    }, OUTRO_HOLD_MS);
+  }
+  if (outroHoldBtn){
+    outroHoldBtn.addEventListener('touchstart', startOutroHold);
+    outroHoldBtn.addEventListener('touchend', resetOutroHold);
+    outroHoldBtn.addEventListener('touchcancel', resetOutroHold);
+    outroHoldBtn.addEventListener('mousedown', startOutroHold);
+    outroHoldBtn.addEventListener('mouseup', resetOutroHold);
+    outroHoldBtn.addEventListener('mouseleave', resetOutroHold);
+  }
   el('confirmCancel').onclick = function(){ closeConfirm(false); };
   el('confirmOk').onclick = function(){ closeConfirm(true); };
   el('confirmModal').addEventListener('click', function(e){ if (e.target === el('confirmModal')) closeConfirm(false); });

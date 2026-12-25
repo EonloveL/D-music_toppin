@@ -82,8 +82,15 @@ internal sealed class OverlayState
     public int PetEventId;
     public string PetEventAt = "";
 
+    /// <summary>下播感谢模式（仅内存运行态，重启自动切回正常直播模式）。</summary>
+    public bool OutroMode;
+    public string OutroTitle = "";
+    public string OutroMessage = "";
+    public int OutroBgNonce;
+    public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
+
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 16;
+    public const int PageVersion = 17;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -152,6 +159,26 @@ internal sealed class OverlayState
         builder.Append(",\"position\":").Append(Position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"duration\":").Append(Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"opacity\":").Append(Opacity.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+        builder.Append(",\"outroMode\":").Append(OutroMode ? "true" : "false");
+        AppendString(builder, "outroTitle", OutroTitle ?? "");
+        AppendString(builder, "outroMessage", OutroMessage ?? "");
+        builder.Append(",\"outroBgNonce\":").Append(OutroBgNonce);
+        builder.Append(",\"outroDanmaku\":[");
+        if (OutroDanmaku != null)
+        {
+            for (var i = 0; i < OutroDanmaku.Count; i++)
+            {
+                var dm = OutroDanmaku[i];
+                if (dm == null) continue;
+                if (i > 0) builder.Append(',');
+                builder.Append('{');
+                AppendString(builder, "user", dm.User ?? "", false);
+                AppendString(builder, "text", dm.Text ?? "", true);
+                AppendString(builder, "time", dm.Time ?? "", true);
+                builder.Append('}');
+            }
+        }
+        builder.Append(']');
         builder.Append('}');
         return builder.ToString();
     }
@@ -209,6 +236,13 @@ internal sealed class OverlayState
 /// 桌面浮窗可以随时隐藏，浏览器源仍然独立显示——正好满足"主播看不到、观众看得到"。
 /// 用 TcpListener 自己实现最小 HTTP，避免 HttpListener 需要 URL ACL（普通权限跑不起来）。
 /// </summary>
+internal sealed class OverlayDanmakuItem
+{
+    public string User = "";
+    public string Text = "";
+    public string Time = "";
+}
+
 internal sealed class OverlayQueueItem
 {
     public string Title = "";
@@ -294,6 +328,7 @@ internal sealed class OverlayServer : IDisposable
 {
     private readonly Func<OverlayState> _stateProvider;
     public Func<byte[]> CoverProvider;
+    public Func<(byte[] Bytes, string ContentType)> OutroBgProvider;
     private long _lastVideoClientUtcTicks;
     private TcpListener _listener;
 
@@ -415,7 +450,7 @@ internal sealed class OverlayServer : IDisposable
                 var queryIndex = path.IndexOf('?');
                 if (queryIndex >= 0) path = path.Substring(0, queryIndex);
 
-                if (path != "/state" && path != "/state.json" && path != "/lyrics/state" && path != "/cover")
+                if (path != "/state" && path != "/state.json" && path != "/lyrics/state" && path != "/cover" && path != "/outro-bg")
                 {
                     Logger.Write("overlay req: " + request.Method + " " + path + " host=" + request.Host);
                 }
@@ -553,6 +588,28 @@ internal sealed class OverlayServer : IDisposable
                         return;
                     }
                     WriteBinaryResponse(stream, "200 OK", "image/png", img, includeBody);
+                    return;
+                }
+                else if (path == "/outro-bg")
+                {
+                    byte[] img = null;
+                    string ct = "image/png";
+                    try
+                    {
+                        if (OutroBgProvider != null)
+                        {
+                            var pair = OutroBgProvider();
+                            img = pair.Bytes;
+                            if (!string.IsNullOrWhiteSpace(pair.ContentType)) ct = pair.ContentType;
+                        }
+                    }
+                    catch { }
+                    if (img == null || img.Length == 0)
+                    {
+                        WriteResponse(stream, "404 Not Found", "text/plain; charset=utf-8", "no outro background", includeBody);
+                        return;
+                    }
+                    WriteBinaryResponse(stream, "200 OK", ct, img, includeBody);
                     return;
                 }
                 else if (path == "/ping")
@@ -1572,9 +1629,108 @@ internal sealed class OverlayServer : IDisposable
   .ext-vfd-prog{height:5px;background:rgba(56,249,215,.16);margin-top:9px;border-radius:1px;overflow:hidden;}
   .ext-vfd-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#10b981,#38f9d7,#a5f3fc);}
   .ext-vfd-foot{display:flex;justify-content:space-between;font-size:10px;opacity:.8;margin-top:5px;}
+  /* ---- 下播感谢模式 · 苹果液态玻璃折射叠层 ---- */
+  #outroOverlay{position:fixed;inset:0;display:none;overflow:hidden;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;color:#fff;z-index:80;background:radial-gradient(circle at 20% 25%,rgba(56,189,248,.30),transparent 45%),radial-gradient(circle at 80% 70%,rgba(167,139,250,.32),transparent 48%),linear-gradient(135deg,#0b1020 0%,#161c34 50%,#0e1629 100%);}
+  #outroOverlay.on{display:block;}
+  #outroBgWrap{position:absolute;inset:-24px;overflow:hidden;pointer-events:none;}
+  #outroBgImg{width:100%;height:100%;object-fit:cover;display:none;transform:scale(1.04);}
+  #outroBgImg.ok{display:block;}
+  #outroBgScrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(10,14,26,.16),rgba(6,9,18,.48));pointer-events:none;}
+  .outro-grid{position:relative;z-index:2;width:100%;height:100%;box-sizing:border-box;padding:38px 46px;display:grid;grid-template-columns:minmax(260px,26%) minmax(340px,1fr) minmax(290px,27%);gap:28px;align-items:center;}
+  /* 苹果液态玻璃材质：真背景折射 (backdrop-filter + SVG displacement 反射层) + 边缘高光 */
+  .apple-glass{position:relative;border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.08) 46%,rgba(255,255,255,.15) 100%);backdrop-filter:url(#liquidRefract) blur(22px) saturate(185%) brightness(1.08);-webkit-backdrop-filter:blur(24px) saturate(185%) brightness(1.08);border:1px solid rgba(255,255,255,.42);box-shadow:0 24px 64px rgba(0,0,0,.38),inset 0 1.5px 0 rgba(255,255,255,.72),inset 0 -1px 0 rgba(255,255,255,.18),inset 1px 0 0 rgba(255,255,255,.26);overflow:hidden;}
+  .apple-glass::before{content:"""";position:absolute;inset:-40% -20% auto -20%;height:60%;background:linear-gradient(118deg,rgba(255,255,255,.38) 0%,rgba(255,255,255,.08) 38%,transparent 65%);transform:rotate(-5deg);pointer-events:none;}
+  .apple-glass::after{content:"""";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:linear-gradient(140deg,rgba(255,255,255,.68),rgba(255,255,255,.08) 35%,rgba(125,211,252,.28) 70%,rgba(244,114,182,.35));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;}
+  /* 左侧：竖向且带 3D 折叠倾角的液态玻璃弹幕墙 */
+  .outro-dm-persp{height:84vh;max-height:860px;perspective:1200px;display:flex;align-items:stretch;}
+  .outro-dm-panel{width:100%;height:100%;padding:20px 18px;box-sizing:border-box;display:flex;flex-direction:column;transform:rotateY(16deg) translateZ(0);transform-origin:left center;transform-style:preserve-3d;}
+  .outro-sec-head{position:relative;z-index:1;font-size:13px;font-weight:700;letter-spacing:1.2px;color:rgba(255,255,255,.88);display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.22);text-shadow:0 1px 6px rgba(0,0,0,.35);}
+  .outro-dm-list{position:relative;z-index:1;flex:1;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;margin-top:12px;}
+  .outro-dm-item{padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.20);font-size:14px;line-height:1.42;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.42);word-break:break-word;}
+  .outro-dm-user{font-weight:700;color:#bae6fd;margin-right:6px;}
+  .outro-dm-time{font-size:11px;font-family:Consolas,monospace;color:rgba(255,255,255,.65);margin-left:6px;}
+  /* 中央：下播感谢主视觉液态玻璃卡片 */
+  .outro-center{padding:44px 48px;text-align:center;max-width:740px;margin:0 auto;width:100%;box-sizing:border-box;}
+  .outro-pill{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.32);font-size:13px;font-weight:600;color:rgba(255,255,255,.94);text-shadow:0 1px 6px rgba(0,0,0,.32);}
+  .outro-dot{width:8px;height:8px;border-radius:50%;background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.85);}
+  .outro-title{position:relative;z-index:1;font-size:44px;font-weight:800;line-height:1.25;margin-top:24px;letter-spacing:.5px;color:#fff;text-shadow:0 4px 22px rgba(0,0,0,.42);word-break:break-word;}
+  .outro-msg{position:relative;z-index:1;font-size:21px;line-height:1.7;margin-top:18px;color:rgba(255,255,255,.92);white-space:pre-wrap;text-shadow:0 2px 14px rgba(0,0,0,.40);word-break:break-word;}
+  .outro-note{position:relative;z-index:1;font-size:13px;color:rgba(255,255,255,.76);margin-top:26px;padding-top:16px;border-top:1px solid rgba(255,255,255,.20);}
+  /* 右侧：液态玻璃播放器 + 待播点歌列表 */
+  .outro-right{display:flex;flex-direction:column;gap:18px;max-height:84vh;}
+  .outro-player{padding:20px 20px 18px;box-sizing:border-box;}
+  .outro-pl-top{position:relative;z-index:1;display:flex;align-items:center;gap:14px;}
+  .outro-cov{width:66px;height:66px;border-radius:16px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#38bdf8,#818cf8 55%,#ec4899);border:1px solid rgba(255,255,255,.45);box-shadow:0 10px 24px rgba(0,0,0,.32);}
+  .outro-cov img{width:100%;height:100%;object-fit:cover;display:none;}
+  .outro-cov img.ok{display:block;}
+  .outro-pl-meta{min-width:0;flex:1;text-shadow:0 1px 8px rgba(0,0,0,.38);}
+  .outro-pl-tag{font-size:11.5px;color:#e0f2fe;font-weight:600;}
+  .outro-pl-title{font-size:19px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .outro-pl-artist{font-size:13px;color:rgba(255,255,255,.84);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .outro-pl-lyr{position:relative;z-index:1;margin-top:13px;text-shadow:0 1px 8px rgba(0,0,0,.38);}
+  .outro-pl-l1{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .outro-pl-l2{font-size:12px;color:rgba(255,255,255,.72);margin-top:2px;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .outro-pl-bar{position:relative;z-index:1;height:5px;border-radius:99px;background:rgba(255,255,255,.24);overflow:hidden;margin-top:12px;}
+  .outro-pl-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e0f2fe,#fff);}
+  .outro-pl-times{position:relative;z-index:1;display:flex;justify-content:space-between;font-size:11.5px;font-family:Consolas,monospace;color:rgba(255,255,255,.82);margin-top:5px;}
+  .outro-queue{padding:18px 20px;box-sizing:border-box;display:flex;flex-direction:column;min-height:180px;max-height:46vh;overflow:hidden;}
+  .outro-q-list{position:relative;z-index:1;margin-top:10px;display:flex;flex-direction:column;gap:7px;overflow:hidden;}
+  .outro-q-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:12px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);font-size:13px;text-shadow:0 1px 6px rgba(0,0,0,.35);}
+  .outro-q-row.cur{background:rgba(56,189,248,.22);border-color:rgba(186,230,253,.48);}
+  .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
+  .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 </style>
 </head>
 <body>
+<svg width=""0"" height=""0"" style=""position:absolute;pointer-events:none"" aria-hidden=""true"">
+  <defs>
+    <filter id=""liquidRefract"" x=""-10%"" y=""-10%"" width=""120%"" height=""120%"" color-interpolation-filters=""sRGB"">
+      <feTurbulence type=""fractalNoise"" baseFrequency=""0.012 0.018"" numOctaves=""2"" seed=""7"" result=""noise""/>
+      <feGaussianBlur in=""noise"" stdDeviation=""2"" result=""softNoise""/>
+      <feDisplacementMap in=""SourceGraphic"" in2=""softNoise"" scale=""18"" xChannelSelector=""R"" yChannelSelector=""G""/>
+    </filter>
+  </defs>
+</svg>
+<div id=""outroOverlay"">
+  <div id=""outroBgWrap""><img id=""outroBgImg"" alt="""" /></div>
+  <div id=""outroBgScrim""></div>
+  <div class=""outro-grid"">
+    <div class=""outro-dm-persp"">
+      <div class=""apple-glass outro-dm-panel"">
+        <div class=""outro-sec-head""><span>LIVE CHAT · 弹幕留念</span><span id=""oDmCount"">0</span></div>
+        <div class=""outro-dm-list"" id=""oDmList""></div>
+      </div>
+    </div>
+    <div class=""apple-glass outro-center"">
+      <div class=""outro-pill""><span class=""outro-dot""></span><span>即将下播 · 感谢相遇</span></div>
+      <div class=""outro-title"" id=""oTitle""></div>
+      <div class=""outro-msg"" id=""oMsg""></div>
+      <div class=""outro-note"">已停止接收新点歌 · 剩余待播歌曲播完收尾</div>
+    </div>
+    <div class=""outro-right"">
+      <div class=""apple-glass outro-player"">
+        <div class=""outro-pl-top"">
+          <div class=""outro-cov""><img id=""oCov"" alt="""" /></div>
+          <div class=""outro-pl-meta"">
+            <div class=""outro-pl-tag"" id=""oTag"">正在播放</div>
+            <div class=""outro-pl-title"" id=""oSong"">当前没有播放</div>
+            <div class=""outro-pl-artist"" id=""oArtist""></div>
+          </div>
+        </div>
+        <div class=""outro-pl-lyr"">
+          <div class=""outro-pl-l1"" id=""oL1""></div>
+          <div class=""outro-pl-l2"" id=""oL2""></div>
+        </div>
+        <div class=""outro-pl-bar""><i id=""oFill""></i></div>
+        <div class=""outro-pl-times""><span id=""oPos"">0:00</span><span id=""oDur"">0:00</span></div>
+      </div>
+      <div class=""apple-glass outro-queue"">
+        <div class=""outro-sec-head""><span>待播队列</span><span id=""oQCount"">0</span></div>
+        <div class=""outro-q-list"" id=""oQList""></div>
+      </div>
+    </div>
+  </div>
+</div>
 <div id=""wrap"">
   <div class=""card"" id=""card"">
     <div class=""accent""></div>
@@ -2259,7 +2415,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 16){
+      if(st.pageVersion !== 17){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -2287,7 +2443,133 @@ var lastGlLyricKey='', lastOwLyricKey='';
       else showToast(st.toast);
     }
 
+  var outroOverlay=document.getElementById('outroOverlay');
+  var outroBgLastNonce=-1;
+  var outroCovLastNonce=-1;
+  function applyOutro(st){
+    if(!outroOverlay) return;
+    if(!st || !st.outroMode){ outroOverlay.className=''; return; }
+    outroOverlay.className='on';
+    var setT=function(id,val){ var e=document.getElementById(id); if(e) e.textContent=val; };
+    setT('oTitle', st.outroTitle || '感谢今天的陪伴，晚安好梦');
+    setT('oMsg', st.outroMessage || '');
+    var bgNonce=Number(st.outroBgNonce)||0;
+    var bgImg=document.getElementById('outroBgImg');
+    if(bgImg && bgNonce!==outroBgLastNonce){
+      outroBgLastNonce=bgNonce;
+      if(bgNonce>0){
+        bgImg.onload=function(){ bgImg.classList.add('ok'); };
+        bgImg.onerror=function(){ bgImg.classList.remove('ok'); };
+        bgImg.src='/outro-bg?n='+encodeURIComponent(String(bgNonce));
+      } else {
+        bgImg.classList.remove('ok');
+        bgImg.removeAttribute('src');
+      }
+    }
+    var cNonce=Number(st.coverNonce)||0;
+    var cov=document.getElementById('oCov');
+    if(cov && cNonce!==outroCovLastNonce){
+      outroCovLastNonce=cNonce;
+      if(cNonce>0){
+        cov.onload=function(){ cov.classList.add('ok'); };
+        cov.onerror=function(){ cov.classList.remove('ok'); };
+        cov.src='/cover?n='+encodeURIComponent(String(cNonce));
+      } else {
+        cov.classList.remove('ok');
+        cov.removeAttribute('src');
+      }
+    }
+    var hasTrack=!!(st.title);
+    setT('oTag', hasTrack ? (st.requester ? ('点歌 · '+st.requester) : (st.playing ? '正在播放' : '已暂停')) : '等待播放');
+    setT('oSong', hasTrack ? st.title : '当前没有播放');
+    setT('oArtist', st.artist || '');
+    var lyr=extFindLyrics(st);
+    setT('oL1', lyr.l1 || (hasTrack ? (st.playing ? '♪ 正在播放…' : '已暂停') : ''));
+    setT('oL2', lyr.l2 || '');
+    var pct=(st.hasTimeline&&st.duration>0)?Math.max(0,Math.min(100,st.position/st.duration*100)):0;
+    var oFill=document.getElementById('oFill'); if(oFill) oFill.style.width=pct.toFixed(1)+'%';
+    setT('oPos', st.hasTimeline?fmt(st.position):'');
+    setT('oDur', st.hasTimeline?fmt(st.duration):'');
+    var qList=st.queueList||[];
+    setT('oQCount', String(qList.length));
+    var qHost=document.getElementById('oQList');
+    if(qHost){
+      qHost.textContent='';
+      if(qList.length===0){
+        var emp=document.createElement('div');
+        emp.className='outro-q-row';
+        emp.textContent='队列已空，播完当前曲目即收尾';
+        qHost.appendChild(emp);
+      } else {
+        var maxQ=Math.min(qList.length, 8);
+        for(var qi=0;qi<maxQ;qi++){
+          var it=qList[qi];
+          var row=document.createElement('div');
+          row.className='outro-q-row'+(it.current?' cur':'');
+          var nm=document.createElement('span');
+          nm.className='outro-q-name';
+          nm.textContent=(it.current?'♪ ':((qi+1)+'. '))+(it.title||'');
+          var rq=document.createElement('span');
+          rq.className='outro-q-req';
+          rq.textContent=it.requester||'';
+          row.appendChild(nm); row.appendChild(rq);
+          qHost.appendChild(row);
+        }
+        if(qList.length>maxQ){
+          var more=document.createElement('div');
+          more.className='outro-q-row';
+          more.textContent='… 还有 '+(qList.length-maxQ)+' 首';
+          qHost.appendChild(more);
+        }
+      }
+    }
+    var dms=st.outroDanmaku||[];
+    setT('oDmCount', String(dms.length));
+    var dmHost=document.getElementById('oDmList');
+    if(dmHost){
+      dmHost.textContent='';
+      if(dms.length===0){
+        var dmEmp=document.createElement('div');
+        dmEmp.className='outro-dm-item';
+        dmEmp.textContent='等待弹幕飘过…';
+        dmHost.appendChild(dmEmp);
+      } else {
+        for(var di=0;di<dms.length;di++){
+          var dm=dms[di];
+          var box=document.createElement('div');
+          box.className='outro-dm-item';
+          if(dm.user){
+            var u=document.createElement('span');
+            u.className='outro-dm-user';
+            u.textContent=dm.user+'：';
+            box.appendChild(u);
+          }
+          var txt=document.createElement('span');
+          txt.textContent=dm.text||'';
+          box.appendChild(txt);
+          if(dm.time){
+            var tm=document.createElement('span');
+            tm.className='outro-dm-time';
+            tm.textContent=dm.time;
+            box.appendChild(tm);
+          }
+          dmHost.appendChild(box);
+        }
+      }
+    }
+  }
+
     if(document.body){ document.body.classList.toggle('style-vinyl', !!(st && st.style === 4)); document.body.classList.toggle('style-ext', !!(st && st.style >= 5 && st.style <= 12)); }
+    if(st && st.outroMode){
+      hideOverlayToast();
+      wrap.className=''; ow.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
+      if(lyricsGlobal) lyricsGlobal.className='hidden';
+      var qGlobal=document.getElementById('queueList');
+      if(qGlobal) qGlobal.className='';
+      applyOutro(st);
+      return;
+    }
+    if(outroOverlay) outroOverlay.className='';
     if(st && st.style >= 5 && st.style <= 12){
       wrap.className=''; ow.className=''; vinyl.className='';
       var owToastExt=document.getElementById('owToast');
@@ -2499,7 +2781,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=16' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=17' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

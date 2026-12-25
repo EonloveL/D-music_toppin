@@ -313,6 +313,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
         styleMenu.DropDownItems.Add(new ToolStripSeparator());
         styleMenu.DropDownItems.Add(BuildVinylDirectionMenu());
+        styleMenu.DropDownItems.Add(new ToolStripMenuItem("下播感谢模式设置…", null, (_, _) => ShowOutroSettingsForm()));
         styleMenu.DropDownItems.Add(BuildLyricsThemeMenu());
         styleMenu.DropDownItems.Add(BuildAlignMenu());
         _itemLyricsEnabled = new ToolStripMenuItem("浏览器源显示歌词（极简除外）", null, (_, _) => ToggleLyricsEnabled()) { Checked = _settings.LyricsEnabled };
@@ -380,6 +381,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         controlsMenu.DropDownItems.Add(BuildVideoQualityMenu());
         controlsMenu.DropDownItems.Add(BuildVideoVolumeMenu());
         controlsMenu.DropDownItems.Add(new ToolStripMenuItem("局域网手机遥控…", null, (_, _) => ShowRemoteControlForm()));
+        _itemOutroMode = new ToolStripMenuItem("下播感谢模式（停接新单）", null, (_, _) => ToggleOutroModeFromMenu());
+        controlsMenu.DropDownItems.Add(_itemOutroMode);
         _itemPlayerDevice = new ToolStripMenuItem("点歌播放设备：" + PlayerDeviceLabel(), null, (_, _) => ShowPlayerDeviceDialog());
         controlsMenu.DropDownItems.Add(_itemPlayerDevice);
         _itemVideoRequest = new ToolStripMenuItem("视频点播（BV 点歌）", null, (_, _) => ToggleVideoRequest()) { Checked = _settings.VideoRequestEnabled };
@@ -945,6 +948,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _itemLiveDiag;
     private ToolStripMenuItem _volumeMenu;
     private ToolStripMenuItem _itemLoudnessNormalize;
+    private ToolStripMenuItem _itemOutroMode;
+    private bool _outroMode; // 仅驻留内存，下次启动默认回到直播模式
+    private byte[] _outroBgBytes;
+    private string _outroBgContentType = "";
+    private int _outroBgNonce;
+    private readonly List<OverlayDanmakuItem> _outroDanmaku = new List<OverlayDanmakuItem>();
+    private OutroSettingsForm _outroSettingsForm;
     private ToolStripMenuItem _itemCopyOverlay;
     private ToolStripMenuItem _itemCopyVideo;
     private ToolStripMenuItem _itemCopyCompact;
@@ -4994,6 +5004,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Volume = ClampVolume(_settings.PlayerVolume),
             Style = _settings.Style,
             StyleName = RemoteStateSnapshot.StyleLabel(_settings.Style),
+            PlaylistMode = (int)_playlistConfig.PlayMode,
+            OutroMode = _outroMode,
             HudVisible = _hud != null && !_hud.IsDisposed && _hud.Visible,
             CanToggleHud = !BrowserOnly(_settings.Style)
         };
@@ -5174,6 +5186,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 SetHudVisible(input.Visible);
                 return RemoteActionResult.Success(input.Visible ? "已显示桌面浮窗" : "已隐藏桌面浮窗");
 
+            case "/api/action/playlist/mode":
+                SetDefaultPlaylistPlayMode((PlaylistPlayMode)input.PlaylistMode);
+                return RemoteActionResult.Success("默认歌单已切换为：" + OutroPolicy.PlaylistModeLabel(input.PlaylistMode));
+
+            case "/api/action/outro":
+                if (!input.Confirmed) return RemoteActionResult.Fail(400, "切换下播感谢模式需要二次确认");
+                SetOutroMode(input.OutroEnabled);
+                return RemoteActionResult.Success(input.OutroEnabled
+                    ? "已开启下播感谢模式（停止接收新点歌）"
+                    : "已退出下播感谢模式（恢复正常点歌）");
+
             default:
                 return RemoteActionResult.Fail(404, "不支持的操作");
         }
@@ -5193,6 +5216,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private RemoteActionResult HandleRemoteRequestSong(RemoteRole role, string query)
     {
+        if (_outroMode)
+            return RemoteActionResult.Fail(409, "当前为下播感谢模式，已停止接收新点歌");
         var requester = role == RemoteRole.Host ? "手机遥控" : "房管遥控";
         var raw = (query ?? "").Trim();
         if (RemoteValidation.IsForbiddenRequestQuery(raw))
@@ -5220,6 +5245,121 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (string.IsNullOrEmpty(result))
             return RemoteActionResult.Success("已提交代点：" + raw);
         return RemoteActionResult.Success(result);
+    }
+
+    private void ShowOutroSettingsForm()
+    {
+        ReloadOutroBg();
+        if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed)
+        {
+            _outroSettingsForm.RefreshStatus();
+            _outroSettingsForm.BringToFront();
+            _outroSettingsForm.Activate();
+            return;
+        }
+        _outroSettingsForm = new OutroSettingsForm(
+            _settings.OutroBgPath,
+            _settings.OutroTitle,
+            _settings.OutroMessage,
+            () => _outroMode,
+            (bgPath, title, msg) =>
+            {
+                _settings.OutroBgPath = bgPath ?? "";
+                _settings.OutroTitle = OutroPolicy.SanitizeTitle(title);
+                _settings.OutroMessage = OutroPolicy.SanitizeMessage(msg);
+                _settings.Save();
+                ReloadOutroBg();
+                RefreshOverlaySnapshot();
+            },
+            SetOutroMode);
+        _outroSettingsForm.FormClosed += (_, _) => _outroSettingsForm = null;
+        _outroSettingsForm.Show();
+    }
+
+    private void ReloadOutroBg()
+    {
+        var path = (_settings.OutroBgPath ?? "").Trim();
+        string err;
+        if (path.Length == 0 || !OutroPolicy.ValidateBgFile(path, out err))
+        {
+            _outroBgBytes = null;
+            _outroBgContentType = "";
+            _outroBgNonce = 0;
+            return;
+        }
+        try
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                if (fs.Length <= 0 || fs.Length > OutroPolicy.MaxBgImageBytes)
+                {
+                    _outroBgBytes = null;
+                    _outroBgContentType = "";
+                    _outroBgNonce = 0;
+                    return;
+                }
+                var data = new byte[fs.Length];
+                var read = 0;
+                while (read < data.Length)
+                {
+                    var n = fs.Read(data, read, data.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+                if (read != data.Length) Array.Resize(ref data, read);
+                _outroBgBytes = data;
+                _outroBgContentType = OutroPolicy.ContentTypeForExtension(path);
+                _outroBgNonce++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("outro bg load: " + ex.Message);
+            _outroBgBytes = null;
+            _outroBgContentType = "";
+            _outroBgNonce = 0;
+        }
+    }
+
+    private void ToggleOutroModeFromMenu()
+    {
+        if (!_outroMode)
+        {
+            var dr = UiDialog.Show(
+                _hud,
+                "确定开启下播感谢模式吗？\n\n开启后：\n1. 立即停止接收新点歌（弹幕、SC、手机遥控）；\n2. OBS 浏览器源切换为液态玻璃下播感谢画面；\n3. 下次启动自动恢复为正常直播模式。",
+                "开启下播感谢模式",
+                MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Warning,
+                defaultCancel: true);
+            if (dr != DialogResult.OK) return;
+        }
+        SetOutroMode(!_outroMode);
+    }
+
+    private void SetOutroMode(bool enabled)
+    {
+        _outroMode = enabled;
+        if (_itemOutroMode != null) _itemOutroMode.Checked = _outroMode;
+        if (_outroMode)
+        {
+            ReloadOutroBg();
+            if (_overlay == null) StartOverlay(notify: false);
+            if (HasOwnPlayback && _activeSong != null)
+            {
+                UpdateOwnCover(_activeSong);
+                UpdateLyrics(_activeSong);
+            }
+            ShowToast("已开启下播感谢模式（停接新单，重启恢复直播）", 3200);
+            Logger.Write("outro mode: on");
+        }
+        else
+        {
+            ShowToast("已退出下播感谢模式（恢复正常直播点歌）", 2600);
+            Logger.Write("outro mode: off");
+        }
+        if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) _outroSettingsForm.RefreshStatus();
+        RefreshOverlaySnapshot();
     }
 
     private void ShowRemoteControlForm()
@@ -5889,6 +6029,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return;
         }
 
+        if (_outroMode)
+        {
+            _lastRequestResult = "下播感谢模式中，已停止接收新点歌（" + sc.UserName + "）";
+            ShowOverlayToast("即将下播，已停止接收新点歌");
+            return;
+        }
+
         if (request.IsVideo && !_settings.VideoRequestEnabled)
         {
             ShowOverlayToast("付费留言点了视频，但视频点播已关闭");
@@ -5975,6 +6122,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (message == null) return;
 
         AddRecentDanmaku(message.UserName + "：" + message.Text);
+        _outroDanmaku.Add(new OverlayDanmakuItem
+        {
+            User = message.UserName ?? "",
+            Text = message.Text ?? "",
+            Time = DateTime.Now.ToString("HH:mm")
+        });
+        while (_outroDanmaku.Count > 24) _outroDanmaku.RemoveAt(0);
+        if (_outroMode) RefreshOverlaySnapshot();
 
         if (TryHandleSkipCommand(message))
         {
@@ -6027,6 +6182,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         // 点歌权限：所有人 / 粉丝团灯牌或舰长 / 仅舰长 / 关闭
         if (!CanUserRequestSong(message)) return;
+
+        if (_outroMode)
+        {
+            _lastRequestResult = "下播感谢模式中，已停止接收新点歌";
+            Logger.Write("song request denied: outro mode | " + message.UserName + ": " + message.Text);
+            ShowOverlayToast("即将下播，已停止接收新点歌");
+            return;
+        }
 
         if (request.IsVideo && !_settings.VideoRequestEnabled)
         {
@@ -6918,7 +7081,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             QueueListEnabled = _settings.QueueListEnabled,
             QueueListCorner = _settings.QueueListCorner ?? "tr",
             QueueListScale = _settings.QueueListScale / 100.0,
-            QueueList = _settings.QueueListEnabled ? BuildQueueListSnapshot() : new System.Collections.Generic.List<OverlayQueueItem>(),
+            QueueList = (_settings.QueueListEnabled || _outroMode) ? BuildQueueListSnapshot() : new System.Collections.Generic.List<OverlayQueueItem>(),
             SuperChatEnabled = _settings.SuperChatEnabled,
             SuperChats = new System.Collections.Generic.List<OverlaySuperChat>(_superChats),
             Toast = DateTime.UtcNow < _toastUntilUtc ? _toastText : "",
@@ -6948,6 +7111,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             RingY = _settings.OverlayRingY,
             PetOffset = _settings.OverlayPetOffset,
             Style = _settings.Style,
+            OutroMode = _outroMode,
+            OutroTitle = OutroPolicy.SanitizeTitle(_settings.OutroTitle),
+            OutroMessage = OutroPolicy.SanitizeMessage(_settings.OutroMessage),
+            OutroBgNonce = _outroBgNonce,
+            OutroDanmaku = new System.Collections.Generic.List<OverlayDanmakuItem>(_outroDanmaku),
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
         };
 
@@ -7003,6 +7171,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _overlay = new OverlayServer(BuildOverlayState);
             _overlay.CoverProvider = () => _coverBytes;
+            _overlay.OutroBgProvider = () => (_outroBgBytes, _outroBgContentType);
         }
 
         if (!_overlay.Start(_settings.OverlayPort))
@@ -7551,7 +7720,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private bool LyricsWanted
     {
-        get { return _settings.Style == 3 || HudStyleInfo.HasBuiltInLyrics(_settings.Style) || _settings.TaskbarLyricsEnabled; }
+        get { return _outroMode || _settings.Style == 3 || HudStyleInfo.HasBuiltInLyrics(_settings.Style) || _settings.TaskbarLyricsEnabled; }
     }
 
     private void ShowLyricStyleDialog()
@@ -9076,6 +9245,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         _exiting = true;
         SavePlaylistLastPlayed();
+        try { if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) { _outroSettingsForm.Close(); _outroSettingsForm.Dispose(); } } catch { }
 
         try
         {

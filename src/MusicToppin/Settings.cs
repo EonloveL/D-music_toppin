@@ -271,6 +271,13 @@ internal sealed class AppSettings
     /// <summary>定时换歌单规则序列化（最多 4 条，分钟数|目标Key，换行分隔）。</summary>
     public string PlaylistScheduleRaw = "";
 
+    /// <summary>下播感谢模式背景图片路径（空 = 默认夜空渐变；下播开启状态本身永不落盘）。</summary>
+    public string OutroBgPath = "";
+    /// <summary>下播感谢主标题。</summary>
+    public string OutroTitle = OutroPolicy.DefaultTitle;
+    /// <summary>下播感谢正文（支持换行）。</summary>
+    public string OutroMessage = OutroPolicy.DefaultMessage;
+
     /// <summary>网易云登录 cookie（MUSIC_U 等；空 = 游客）。</summary>
     public string NeteaseCookie = "";
     public string NeteaseNick = "";
@@ -423,6 +430,9 @@ internal sealed class AppSettings
                 s.PlaylistPlayMode = Math.Max(0, Math.Min(2, ReadInt(key, "PlaylistPlayMode", 0)));
                 s.PlaylistScheduleEnabled = ReadInt(key, "PlaylistScheduleEnabled", 0) == 1;
                 s.PlaylistScheduleRaw = ReadString(key, "PlaylistScheduleRaw", "");
+                s.OutroBgPath = ReadString(key, "OutroBgPath", "");
+                s.OutroTitle = OutroPolicy.SanitizeTitle(ReadString(key, "OutroTitle", OutroPolicy.DefaultTitle));
+                s.OutroMessage = OutroPolicy.SanitizeMessage(ReadString(key, "OutroMessage", OutroPolicy.DefaultMessage));
                 s.SessionRefreshSeconds = ReadInt(key, "SessionRefreshSeconds", 300);
                 s.BilibiliCookie = Secrets.Unprotect(ReadString(key, "BilibiliCookie", ""));
                 s.BilibiliUid = ReadString(key, "BilibiliUid", "");
@@ -686,6 +696,9 @@ internal sealed class AppSettings
                 WriteInt(key, "PlaylistPlayMode", Math.Max(0, Math.Min(2, PlaylistPlayMode)));
                 WriteInt(key, "PlaylistScheduleEnabled", PlaylistScheduleEnabled ? 1 : 0);
                 WriteString(key, "PlaylistScheduleRaw", PlaylistScheduleRaw ?? "");
+                WriteString(key, "OutroBgPath", OutroBgPath ?? "");
+                WriteString(key, "OutroTitle", OutroPolicy.SanitizeTitle(OutroTitle));
+                WriteString(key, "OutroMessage", OutroPolicy.SanitizeMessage(OutroMessage));
                 WriteInt(key, "SessionRefreshSeconds", SessionRefreshSeconds);
                 try { key.SetValue("BilibiliCookie", Secrets.Protect(BilibiliCookie ?? ""), RegistryValueKind.String); } catch { }
                 try { key.SetValue("BilibiliUid", BilibiliUid ?? "", RegistryValueKind.String); } catch { }

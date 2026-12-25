@@ -55,6 +55,7 @@ $sources = @(
     'Playlist.cs',
     'PlaylistScheduler.cs',
     'QrCode.cs',
+    'OutroPolicy.cs',
     'RemoteControlModels.cs',
     'RemoteControlServer.cs',
     'Lyrics.cs',

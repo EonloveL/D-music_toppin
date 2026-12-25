@@ -346,6 +346,8 @@ internal sealed class RemoteStateSnapshot
     public int Volume;
     public int Style;
     public string StyleName = "";
+    public int PlaylistMode;
+    public bool OutroMode;
     public bool HudVisible;
     public bool CanToggleHud;
 
@@ -380,6 +382,8 @@ internal sealed class RemoteStateSnapshot
         sb.Append(",\"volume\":").Append(isHost ? "true" : "false");
         sb.Append(",\"style\":").Append(isHost ? "true" : "false");
         sb.Append(",\"hud\":").Append(isHost ? "true" : "false");
+        sb.Append(",\"playlistMode\":").Append(isHost ? "true" : "false");
+        sb.Append(",\"outro\":").Append(isHost ? "true" : "false");
         sb.Append('}');
 
         sb.Append(",\"live\":{");
@@ -442,6 +446,10 @@ internal sealed class RemoteStateSnapshot
         sb.Append("\"volume\":").Append(Math.Max(0, Math.Min(100, Volume)));
         sb.Append(",\"style\":").Append(HudStyleInfo.Clamp(Style));
         AppendStr(sb, "styleName", string.IsNullOrEmpty(StyleName) ? StyleLabel(Style) : StyleName, true);
+        var plMode = Math.Max(0, Math.Min(2, PlaylistMode));
+        sb.Append(",\"playlistMode\":").Append(plMode);
+        AppendStr(sb, "playlistModeName", OutroPolicy.PlaylistModeLabel(plMode), true);
+        sb.Append(",\"outroMode\":").Append(OutroMode ? "true" : "false");
         sb.Append(",\"hudVisible\":").Append(HudVisible ? "true" : "false");
         sb.Append(",\"canToggleHud\":").Append((isHost && CanToggleHud) ? "true" : "false");
         sb.Append('}');
@@ -484,6 +492,9 @@ internal sealed class RemoteActionInput
     public int Direction; // -1 上移, +1 下移
     public int Volume;
     public int Style;
+    public int PlaylistMode;
+    public bool OutroEnabled;
+    public bool Confirmed;
     public bool Visible;
     // 服务端填充（非客户端 JSON 字段）：用于阻止超时/关闭/换 token 后的排队动作继续生效
     internal int ServerGeneration;
@@ -517,6 +528,8 @@ internal static class RemoteValidation
             case "/api/action/volume":
             case "/api/action/style":
             case "/api/action/hud":
+            case "/api/action/playlist/mode":
+            case "/api/action/outro":
                 return true;
             default:
                 return false;
@@ -594,7 +607,8 @@ internal static class RemoteValidation
         }
         else if (route == "/api/action/request" || route == "/api/action/queue/move" ||
                  route == "/api/action/queue/promote" || route == "/api/action/queue/remove" ||
-                 route == "/api/action/volume" || route == "/api/action/style" || route == "/api/action/hud")
+                 route == "/api/action/volume" || route == "/api/action/style" || route == "/api/action/hud" ||
+                 route == "/api/action/playlist/mode" || route == "/api/action/outro")
         {
             error = "请求体不能为空";
             return false;
@@ -653,6 +667,25 @@ internal static class RemoteValidation
                 if (visNode == null || visNode.Kind != JsonKind.Bool)
                 { error = "visible 必须是布尔值"; return false; }
                 input.Visible = visNode.AsBool;
+                return true;
+
+            case "/api/action/playlist/mode":
+                var pmNode = root["value"];
+                int pm;
+                if (pmNode == null || !TryReadStrictInt(pmNode, out pm) || pm < 0 || pm > 2)
+                { error = "轮播模式必须是 0–2 的整数"; return false; }
+                input.PlaylistMode = pm;
+                return true;
+
+            case "/api/action/outro":
+                var enNode = root["enabled"];
+                var cfNode = root["confirm"];
+                if (enNode == null || enNode.Kind != JsonKind.Bool)
+                { error = "enabled 必须是布尔值"; return false; }
+                if (cfNode == null || cfNode.Kind != JsonKind.Bool || !cfNode.AsBool)
+                { error = "切换下播感谢模式需要二次确认"; return false; }
+                input.OutroEnabled = enNode.AsBool;
+                input.Confirmed = true;
                 return true;
 
             default:

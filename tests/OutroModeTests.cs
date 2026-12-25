@@ -1,0 +1,136 @@
+using System;
+using System.IO;
+using System.Net.Sockets;
+using System.Text;
+
+namespace MusicToppin.Tests
+{
+    internal static class OutroModeTests
+    {
+        public static void Run()
+        {
+            Console.WriteLine("== 下播感谢模式 / 手机遥控歌单模式与防误触 ==");
+
+            // 1) OutroPolicy
+            TestRun.Check(OutroPolicy.SanitizeTitle("") == OutroPolicy.DefaultTitle, "outro: 空标题回落默认值");
+            TestRun.Check(OutroPolicy.SanitizeTitle("晚安\r\n各位").IndexOf('\n') < 0, "outro: 标题剔除换行");
+            TestRun.Check(OutroPolicy.SanitizeTitle(new string('A', 200)).Length == OutroPolicy.MaxTitleLength, "outro: 标题截断到 80");
+            TestRun.Check(OutroPolicy.SanitizeMessage("第一行\r\n第二行") == "第一行\n第二行", "outro: 正文保留规范化换行");
+            TestRun.Check(OutroPolicy.SanitizeMessage(new string('B', 500)).Length == OutroPolicy.MaxMessageLength, "outro: 正文截断到 320");
+            TestRun.Check(OutroPolicy.IsAllowedBgImageExtension("bg.png") &&
+                          OutroPolicy.IsAllowedBgImageExtension("bg.JPG") &&
+                          OutroPolicy.IsAllowedBgImageExtension("bg.webp") &&
+                          OutroPolicy.IsAllowedBgImageExtension("bg.bmp") &&
+                          !OutroPolicy.IsAllowedBgImageExtension("bg.svg") &&
+                          !OutroPolicy.IsAllowedBgImageExtension("bg.html") &&
+                          !OutroPolicy.IsAllowedBgImageExtension("bg.exe"),
+                "outro: 背景图扩展名白名单正确（拒绝 svg/html/exe）");
+            TestRun.Check(OutroPolicy.ContentTypeForExtension("a.jpg") == "image/jpeg" &&
+                          OutroPolicy.ContentTypeForExtension("a.webp") == "image/webp",
+                "outro: 背景图 MIME 映射正确");
+            TestRun.Check(OutroPolicy.PlaylistModeLabel(0) == "顺序播放" &&
+                          OutroPolicy.PlaylistModeLabel(1) == "随机洗牌" &&
+                          OutroPolicy.PlaylistModeLabel(2) == "时间权重随机",
+                "outro: 歌单模式名称映射正确");
+
+            // 2) Remote validation & roles
+            RemoteActionInput inp;
+            string err;
+            TestRun.Check(RemoteValidation.IsHostOnlyRoute("/api/action/playlist/mode") &&
+                          RemoteValidation.IsHostOnlyRoute("/api/action/outro"),
+                "remote: playlist/mode 与 outro 均为主机专属路由");
+            TestRun.Check(RemoteValidation.ParseActionBody("/api/action/playlist/mode", "{\"value\":2}", out inp, out err) && inp.PlaylistMode == 2,
+                "remote: playlist/mode 2 合法");
+            TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/playlist/mode", "{\"value\":3}", out inp, out err) &&
+                          !RemoteValidation.ParseActionBody("/api/action/playlist/mode", "{\"value\":-1}", out inp, out err),
+                "remote: playlist/mode 越界拒绝");
+            TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/outro", "{\"enabled\":true}", out inp, out err),
+                "remote: outro 缺 confirm 被拒绝");
+            TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/outro", "{\"enabled\":true,\"confirm\":false}", out inp, out err),
+                "remote: outro confirm=false 被拒绝");
+            TestRun.Check(RemoteValidation.ParseActionBody("/api/action/outro", "{\"enabled\":true,\"confirm\":true}", out inp, out err) &&
+                          inp.OutroEnabled && inp.Confirmed,
+                "remote: outro enabled+confirm=true 合法");
+
+            // 3) Remote snapshot JSON
+            var hostSnap = Json.Parse(new RemoteStateSnapshot { PlaylistMode = 2, OutroMode = true }.ToJson(RemoteRole.Host));
+            var adminSnap = Json.Parse(new RemoteStateSnapshot { PlaylistMode = 2, OutroMode = true }.ToJson(RemoteRole.Admin));
+            TestRun.Check(hostSnap["caps"]["playlistMode"].AsBool && hostSnap["caps"]["outro"].AsBool &&
+                          hostSnap["controls"]["playlistMode"].AsInt == 2 &&
+                          hostSnap["controls"]["playlistModeName"].AsString == "时间权重随机" &&
+                          hostSnap["controls"]["outroMode"].AsBool,
+                "remote json: 主机快照含 playlistMode/outroMode 且能力开启");
+            TestRun.Check(!adminSnap["caps"]["playlistMode"].AsBool && !adminSnap["caps"]["outro"].AsBool,
+                "remote json: 受限角色能力禁用 playlistMode 与 outro");
+
+            // 4) Remote HTML security + anti-misclick controls
+            var rh = RemoteControlServer.PageHtml;
+            TestRun.Check(rh.Contains("plModeBtns") && rh.Contains("时间权重随机") &&
+                          rh.Contains("outroGuard") && rh.Contains("outroUnlock") && rh.Contains("btnOutroHold") &&
+                          rh.Contains("OUTRO_HOLD_MS = 1500") && rh.Contains("/api/action/outro"),
+                "remote H5: 包含歌单轮播切换与防误触折叠+勾选+长按1.5s+二次确认");
+            TestRun.Check(rh.IndexOf("innerHTML", StringComparison.OrdinalIgnoreCase) < 0 &&
+                          rh.IndexOf("localStorage", StringComparison.OrdinalIgnoreCase) < 0,
+                "remote H5: 保持零 innerHTML / 零 localStorage 安全红线");
+
+            // 5) Overlay JSON & Liquid Glass HTML
+            var st = new OverlayState
+            {
+                OutroMode = true,
+                OutroTitle = "晚安感谢",
+                OutroMessage = "明天见",
+                OutroBgNonce = 3
+            };
+            st.OutroDanmaku.Add(new OverlayDanmakuItem { User = "小明", Text = "辛苦啦", Time = "22:30" });
+            var oj = Json.Parse(st.ToJson());
+            TestRun.Check(oj["outroMode"].AsBool && oj["outroTitle"].AsString == "晚安感谢" &&
+                          oj["outroMessage"].AsString == "明天见" && oj["outroBgNonce"].AsInt == 3 &&
+                          oj["outroDanmaku"].Count == 1 && oj["outroDanmaku"][0]["user"].AsString == "小明",
+                "overlay json: 输出完整下播感谢状态与弹幕墙数据");
+
+            var oh = OverlayServer.PageHtml;
+            TestRun.Check(oh.Contains("id=\"outroOverlay\"") && oh.Contains("id=\"liquidRefract\"") &&
+                          oh.Contains("rotateY(16deg)") && oh.Contains("/outro-bg?n=") &&
+                          oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
+                "overlay H5: 包含液态玻璃 SVG 折射、3D 折叠弹幕墙与 /outro-bg");
+
+            // 6) Real loopback /outro-bg HTTP test
+            var pngStub = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
+            bool provideBg = true;
+            using (var ov = new OverlayServer(() => st))
+            {
+                ov.OutroBgProvider = () => provideBg ? (pngStub, "image/png") : (null, "");
+                TestRun.Check(ov.Start(0), "overlay: 回环服务启动成功（/outro-bg 实测）");
+                var port = ov.Port;
+
+                var okResp = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n");
+                TestRun.Check(okResp.StartsWith("HTTP/1.1 200 OK") && okResp.IndexOf("image/png", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "overlay /outro-bg: 有图时返回 200 image/png");
+
+                provideBg = false;
+                var missResp = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n");
+                TestRun.Check(missResp.StartsWith("HTTP/1.1 404"), "overlay /outro-bg: 无图时返回 404");
+
+                provideBg = true;
+                var badHost = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n");
+                TestRun.Check(badHost.StartsWith("HTTP/1.1 403"), "overlay /outro-bg: 非本机 Host 返回 403");
+            }
+        }
+
+        private static string RawGet(int port, string req)
+        {
+            using (var c = new TcpClient("127.0.0.1", port))
+            using (var s = c.GetStream())
+            {
+                s.ReadTimeout = 3000;
+                var rb = Encoding.ASCII.GetBytes(req);
+                s.Write(rb, 0, rb.Length);
+                var ms = new MemoryStream();
+                var buf = new byte[2048];
+                int n;
+                while ((n = s.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n);
+                return Encoding.ASCII.GetString(ms.ToArray());
+            }
+        }
+    }
+}

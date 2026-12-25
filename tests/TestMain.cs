@@ -36,6 +36,7 @@ namespace MusicToppin.Tests
             VideoCacheTests.Run();
             VideoVolumeTests.Run();
             HudStylesTests.Run();
+            OutroModeTests.Run();
             RemoteControlTests.Run();
             return TestRun.Summarize();
         }
