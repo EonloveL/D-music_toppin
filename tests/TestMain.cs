@@ -27,6 +27,7 @@ namespace MusicToppin.Tests
             TrayClickStateTests.Run();
             UiScrollMathTests.Run();
             BlacklistTests.Run();
+            RequestHistoryTests.Run();
             DurationLimitTests.Run();
             AudioNormalizeTests.Run();
             LocalLibraryTests.Run();

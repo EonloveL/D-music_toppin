@@ -34,6 +34,8 @@ internal sealed class TrayApp : ApplicationContext
     private QueueManagerForm _queueManager;
     private BlacklistForm _blacklistForm;
     private readonly SongBlacklist _blacklist = new SongBlacklist();
+    private RequestHistoryForm _requestHistoryForm;
+    private readonly RequestHistoryStore _requestHistory = new RequestHistoryStore();
     private int _requestResultEpoch;
     private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
     private ToolStripMenuItem _itemBlacklistMenu;
@@ -103,6 +105,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         LoadMultiPlaylistFromSettings();
         Bilibili.VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality);
         _blacklist.LoadFromFile();
+        _requestHistory.LoadFromFile();
         _localLibrary.LoadIndex();
         _localAudioServer = new LocalAudioServer(_localLibrary);
         SongResolvers.LocalLibrary = _localLibrary;
@@ -237,6 +240,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _itemLiveDiag,
             _itemQueueList,
             _itemBlacklistMenu = BuildBlacklistMenu(),
+            new ToolStripMenuItem("点歌历史追溯（快捷拉黑）…", null, (_, _) => ShowRequestHistoryForm()),
             _itemDurationLimitMenu = BuildDurationLimitMenu(),
             _itemLocalLibraryMenu = BuildLocalLibraryMenu(),
             new ToolStripMenuItem("点歌口令与别名设置…", null, (_, _) => ShowRequestCommandForm()),
@@ -1128,6 +1132,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (_taskbarLyrics != null && !_taskbarLyrics.IsDisposed) _taskbarLyrics.InvalidateAll();
         // 非模态单例窗口开着时换配色也整窗刷新强调色按钮/滑块
         if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Invalidate(true);
+        if (_requestHistoryForm != null && !_requestHistoryForm.IsDisposed) _requestHistoryForm.Invalidate(true);
         if (_quickPanel != null && !_quickPanel.IsDisposed) _quickPanel.Invalidate(true);
         if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.Invalidate(true);
         if (_editToolbar != null && !_editToolbar.IsDisposed)
@@ -1813,6 +1818,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 Song = song,
                 Bvid = bvid
             };
+            RecordRequestHistory(song, "手动点播", true, bvid);
 
             _videoFollowEffective = (_settings.VideoAudio == 1 && videoClientActive);
             // 起播先把 _videoBvid 与声音标志推进叠加层快照，让小窗 <video> 与音频 PlayAsync 并行起步（减少懒加载画面滞后）
@@ -4674,6 +4680,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         menu.DropDownItems.Add(new ToolStripMenuItem("管理黑名单…", null, (_, _) => ShowBlacklistForm()));
         _itemBlacklistCurrent = new ToolStripMenuItem("把当前这首歌加入黑名单", null, (_, _) => BlacklistCurrentSong());
         menu.DropDownItems.Add(_itemBlacklistCurrent);
+        menu.DropDownItems.Add(new ToolStripMenuItem("从点歌历史拉黑 / 移出…", null, (_, _) => ShowRequestHistoryForm()));
         menu.DropDownItems.Add(new ToolStripSeparator());
 
         var enabledItem = new ToolStripMenuItem("启用点歌黑名单", null);
@@ -5528,13 +5535,52 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
         _blacklistForm = new BlacklistForm(
             _blacklist,
-            () => PersistBlacklist(),
+            () => { PersistBlacklist(); _requestHistoryForm?.Reload(); },
             CleanBlacklistedQueueItems);
         _blacklistForm.FormClosed += (sender, _) =>
         {
             if (ReferenceEquals(_blacklistForm, sender)) _blacklistForm = null;
         };
         _blacklistForm.Show();
+    }
+
+    private void RecordRequestHistory(ResolvedSong song, string requester, bool isVideo, string fallbackBvid = "")
+    {
+        if (song == null) return;
+        try
+        {
+            var entry = _requestHistory.RecordSong(song, requester, DateTime.UtcNow, isVideo, fallbackBvid);
+            if (entry == null) return;
+            _requestHistory.SaveToFile();
+            _requestHistoryForm?.Reload();
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("request history record: " + ex.Message);
+        }
+    }
+
+    private void ShowRequestHistoryForm()
+    {
+        if (_requestHistoryForm != null && !_requestHistoryForm.IsDisposed)
+        {
+            _requestHistoryForm.WindowState = FormWindowState.Normal;
+            _requestHistoryForm.Reload();
+            _requestHistoryForm.BringToFront();
+            _requestHistoryForm.Activate();
+            return;
+        }
+        _requestHistoryForm = new RequestHistoryForm(
+            _requestHistory,
+            _blacklist,
+            () => { PersistBlacklist(); _blacklistForm?.Reload(); },
+            () => _requestHistory.SaveToFile(),
+            ShowBlacklistForm);
+        _requestHistoryForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_requestHistoryForm, sender)) _requestHistoryForm = null;
+        };
+        _requestHistoryForm.Show();
     }
 
     private ToolStripMenuItem BuildLocalLibraryMenu()
@@ -5735,6 +5781,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 {
                     var savedExact = PersistBlacklist();
                     _blacklistForm?.Reload();
+                    _requestHistoryForm?.Reload();
                     if (savedExact) ShowToast("已按精确 ID 加入黑名单（不切断当前播放）：" + _activeSong.Title);
                 }
                 else if (!string.IsNullOrEmpty(res.Error))
@@ -5766,6 +5813,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             var savedTitle = PersistBlacklist();
             _blacklistForm?.Reload();
+            _requestHistoryForm?.Reload();
             if (savedTitle) ShowToast("已按歌名加入黑名单（不切断当前播放）：" + title);
         }
         else if (!string.IsNullOrEmpty(res.Error))
@@ -5795,6 +5843,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             savedItem = PersistBlacklist();
             _blacklistForm?.Reload();
+            _requestHistoryForm?.Reload();
         }
         var removedOk = false;
         if (removeFromQueue)
@@ -6771,6 +6820,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             QueueItem = item,
             Bvid = _videoBvid
         };
+        RecordRequestHistory(song, item.Requester, !string.IsNullOrEmpty(_videoBvid), _videoBvid);
 
         _videoFollowEffective = (!string.IsNullOrEmpty(_videoBvid) && _settings.VideoAudio == 1 && videoClientActive);
         if (!string.IsNullOrEmpty(_videoBvid)) RefreshOverlaySnapshot();
@@ -9245,6 +9295,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         _exiting = true;
         SavePlaylistLastPlayed();
+        _requestHistory.SaveToFile();
         try { if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) { _outroSettingsForm.Close(); _outroSettingsForm.Dispose(); } } catch { }
 
         try
@@ -9273,6 +9324,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var quickPanel = _quickPanel; _quickPanel = null;
             var liveConsole = _liveConsole; _liveConsole = null;
             var blacklistForm = _blacklistForm; _blacklistForm = null;
+            var requestHistoryForm = _requestHistoryForm; _requestHistoryForm = null;
             var localLibraryForm = _localLibraryForm; _localLibraryForm = null;
             var requestCommandForm = _requestCommandForm; _requestCommandForm = null;
             var playlistManagerForm = _playlistManagerForm; _playlistManagerForm = null;
@@ -9283,6 +9335,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             try { playlistManagerForm?.Close(); playlistManagerForm?.Dispose(); } catch { }
             try { requestCommandForm?.Close(); requestCommandForm?.Dispose(); } catch { }
             try { localLibraryForm?.Close(); localLibraryForm?.Dispose(); } catch { }
+            try { requestHistoryForm?.Close(); requestHistoryForm?.Dispose(); } catch { }
             try { blacklistForm?.Close(); blacklistForm?.Dispose(); } catch { }
             try { _localAudioServer?.Dispose(); } catch { }
             _localAudioServer = null;
