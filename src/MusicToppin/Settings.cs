@@ -280,6 +280,8 @@ internal sealed class AppSettings
     public string OutroTitle = OutroPolicy.DefaultTitle;
     /// <summary>下播感谢正文（支持换行）。</summary>
     public string OutroMessage = OutroPolicy.DefaultMessage;
+    /// <summary>下播感谢 UI 风格：0=苹果液态玻璃，1=复古影院剧场，2=深夜黑胶电台，3=全画幅留白，4=日系明信片/拍立得。</summary>
+    public int OutroStyle;
 
     /// <summary>网易云登录 cookie（MUSIC_U 等；空 = 游客）。</summary>
     public string NeteaseCookie = "";
@@ -441,6 +443,7 @@ internal sealed class AppSettings
                 s.OutroBgPath = ReadString(key, "OutroBgPath", "");
                 s.OutroTitle = OutroPolicy.SanitizeTitle(ReadString(key, "OutroTitle", OutroPolicy.DefaultTitle));
                 s.OutroMessage = OutroPolicy.SanitizeMessage(ReadString(key, "OutroMessage", OutroPolicy.DefaultMessage));
+                s.OutroStyle = OutroPolicy.ClampOutroStyle(ReadInt(key, "OutroStyle", 0));
                 s.SessionRefreshSeconds = ReadInt(key, "SessionRefreshSeconds", 300);
                 s.BilibiliCookie = Secrets.Unprotect(ReadString(key, "BilibiliCookie", ""));
                 s.BilibiliUid = ReadString(key, "BilibiliUid", "");
@@ -708,6 +711,7 @@ internal sealed class AppSettings
                 WriteString(key, "OutroBgPath", OutroBgPath ?? "");
                 WriteString(key, "OutroTitle", OutroPolicy.SanitizeTitle(OutroTitle));
                 WriteString(key, "OutroMessage", OutroPolicy.SanitizeMessage(OutroMessage));
+                WriteInt(key, "OutroStyle", OutroPolicy.ClampOutroStyle(OutroStyle));
                 WriteInt(key, "SessionRefreshSeconds", SessionRefreshSeconds);
                 try { key.SetValue("BilibiliCookie", Secrets.Protect(BilibiliCookie ?? ""), RegistryValueKind.String); } catch { }
                 try { key.SetValue("BilibiliUid", BilibiliUid ?? "", RegistryValueKind.String); } catch { }

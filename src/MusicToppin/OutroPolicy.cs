@@ -166,4 +166,23 @@ internal static class OutroPolicy
             default: return "顺序播放";
         }
     }
+
+    public const int OutroStyleCount = 5;
+
+    public static int ClampOutroStyle(int style)
+    {
+        return style >= 0 && style < OutroStyleCount ? style : 0;
+    }
+
+    public static string OutroStyleLabel(int style)
+    {
+        switch (style)
+        {
+            case 1: return "复古影院剧场";
+            case 2: return "深夜黑胶电台";
+            case 3: return "全画幅留白";
+            case 4: return "日系明信片 / 拍立得";
+            default: return "苹果液态玻璃";
+        }
+    }
 }

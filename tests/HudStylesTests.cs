@@ -125,7 +125,7 @@ namespace MusicToppin.Tests
                           lj["playedCount"].AsInt == 23 && lj["timelineEstimated"].AsBool,
                 "overlay json: playedCount/timelineEstimated/lyricsEnabled/lines 字段真实存在且值一致");
 
-            TestRun.Check(OverlayState.PageVersion == 18, "overlay: PageVersion 已升至 18");
+            TestRun.Check(OverlayState.PageVersion == 19, "overlay: PageVersion 已升至 19");
             var html = OverlayServer.PageHtml;
             TestRun.Check(html.Contains("st.pageVersion !== " + OverlayState.PageVersion), "overlay: 页面版本握手常量与 PageVersion 一致");
             TestRun.Check(html.Contains("?v=" + OverlayState.PageVersion), "overlay: 歌词接口版本与 PageVersion 一致");

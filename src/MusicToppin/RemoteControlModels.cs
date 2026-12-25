@@ -349,6 +349,7 @@ internal sealed class RemoteStateSnapshot
     public string StyleName = "";
     public int PlaylistMode;
     public bool OutroMode;
+    public int OutroStyle;
     public bool HudVisible;
     public bool CanToggleHud;
 
@@ -452,6 +453,9 @@ internal sealed class RemoteStateSnapshot
         sb.Append(",\"playlistMode\":").Append(plMode);
         AppendStr(sb, "playlistModeName", OutroPolicy.PlaylistModeLabel(plMode), true);
         sb.Append(",\"outroMode\":").Append(OutroMode ? "true" : "false");
+        var os = OutroPolicy.ClampOutroStyle(OutroStyle);
+        sb.Append(",\"outroStyle\":").Append(os);
+        AppendStr(sb, "outroStyleName", OutroPolicy.OutroStyleLabel(os), true);
         sb.Append(",\"hudVisible\":").Append(HudVisible ? "true" : "false");
         sb.Append(",\"canToggleHud\":").Append((isHost && CanToggleHud) ? "true" : "false");
         sb.Append('}');
@@ -496,6 +500,7 @@ internal sealed class RemoteActionInput
     public int Style;
     public int PlaylistMode;
     public bool OutroEnabled;
+    public int OutroStyle;
     public bool Confirmed;
     public bool Visible;
     // 服务端填充（非客户端 JSON 字段）：用于阻止超时/关闭/换 token 后的排队动作继续生效
@@ -532,6 +537,7 @@ internal static class RemoteValidation
             case "/api/action/hud":
             case "/api/action/playlist/mode":
             case "/api/action/outro":
+            case "/api/action/outro/style":
                 return true;
             default:
                 return false;
@@ -610,7 +616,7 @@ internal static class RemoteValidation
         else if (route == "/api/action/request" || route == "/api/action/queue/move" ||
                  route == "/api/action/queue/promote" || route == "/api/action/queue/remove" ||
                  route == "/api/action/volume" || route == "/api/action/style" || route == "/api/action/hud" ||
-                 route == "/api/action/playlist/mode" || route == "/api/action/outro")
+                 route == "/api/action/playlist/mode" || route == "/api/action/outro" || route == "/api/action/outro/style")
         {
             error = "请求体不能为空";
             return false;
@@ -688,6 +694,14 @@ internal static class RemoteValidation
                 { error = "切换下播感谢模式需要二次确认"; return false; }
                 input.OutroEnabled = enNode.AsBool;
                 input.Confirmed = true;
+                return true;
+
+            case "/api/action/outro/style":
+                var osNode = root["value"];
+                int osVal;
+                if (osNode == null || !TryReadStrictInt(osNode, out osVal) || osVal < 0 || osVal >= OutroPolicy.OutroStyleCount)
+                { error = "下播风格必须是 0–4 的整数"; return false; }
+                input.OutroStyle = osVal;
                 return true;
 
             default:

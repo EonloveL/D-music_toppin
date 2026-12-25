@@ -991,10 +991,12 @@ internal sealed class RemoteControlServer : IDisposable
     </div>
 
     <div id=""outroCard"" class=""card hidden"">
+      <div class=""ctitle""><span>下播画面风格</span><span id=""outroStyleState""></span></div>
+      <div class=""styles"" id=""outroStyleBtns"" style=""margin-bottom:10px;""></div>
       <details id=""outroGuard"" class=""guard-details"">
         <summary>下播感谢与收尾控制（防误触保护，点击展开）</summary>
         <div class=""guard-body"">
-          <div class=""muted"">开启后将停止接收新点歌，并把 OBS 叠层切换为液态玻璃下播感谢画面；下次启动自动恢复直播模式。</div>
+          <div class=""muted"">开启后将停止接收新点歌，并把 OBS 叠层切换为下播感谢画面；下次启动自动恢复直播模式。</div>
           <label class=""guard-chk""><input id=""outroUnlock"" type=""checkbox""><span>我确认要操作下播感谢模式</span></label>
           <button id=""btnOutroHold"" class=""holdbtn dan"" type=""button"" disabled><i id=""outroHoldFill""></i><span id=""outroHoldLabel"">长按 1.5 秒开启下播感谢模式</span></button>
         </div>
@@ -1018,6 +1020,7 @@ internal sealed class RemoteControlServer : IDisposable
   var TOKEN_KEY = 'mt_remote_token';
   var STYLE_NAMES = ['击杀播报','极简','环状毛玻璃','守望先锋模式','黑胶卡片','液态玻璃封面卡','灵动岛音浪胶囊','极简电影字幕','日系杂志侧标','逐字流光歌词','无框 LED 点阵灯牌','经典 GameBoy LCD','Hi-Fi 荧光管功放屏'];
   var PL_MODES = ['顺序播放','随机洗牌','时间权重随机'];
+  var OUTRO_STYLES = ['液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片'];
   var outroHoldTimer = null;
   var outroHoldRaf = null;
   var outroHoldStart = 0;
@@ -1205,6 +1208,19 @@ internal sealed class RemoteControlServer : IDisposable
         })(pi);
       }
     }
+    var osWrap = el('outroStyleBtns');
+    if (osWrap){
+      osWrap.textContent = '';
+      for (var oi = 0; oi < OUTRO_STYLES.length; oi++){
+        (function(idx){
+          var ob = document.createElement('button');
+          ob.type = 'button';
+          ob.textContent = idx + ' ' + OUTRO_STYLES[idx];
+          ob.onclick = function(){ postAction('/api/action/outro/style', { value: idx }, 'outroStyle'); };
+          osWrap.appendChild(ob);
+        })(oi);
+      }
+    }
   }
   function resetOutroHold(){
     if (outroHoldTimer){ clearTimeout(outroHoldTimer); outroHoldTimer = null; }
@@ -1300,6 +1316,14 @@ internal sealed class RemoteControlServer : IDisposable
       for (var pmi = 0; pmi < pmBtns.length; pmi++){
         pmBtns[pmi].className = curPm === pmi ? 'act' : '';
         pmBtns[pmi].disabled = !!busy['playlistMode'];
+      }
+      var osBtns = el('outroStyleBtns') ? el('outroStyleBtns').children : [];
+      var curOs = (ctl.outroStyle != null) ? ctl.outroStyle : 0;
+      var osState = el('outroStyleState');
+      if (osState) osState.textContent = ctl.outroStyleName || OUTRO_STYLES[curOs] || '';
+      for (var osi = 0; osi < osBtns.length; osi++){
+        osBtns[osi].className = curOs === osi ? 'act' : '';
+        osBtns[osi].disabled = !!busy['outroStyle'];
       }
       updateOutroUi(true, !!ctl.outroMode);
     } else {

@@ -88,10 +88,11 @@ internal sealed class OverlayState
     public string OutroMessage = "";
     public int OutroBgNonce;
     public string OutroBgKind = ""; // "" | "image" | "video"
+    public int OutroStyle; // 0=液态玻璃, 1=复古影院剧场, 2=深夜黑胶电台, 3=全画幅留白, 4=日系明信片
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 18;
+    public const int PageVersion = 19;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -165,6 +166,7 @@ internal sealed class OverlayState
         AppendString(builder, "outroMessage", OutroMessage ?? "");
         builder.Append(",\"outroBgNonce\":").Append(OutroBgNonce);
         AppendString(builder, "outroBgKind", OutroBgKind ?? "");
+        builder.Append(",\"outroStyle\":").Append(OutroPolicy.ClampOutroStyle(OutroStyle));
         builder.Append(",\"outroDanmaku\":[");
         if (OutroDanmaku != null)
         {
@@ -1807,7 +1809,14 @@ internal sealed class OverlayServer : IDisposable
   #outroBgWrap{position:absolute;inset:-24px;overflow:hidden;pointer-events:none;}
   #outroBgImg,#outroBgVid{width:100%;height:100%;object-fit:cover;display:none;transform:scale(1.04);}
   #outroBgImg.ok,#outroBgVid.ok{display:block;}
-  #outroBgScrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(10,14,26,.16),rgba(6,9,18,.48));pointer-events:none;}
+  #outroBgScrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(10,14,26,.16),rgba(6,9,18,.48));pointer-events:none;display:none;}
+  #outroOverlay[data-ostyle=""0""] #outroBgScrim{display:block;}
+  .o-theme{position:relative;z-index:2;width:100%;height:100%;display:none;}
+  #outroOverlay[data-ostyle=""0""] .o-theme[data-ot=""0""],
+  #outroOverlay[data-ostyle=""1""] .o-theme[data-ot=""1""],
+  #outroOverlay[data-ostyle=""2""] .o-theme[data-ot=""2""],
+  #outroOverlay[data-ostyle=""3""] .o-theme[data-ot=""3""],
+  #outroOverlay[data-ostyle=""4""] .o-theme[data-ot=""4""]{display:block;}
   .outro-grid{position:relative;z-index:2;width:100%;height:100%;box-sizing:border-box;padding:38px 46px;display:grid;grid-template-columns:minmax(260px,26%) minmax(340px,1fr) minmax(290px,27%);gap:28px;align-items:center;}
   /* 苹果液态玻璃材质：真背景折射 (backdrop-filter + SVG displacement 反射层) + 边缘高光 */
   .apple-glass{position:relative;border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.08) 46%,rgba(255,255,255,.15) 100%);backdrop-filter:url(#liquidRefract) blur(22px) saturate(185%) brightness(1.08);-webkit-backdrop-filter:blur(24px) saturate(185%) brightness(1.08);border:1px solid rgba(255,255,255,.42);box-shadow:0 24px 64px rgba(0,0,0,.38),inset 0 1.5px 0 rgba(255,255,255,.72),inset 0 -1px 0 rgba(255,255,255,.18),inset 1px 0 0 rgba(255,255,255,.26);overflow:hidden;}
@@ -1851,6 +1860,131 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-row.cur{background:rgba(56,189,248,.22);border-color:rgba(186,230,253,.48);}
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  /* ---- 样式 1：复古影院剧场（天鹅绒幕布 + 灯泡门楣 + 银幕留白） ---- */
+  .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.08) 28%,rgba(8,3,3,.64) 100%);pointer-events:none;}
+  .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:12.5%;right:12.5%;border:1px solid rgba(251,191,36,.32);box-shadow:inset 0 0 80px rgba(0,0,0,.55);pointer-events:none;}
+  .ot1-curtain{position:absolute;top:64px;bottom:78px;width:13%;max-width:250px;z-index:3;pointer-events:none;background:repeating-linear-gradient(90deg,#2d070c 0px,#5a0e18 16px,#7c1622 28px,#470a12 44px,#260509 56px);box-shadow:inset -18px 0 36px rgba(0,0,0,.55),0 0 42px rgba(0,0,0,.78);}
+  .ot1-curtain-l{left:0;border-right:3px solid rgba(251,191,36,.58);}
+  .ot1-curtain-r{right:0;border-left:3px solid rgba(251,191,36,.58);box-shadow:inset 18px 0 36px rgba(0,0,0,.55),0 0 42px rgba(0,0,0,.78);}
+  .ot1-curtain::after{content:"""";position:absolute;left:0;right:0;top:58%;height:14px;background:linear-gradient(180deg,#fde68a,#b45309,#fef08a);box-shadow:0 4px 12px rgba(0,0,0,.6);}
+  .ot1-top{position:absolute;top:0;left:0;right:0;height:78px;z-index:4;background:linear-gradient(180deg,#1c0508 0%,#3e0a11 72%,#260509 100%);border-bottom:2px solid rgba(251,191,36,.65);display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 10px 34px rgba(0,0,0,.75);}
+  .ot1-bulbs{position:absolute;top:7px;left:24px;right:24px;height:10px;background:radial-gradient(circle,#fef3c7 0 2.5px,rgba(245,158,11,.55) 3.5px,transparent 5.5px) repeat-x;background-size:32px 10px;opacity:.92;}
+  .ot1-bulbs-bot{top:auto;bottom:6px;}
+  .ot1-marquee{font-family:""Georgia"",""Songti SC"",serif;font-size:15px;font-weight:700;letter-spacing:4.5px;color:#fef3c7;text-shadow:0 0 14px rgba(251,191,36,.72),0 2px 6px rgba(0,0,0,.85);}
+  .ot1-marquee-sub{font-family:Consolas,monospace;font-size:10.5px;letter-spacing:2.4px;color:rgba(253,230,138,.74);margin-top:2px;}
+  .ot1-dm{position:absolute;left:14.2%;top:108px;bottom:112px;width:24%;max-width:340px;z-index:4;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);}
+  .ot1-dm-row{font-size:14px;line-height:1.45;color:#fffbeb;text-shadow:0 2px 10px rgba(0,0,0,.92);word-break:break-word;}
+  .ot1-dm-row b{color:#fde68a;margin-right:6px;font-weight:700;}
+  .ot1-center{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:62%;max-width:860px;padding:18px 28px;box-sizing:border-box;}
+  .ot1-kicker{font-family:""Georgia"",serif;font-size:13.5px;letter-spacing:6px;color:#fde68a;text-shadow:0 2px 14px rgba(0,0,0,.85);}
+  .ot1-rule{width:84px;height:1px;background:linear-gradient(90deg,transparent,#fbbf24,transparent);margin:16px auto;}
+  .ot1-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:52px;font-weight:700;letter-spacing:2.5px;line-height:1.26;color:#fffdf5;text-shadow:0 6px 28px rgba(0,0,0,.88);word-break:break-word;}
+  .ot1-msg{font-size:20px;line-height:1.76;color:rgba(255,248,232,.94);margin-top:18px;white-space:pre-wrap;text-shadow:0 3px 18px rgba(0,0,0,.90);word-break:break-word;}
+  .ot1-note{margin-top:22px;font-size:12.5px;letter-spacing:2.2px;color:rgba(253,230,138,.78);text-shadow:0 2px 10px rgba(0,0,0,.85);}
+  .ot1-bot{position:absolute;left:0;right:0;bottom:0;height:86px;z-index:5;background:linear-gradient(180deg,#1a0608 0%,#0f0405 100%);border-top:2px solid rgba(251,191,36,.62);padding:0 44px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:28px;box-shadow:0 -12px 34px rgba(0,0,0,.78);}
+  .ot1-pbox{display:flex;align-items:center;gap:14px;min-width:260px;max-width:34%;}
+  .ot1-cov{width:52px;height:52px;border-radius:6px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#b45309,#7c1622);border:1px solid rgba(251,191,36,.52);box-shadow:0 4px 14px rgba(0,0,0,.6);}
+  .ot1-cov img,.ot2-cov img,.ot2-dlabel img,.ot3-cov img,.ot4-pcov img{width:100%;height:100%;object-fit:cover;display:none;}
+  .ot1-cov img.ok,.ot2-cov img.ok,.ot2-dlabel img.ok,.ot3-cov img.ok,.ot4-pcov img.ok{display:block;}
+  .ot1-pmeta{min-width:0;flex:1;}
+  .ot1-psong{font-size:16px;font-weight:700;color:#fffdf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot1-part{font-size:12px;color:rgba(253,230,138,.78);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot1-prog{flex:1;max-width:520px;min-width:200px;}
+  .ot1-lyr{font-size:13px;color:#fef3c7;text-align:center;margin-bottom:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot1-bar{height:3px;background:rgba(253,230,138,.22);border-radius:99px;overflow:hidden;}
+  .ot1-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f59e0b,#fef3c7);}
+  .ot1-trow{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11px;color:rgba(253,230,138,.72);margin-top:5px;}
+  .ot1-next{min-width:220px;max-width:28%;text-align:right;font-size:11.5px;color:rgba(253,230,138,.76);}
+  .ot1-next strong{display:block;font-size:13.5px;color:#fffdf5;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  /* ---- 样式 2：深夜黑胶电台 ---- */
+  .ot2-scrim{position:absolute;inset:0;background:radial-gradient(circle at 28% 46%,rgba(245,158,11,.15),transparent 42%),linear-gradient(125deg,rgba(14,10,8,.56) 0%,rgba(12,10,16,.38) 50%,rgba(10,8,14,.62) 100%);pointer-events:none;}
+  .ot2-wrap{position:relative;z-index:2;width:100%;height:100%;box-sizing:border-box;padding:42px 54px;display:grid;grid-template-columns:1fr minmax(390px,38%);gap:48px;align-items:center;}
+  .ot2-left{display:flex;flex-direction:column;height:100%;max-height:84vh;justify-content:space-between;gap:24px;}
+  .ot2-stage{display:flex;align-items:center;gap:34px;margin-top:16px;}
+  .ot2-vwrap{position:relative;width:270px;height:270px;flex-shrink:0;}
+  .ot2-cov{position:absolute;left:-14px;top:14px;width:242px;height:242px;border-radius:14px;overflow:hidden;z-index:2;background:linear-gradient(135deg,#f59e0b,#be185d);box-shadow:0 24px 60px rgba(0,0,0,.62);border:1px solid rgba(255,235,200,.28);}
+  .ot2-disc{position:absolute;right:-34px;top:12px;width:246px;height:246px;border-radius:50%;z-index:1;background:radial-gradient(circle,#111 0 12%,#e7c27d 12.5% 13.5%,#1d1917 14% 28%,rgba(255,255,255,.06) 29%,transparent 30%),repeating-radial-gradient(circle,#161312 0 4px,#221d1a 4.5px 6px);box-shadow:0 18px 46px rgba(0,0,0,.65);animation:otSpin 16s linear infinite;display:flex;align-items:center;justify-content:center;}
+  .ot2-dlabel{width:82px;height:82px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#fbbf24,#9f1239);border:2px solid rgba(255,236,196,.68);}
+  @keyframes otSpin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+  .ot2-sbox{min-width:0;flex:1;padding-left:20px;}
+  .ot2-onair{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;letter-spacing:2px;color:#fcd34d;margin-bottom:10px;}
+  .ot2-onair i{width:7px;height:7px;border-radius:50%;background:#f59e0b;box-shadow:0 0 10px #f59e0b;}
+  .ot2-song{font-size:34px;font-weight:800;color:#fff8ed;text-shadow:0 4px 18px rgba(0,0,0,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot2-art{font-size:15px;color:rgba(255,237,213,.84);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot2-lyr{font-size:16px;color:#fde68a;margin-top:18px;line-height:1.5;text-shadow:0 2px 12px rgba(0,0,0,.65);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot2-bar{height:3px;background:rgba(255,237,213,.22);border-radius:99px;overflow:hidden;margin-top:14px;}
+  .ot2-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f59e0b,#fde68a);}
+  .ot2-times{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11.5px;color:rgba(255,237,213,.70);margin-top:6px;}
+  .ot2-dm{border-radius:20px;padding:16px 20px;background:rgba(28,20,16,.50);backdrop-filter:blur(16px);border:1px solid rgba(253,230,138,.22);}
+  .ot2-dm-head{font-size:11.5px;letter-spacing:1.8px;color:#fcd34d;margin-bottom:10px;display:flex;justify-content:space-between;}
+  .ot2-dm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;}
+  .ot2-dm-item{font-size:13px;color:#fff7ed;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot2-dm-item b{color:#fdba74;margin-right:6px;}
+  .ot2-right{display:flex;flex-direction:column;gap:18px;max-height:84vh;justify-content:center;}
+  .ot2-letter{border-radius:24px;padding:34px 36px;background:linear-gradient(155deg,rgba(48,34,26,.72),rgba(24,18,16,.66));backdrop-filter:blur(22px) saturate(140%);border:1px solid rgba(253,224,171,.32);box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,243,214,.32);}
+  .ot2-badge{font-size:11.5px;letter-spacing:2.4px;color:#fde68a;}
+  .ot2-title{font-family:""Songti SC"",""SimSun"",serif;font-size:36px;font-weight:700;color:#fffaf0;margin-top:14px;line-height:1.3;word-break:break-word;}
+  .ot2-msg{font-size:17px;line-height:1.8;color:rgba(255,247,237,.92);margin-top:14px;white-space:pre-wrap;word-break:break-word;}
+  .ot2-sign{margin-top:18px;padding-top:14px;border-top:1px dashed rgba(253,230,138,.28);font-size:12px;color:rgba(253,230,138,.78);display:flex;justify-content:space-between;}
+  .ot2-queue{border-radius:20px;padding:18px 22px;background:rgba(22,16,14,.58);backdrop-filter:blur(18px);border:1px solid rgba(253,224,171,.22);}
+  .ot2-qhead{font-size:11.5px;letter-spacing:1.6px;color:#fcd34d;margin-bottom:10px;display:flex;justify-content:space-between;}
+  .ot2-qrow{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid rgba(255,237,213,.09);font-size:13px;color:#fff7ed;}
+  .ot2-qrow:last-child{border-bottom:none;}
+  .ot2-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot2-qrow small{color:rgba(255,237,213,.66);flex-shrink:0;}
+  /* ---- 样式 3：全画幅留白 ---- */
+  .ot3-scrim-bl{position:absolute;left:0;bottom:0;width:62%;height:58%;background:radial-gradient(ellipse at 0% 100%,rgba(6,9,18,.74) 0%,rgba(6,9,18,.30) 48%,transparent 78%);pointer-events:none;}
+  .ot3-scrim-r{position:absolute;right:0;top:0;bottom:0;width:28%;background:linear-gradient(270deg,rgba(6,9,18,.52),transparent);pointer-events:none;}
+  .ot3-pill{position:absolute;top:36px;right:44px;z-index:2;width:340px;padding:13px 15px;border-radius:18px;background:rgba(12,16,28,.42);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 32px rgba(0,0,0,.32);box-sizing:border-box;}
+  .ot3-ptop{display:flex;align-items:center;gap:11px;}
+  .ot3-cov{width:44px;height:44px;border-radius:10px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#38bdf8,#818cf8);}
+  .ot3-meta{min-width:0;flex:1;}
+  .ot3-meta b{display:block;font-size:14.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot3-meta span{display:block;font-size:11.5px;color:rgba(255,255,255,.76);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot3-qchip{font-size:11px;padding:4px 9px;border-radius:99px;background:rgba(255,255,255,.15);color:#e2e8f0;white-space:nowrap;flex-shrink:0;}
+  .ot3-bar{height:2px;background:rgba(255,255,255,.20);border-radius:99px;overflow:hidden;margin-top:9px;}
+  .ot3-bar i{display:block;height:100%;width:0;background:#fff;}
+  .ot3-peek{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12);font-size:11.5px;color:rgba(255,255,255,.78);display:flex;justify-content:space-between;gap:8px;}
+  .ot3-bl{position:absolute;left:58px;bottom:54px;z-index:2;max-width:56%;}
+  .ot3-eye{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:3.2px;color:rgba(255,255,255,.84);text-shadow:0 2px 10px rgba(0,0,0,.65);}
+  .ot3-eye i{width:28px;height:1px;background:rgba(255,255,255,.72);}
+  .ot3-title{font-size:56px;font-weight:800;line-height:1.18;margin-top:14px;color:#fff;letter-spacing:1px;text-shadow:0 6px 28px rgba(0,0,0,.68);word-break:break-word;}
+  .ot3-msg{font-size:20px;line-height:1.68;margin-top:14px;color:rgba(255,255,255,.94);white-space:pre-wrap;text-shadow:0 3px 16px rgba(0,0,0,.72);word-break:break-word;}
+  .ot3-status{margin-top:16px;font-size:12.5px;color:rgba(255,255,255,.72);display:flex;align-items:center;gap:10px;}
+  .ot3-status i{width:7px;height:7px;border-radius:50%;background:#fbbf24;}
+  .ot3-dm{position:absolute;right:46px;bottom:52px;top:168px;width:24%;max-width:320px;z-index:2;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;text-align:right;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 30%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 30%,#000 100%);}
+  .ot3-dm-row{font-size:13.5px;color:rgba(255,255,255,.95);text-shadow:0 2px 12px rgba(0,0,0,.88);word-break:break-word;}
+  .ot3-dm-row b{color:#bae6fd;margin-left:6px;}
+  /* ---- 样式 4：日系明信片 / 拍立得 ---- */
+  .ot4-scrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(255,248,240,.06),rgba(18,16,28,.40));pointer-events:none;}
+  .ot4-notes{position:absolute;left:44px;top:52px;bottom:52px;width:22%;max-width:320px;z-index:2;display:flex;flex-direction:column;justify-content:center;gap:12px;overflow:hidden;}
+  .ot4-note{padding:10px 14px;border-radius:14px;font-size:13px;color:#2c2520;background:rgba(255,250,242,.85);backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.9);word-break:break-word;}
+  .ot4-note:nth-child(odd){transform:rotate(-1.4deg);}
+  .ot4-note:nth-child(even){transform:rotate(1.3deg);margin-left:14px;background:rgba(240,249,255,.85);}
+  .ot4-note b{color:#0369a1;margin-right:6px;}
+  .ot4-note:nth-child(odd) b{color:#be123c;}
+  .ot4-card{position:absolute;left:50%;top:50%;transform:translate(-52%,-50%) rotate(-1.3deg);z-index:3;width:44%;max-width:620px;padding:36px 38px 32px;border-radius:10px;background:rgba(255,251,244,.92);backdrop-filter:blur(14px);color:#292524;box-shadow:0 28px 70px rgba(0,0,0,.40),0 0 0 1px rgba(255,255,255,.95);box-sizing:border-box;}
+  .ot4-tape{position:absolute;top:-13px;left:50%;transform:translateX(-50%) rotate(1.8deg);width:120px;height:26px;background:rgba(253,224,71,.62);border:1px solid rgba(234,179,8,.30);}
+  .ot4-srow{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;}
+  .ot4-date{font-family:Consolas,monospace;font-size:12px;letter-spacing:1.4px;color:#78716c;}
+  .ot4-stamp{width:58px;height:70px;flex-shrink:0;border:2px dashed #fda4af;border-radius:6px;padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#fff1f2,#e0f2fe);font-size:10px;color:#9f1239;font-weight:700;transform:rotate(5deg);}
+  .ot4-stamp i{font-style:normal;font-size:20px;margin-bottom:2px;}
+  .ot4-title{font-family:""Songti SC"",""SimSun"",serif;font-size:36px;font-weight:700;color:#1c1917;margin-top:10px;line-height:1.3;word-break:break-word;}
+  .ot4-msg{font-size:17px;line-height:1.85;color:#44403c;margin-top:14px;white-space:pre-wrap;border-left:3px solid #fb7185;padding-left:14px;word-break:break-word;}
+  .ot4-foot{margin-top:22px;padding-top:12px;border-top:1px dashed #d6d3d1;font-size:12px;color:#78716c;display:flex;justify-content:space-between;}
+  .ot4-sticky{position:absolute;right:48px;top:52px;width:270px;padding:16px 18px;z-index:2;background:rgba(254,249,195,.92);color:#292524;border-radius:4px;transform:rotate(2deg);box-shadow:0 16px 36px rgba(0,0,0,.30);box-sizing:border-box;}
+  .ot4-sticky h4{margin:0 0 9px;font-size:12.5px;letter-spacing:1.2px;color:#854d0e;display:flex;justify-content:space-between;}
+  .ot4-sq{font-size:12.5px;padding:5px 0;border-bottom:1px dashed rgba(133,77,14,.25);display:flex;justify-content:space-between;gap:8px;}
+  .ot4-sq span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot4-sq span:last-child{flex-shrink:0;color:#78716c;font-size:11.5px;}
+  .ot4-sq:last-child{border-bottom:none;}
+  .ot4-polaroid{position:absolute;right:48px;bottom:50px;width:258px;padding:12px 12px 16px;z-index:3;background:#fffdf9;color:#292524;border-radius:4px;transform:rotate(-2.4deg);box-shadow:0 22px 52px rgba(0,0,0,.42);box-sizing:border-box;}
+  .ot4-pcov{width:100%;height:158px;border-radius:2px;overflow:hidden;background:linear-gradient(135deg,#38bdf8,#f472b6);}
+  .ot4-ptit{font-size:15px;font-weight:700;margin-top:10px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .ot4-ptit span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot4-ptit span:last-child{font-size:11.5px;font-weight:400;color:#78716c;flex-shrink:0;}
+  .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
+  .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
 </style>
 </head>
 <body>
@@ -1863,9 +1997,11 @@ internal sealed class OverlayServer : IDisposable
     </filter>
   </defs>
 </svg>
-<div id=""outroOverlay"">
+<div id=""outroOverlay"" data-ostyle=""0"">
   <div id=""outroBgWrap""><img id=""outroBgImg"" alt="""" /><video id=""outroBgVid"" muted loop autoplay playsinline preload=""auto""></video></div>
   <div id=""outroBgScrim""></div>
+  <!-- 样式 0：苹果液态玻璃 -->
+  <div class=""o-theme"" data-ot=""0"">
   <div class=""outro-grid"">
     <div class=""outro-dm-persp"">
       <div class=""apple-glass outro-dm-panel"">
@@ -1882,7 +2018,7 @@ internal sealed class OverlayServer : IDisposable
     <div class=""outro-right"">
       <div class=""apple-glass outro-player"">
         <div class=""outro-pl-top"">
-          <div class=""outro-cov""><img id=""oCov"" alt="""" /></div>
+          <div class=""outro-cov""><img id=""oCov"" class=""js-ocov"" alt="""" /></div>
           <div class=""outro-pl-meta"">
             <div class=""outro-pl-tag"" id=""oTag"">正在播放</div>
             <div class=""outro-pl-title"" id=""oSong"">当前没有播放</div>
@@ -1893,13 +2029,132 @@ internal sealed class OverlayServer : IDisposable
           <div class=""outro-pl-l1"" id=""oL1""></div>
           <div class=""outro-pl-l2"" id=""oL2""></div>
         </div>
-        <div class=""outro-pl-bar""><i id=""oFill""></i></div>
-        <div class=""outro-pl-times""><span id=""oPos"">0:00</span><span id=""oDur"">0:00</span></div>
+        <div class=""outro-pl-bar""><i id=""oFill"" class=""js-ofill""></i></div>
+        <div class=""outro-pl-times""><span id=""oPos"" class=""js-opos"">0:00</span><span id=""oDur"" class=""js-odur"">0:00</span></div>
       </div>
       <div class=""apple-glass outro-queue"">
         <div class=""outro-sec-head""><span>待播队列</span><span id=""oQCount"">0</span></div>
         <div class=""outro-q-list"" id=""oQList""></div>
       </div>
+    </div>
+  </div>
+  </div>
+  <!-- 样式 1：复古影院剧场 -->
+  <div class=""o-theme"" data-ot=""1"">
+    <div class=""ot1-vignette""></div>
+    <div class=""ot1-screen-frame""></div>
+    <div class=""ot1-curtain ot1-curtain-l""></div>
+    <div class=""ot1-curtain ot1-curtain-r""></div>
+    <div class=""ot1-top"">
+      <div class=""ot1-bulbs""></div>
+      <div class=""ot1-marquee"">★ GRAND THEATER · 今晚散场 ★</div>
+      <div class=""ot1-marquee-sub"">FINAL SCREENING · 感谢光临今夜放映厅</div>
+      <div class=""ot1-bulbs ot1-bulbs-bot""></div>
+    </div>
+    <div class=""ot1-dm"" id=""o1Dm""></div>
+    <div class=""ot1-center"">
+      <div class=""ot1-kicker"">THE END · 谢幕散场</div>
+      <div class=""ot1-rule""></div>
+      <div class=""ot1-title js-otitle""></div>
+      <div class=""ot1-msg js-omsg""></div>
+      <div class=""ot1-note"">本场放映已结束 · 已停止接收新点歌</div>
+    </div>
+    <div class=""ot1-bot"">
+      <div class=""ot1-pbox"">
+        <div class=""ot1-cov""><img class=""js-ocov"" alt="""" /></div>
+        <div class=""ot1-pmeta""><div class=""ot1-psong js-osong"">当前没有播放</div><div class=""ot1-part js-oart""></div></div>
+      </div>
+      <div class=""ot1-prog"">
+        <div class=""ot1-lyr js-ol1""></div>
+        <div class=""ot1-bar""><i class=""js-ofill""></i></div>
+        <div class=""ot1-trow""><span class=""js-opos"">0:00</span><span class=""js-odur"">0:00</span></div>
+      </div>
+      <div class=""ot1-next""><span id=""o1NextLbl"">NEXT REEL · 收尾中</span><strong id=""o1Next"">播完当前曲目即散场</strong></div>
+    </div>
+  </div>
+  <!-- 样式 2：深夜黑胶电台 -->
+  <div class=""o-theme"" data-ot=""2"">
+    <div class=""ot2-scrim""></div>
+    <div class=""ot2-wrap"">
+      <div class=""ot2-left"">
+        <div class=""ot2-stage"">
+          <div class=""ot2-vwrap"">
+            <div class=""ot2-disc""><div class=""ot2-dlabel""><img class=""js-ocov"" alt="""" /></div></div>
+            <div class=""ot2-cov""><img class=""js-ocov"" alt="""" /></div>
+          </div>
+          <div class=""ot2-sbox"">
+            <div class=""ot2-onair""><i></i><span>MIDNIGHT RADIO · 即将下播</span></div>
+            <div class=""ot2-song js-osong"">当前没有播放</div>
+            <div class=""ot2-art js-oart""></div>
+            <div class=""ot2-lyr js-ol1""></div>
+            <div class=""ot2-bar""><i class=""js-ofill""></i></div>
+            <div class=""ot2-times""><span class=""js-opos"">0:00</span><span class=""js-odur"">0:00</span></div>
+          </div>
+        </div>
+        <div class=""ot2-dm"">
+          <div class=""ot2-dm-head""><span>晚安留言 · DANMAKU</span><span>已停止接新单</span></div>
+          <div class=""ot2-dm-grid"" id=""o2Dm""></div>
+        </div>
+      </div>
+      <div class=""ot2-right"">
+        <div class=""ot2-letter"">
+          <div class=""ot2-badge"">DEAR LISTENERS · 晚安信笺</div>
+          <div class=""ot2-title js-otitle""></div>
+          <div class=""ot2-msg js-omsg""></div>
+          <div class=""ot2-sign""><span>Tonight's last playlist</span><span class=""js-odate""></span></div>
+        </div>
+        <div class=""ot2-queue"">
+          <div class=""ot2-qhead""><span>待播收尾曲目</span><span class=""js-oqcnt"">0</span></div>
+          <div id=""o2QList""></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- 样式 3：全画幅留白 -->
+  <div class=""o-theme"" data-ot=""3"">
+    <div class=""ot3-scrim-bl""></div>
+    <div class=""ot3-scrim-r""></div>
+    <div class=""ot3-pill"">
+      <div class=""ot3-ptop"">
+        <div class=""ot3-cov""><img class=""js-ocov"" alt="""" /></div>
+        <div class=""ot3-meta""><b class=""js-osong"">当前没有播放</b><span class=""js-ol1""></span></div>
+        <div class=""ot3-qchip"" id=""o3Chip"">待播 0</div>
+      </div>
+      <div class=""ot3-bar""><i class=""js-ofill""></i></div>
+      <div class=""ot3-peek""><span id=""o3Next"">队列已空</span><span class=""js-opos"">0:00</span></div>
+    </div>
+    <div class=""ot3-dm"" id=""o3Dm""></div>
+    <div class=""ot3-bl"">
+      <div class=""ot3-eye""><i></i><span class=""js-odate"">GOODNIGHT</span></div>
+      <div class=""ot3-title js-otitle""></div>
+      <div class=""ot3-msg js-omsg""></div>
+      <div class=""ot3-status""><i></i><span>已停止接收新点歌 · 剩余歌曲播完收尾</span></div>
+    </div>
+  </div>
+  <!-- 样式 4：日系明信片 / 拍立得 -->
+  <div class=""o-theme"" data-ot=""4"">
+    <div class=""ot4-scrim""></div>
+    <div class=""ot4-notes"" id=""o4Dm""></div>
+    <div class=""ot4-card"">
+      <div class=""ot4-tape""></div>
+      <div class=""ot4-srow"">
+        <div>
+          <div class=""ot4-date js-odate"">POSTCARD</div>
+          <div class=""ot4-title js-otitle""></div>
+        </div>
+        <div class=""ot4-stamp""><i>🌙</i><span>晚安</span><span>GOOD</span></div>
+      </div>
+      <div class=""ot4-msg js-omsg""></div>
+      <div class=""ot4-foot""><span>已停止接收新点歌</span><span>TO: 今晚每一位陪伴的你</span></div>
+    </div>
+    <div class=""ot4-sticky"">
+      <h4><span>📌 待播清单</span><span class=""js-oqcnt"">0</span></h4>
+      <div id=""o4QList""></div>
+    </div>
+    <div class=""ot4-polaroid"">
+      <div class=""ot4-pcov""><img class=""js-ocov"" alt="""" /></div>
+      <div class=""ot4-ptit""><span class=""js-osong"">当前没有播放</span><span class=""js-oart""></span></div>
+      <div class=""ot4-pbar""><i class=""js-ofill""></i></div>
     </div>
   </div>
 </div>
@@ -2591,7 +2846,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 18){
+      if(st.pageVersion !== 19){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -2646,9 +2901,18 @@ var lastGlLyricKey='', lastOwLyricKey='';
       return;
     }
     outroOverlay.className='on';
+    var oStyle=Number(st.outroStyle)||0;
+    if(oStyle<0 || oStyle>4) oStyle=0;
+    outroOverlay.setAttribute('data-ostyle', String(oStyle));
     var setT=function(id,val){ var e=document.getElementById(id); if(e) e.textContent=val; };
-    setT('oTitle', st.outroTitle || '感谢今天的陪伴，晚安好梦');
-    setT('oMsg', st.outroMessage || '');
+    var setAll=function(sel,val){ var arr=outroOverlay.querySelectorAll(sel); for(var i=0;i<arr.length;i++) arr[i].textContent=val; };
+    var titleTxt=st.outroTitle || '感谢今天的陪伴，晚安好梦';
+    var msgTxt=st.outroMessage || '';
+    var nowD=new Date();
+    var dateTxt=nowD.getFullYear()+'.'+String(nowD.getMonth()+1).padStart(2,'0')+'.'+String(nowD.getDate()).padStart(2,'0')+' · GOODNIGHT';
+    setT('oTitle', titleTxt); setAll('.js-otitle', titleTxt);
+    setT('oMsg', msgTxt); setAll('.js-omsg', msgTxt);
+    setAll('.js-odate', dateTxt);
     var bgNonce=Number(st.outroBgNonce)||0;
     var bgKind=bgNonce>0?(st.outroBgKind||'image'):'';
     var bgImg=document.getElementById('outroBgImg');
@@ -2685,31 +2949,51 @@ var lastGlLyricKey='', lastOwLyricKey='';
       }
     }
     var cNonce=Number(st.coverNonce)||0;
-    var cov=document.getElementById('oCov');
-    if(cov && cNonce!==outroCovLastNonce){
+    var covs=outroOverlay.querySelectorAll('.js-ocov');
+    if(cNonce!==outroCovLastNonce){
       outroCovLastNonce=cNonce;
-      if(cNonce>0){
-        cov.onload=function(){ cov.classList.add('ok'); };
-        cov.onerror=function(){ cov.classList.remove('ok'); };
-        cov.src='/cover?n='+encodeURIComponent(String(cNonce));
-      } else {
-        cov.classList.remove('ok');
-        cov.removeAttribute('src');
+      for(var ci=0;ci<covs.length;ci++){
+        (function(cov){
+          if(cNonce>0){
+            cov.onload=function(){ cov.classList.add('ok'); };
+            cov.onerror=function(){ cov.classList.remove('ok'); };
+            cov.src='/cover?n='+encodeURIComponent(String(cNonce));
+          } else {
+            cov.classList.remove('ok');
+            cov.removeAttribute('src');
+          }
+        })(covs[ci]);
       }
     }
     var hasTrack=!!(st.title);
-    setT('oTag', hasTrack ? (st.requester ? ('点歌 · '+st.requester) : (st.playing ? '正在播放' : '已暂停')) : '等待播放');
-    setT('oSong', hasTrack ? st.title : '当前没有播放');
-    setT('oArtist', st.artist || '');
+    var songTxt=hasTrack ? st.title : '当前没有播放';
+    var artTxt=st.artist || '';
     var lyr=extFindLyrics(st);
-    setT('oL1', lyr.l1 || (hasTrack ? (st.playing ? '♪ 正在播放…' : '已暂停') : ''));
-    setT('oL2', lyr.l2 || '');
+    var l1Txt=lyr.l1 || (hasTrack ? (st.playing ? '♪ 正在播放…' : '已暂停') : '');
+    var l2Txt=lyr.l2 || '';
     var pct=(st.hasTimeline&&st.duration>0)?Math.max(0,Math.min(100,st.position/st.duration*100)):0;
-    var oFill=document.getElementById('oFill'); if(oFill) oFill.style.width=pct.toFixed(1)+'%';
-    setT('oPos', st.hasTimeline?fmt(st.position):'');
-    setT('oDur', st.hasTimeline?fmt(st.duration):'');
+    var posTxt=st.hasTimeline?fmt(st.position):'';
+    var durTxt=st.hasTimeline?fmt(st.duration):'';
+    setT('oTag', hasTrack ? (st.requester ? ('点歌 · '+st.requester) : (st.playing ? '正在播放' : '已暂停')) : '等待播放');
+    setT('oSong', songTxt); setAll('.js-osong', songTxt);
+    setT('oArtist', artTxt); setAll('.js-oart', artTxt);
+    setT('oL1', l1Txt); setAll('.js-ol1', l1Txt);
+    setT('oL2', l2Txt);
+    var fills=outroOverlay.querySelectorAll('.js-ofill');
+    for(var fi=0;fi<fills.length;fi++) fills[fi].style.width=pct.toFixed(1)+'%';
+    setAll('.js-opos', posTxt);
+    setAll('.js-odur', durTxt);
     var qList=st.queueList||[];
-    setT('oQCount', String(qList.length));
+    setT('oQCount', String(qList.length)); setAll('.js-oqcnt', String(qList.length));
+    setT('o3Chip', '待播 '+qList.length);
+    var nextItem=null;
+    for(var nqi=0;nqi<qList.length;nqi++){ if(!qList[nqi].current){ nextItem=qList[nqi]; break; } }
+    var pendingCnt=0;
+    for(var pqi=0;pqi<qList.length;pqi++){ if(!qList[pqi].current) pendingCnt++; }
+    setT('o1NextLbl', pendingCnt>0 ? ('NEXT REEL · 剩余 '+pendingCnt+' 首') : 'NEXT REEL · 收尾中');
+    var nextTxt=nextItem ? (((nextItem.priorityTier||0)>0?'⚡ ':(nextItem.pinned?'📌 ':''))+(nextItem.title||'')) : '播完当前曲目即散场';
+    setT('o1Next', nextTxt);
+    setT('o3Next', nextItem ? ('下一首：'+nextTxt) : '队列已空');
     var qHost=document.getElementById('oQList');
     if(qHost){
       qHost.textContent='';
@@ -2726,7 +3010,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
           row.className='outro-q-row'+(it.current?' cur':'');
           var nm=document.createElement('span');
           nm.className='outro-q-name';
-          nm.textContent=(it.current?'♪ ':((qi+1)+'. '))+(it.title||'');
+          var pfx=it.current?'♪ ':(((it.priorityTier||0)>0?'⚡ ':(it.pinned?'📌 ':''))+((qi+1)+'. '));
+          nm.textContent=pfx+(it.title||'');
           var rq=document.createElement('span');
           rq.className='outro-q-req';
           rq.textContent=it.requester||'';
@@ -2740,6 +3025,32 @@ var lastGlLyricKey='', lastOwLyricKey='';
           qHost.appendChild(more);
         }
       }
+    }
+    var o2Q=document.getElementById('o2QList');
+    if(o2Q){
+      o2Q.textContent='';
+      var m2=Math.min(qList.length,5);
+      for(var i2=0;i2<m2;i2++){
+        var it2=qList[i2];
+        var r2=document.createElement('div'); r2.className='ot2-qrow';
+        var n2=document.createElement('span'); n2.textContent=(it2.current?'♪ ':(((it2.priorityTier||0)>0?'⚡ ':'')))+(it2.title||'');
+        var q2=document.createElement('small'); q2.textContent=it2.requester||'';
+        r2.appendChild(n2); r2.appendChild(q2); o2Q.appendChild(r2);
+      }
+      if(m2===0){ var e2=document.createElement('div'); e2.className='ot2-qrow'; e2.textContent='播完当前曲目即收尾'; o2Q.appendChild(e2); }
+    }
+    var o4Q=document.getElementById('o4QList');
+    if(o4Q){
+      o4Q.textContent='';
+      var m4=Math.min(qList.length,4);
+      for(var i4=0;i4<m4;i4++){
+        var it4=qList[i4];
+        var r4=document.createElement('div'); r4.className='ot4-sq';
+        var n4=document.createElement('span'); n4.textContent=(it4.current?'♪ ':(((it4.priorityTier||0)>0?'⚡ ':'')))+(it4.title||'');
+        var q4=document.createElement('span'); q4.textContent=it4.requester||'';
+        r4.appendChild(n4); r4.appendChild(q4); o4Q.appendChild(r4);
+      }
+      if(m4===0){ var e4=document.createElement('div'); e4.className='ot4-sq'; e4.textContent='播完当前曲目即收尾'; o4Q.appendChild(e4); }
     }
     var dms=st.outroDanmaku||[];
     setT('oDmCount', String(dms.length));
@@ -2775,6 +3086,27 @@ var lastGlLyricKey='', lastOwLyricKey='';
         }
       }
     }
+    var fillSimpleDm=function(hostId, cls, maxN, userFirst){
+      var h=document.getElementById(hostId); if(!h) return;
+      h.textContent='';
+      var start=Math.max(0, dms.length-maxN);
+      for(var k=start;k<dms.length;k++){
+        var d=dms[k];
+        var el=document.createElement('div'); el.className=cls;
+        if(userFirst){
+          if(d.user){ var b=document.createElement('b'); b.textContent=d.user+' '; el.appendChild(b); }
+          el.appendChild(document.createTextNode(d.text||''));
+        } else {
+          el.appendChild(document.createTextNode((d.text||'')+' '));
+          if(d.user){ var b2=document.createElement('b'); b2.textContent=d.user; el.appendChild(b2); }
+        }
+        h.appendChild(el);
+      }
+    };
+    fillSimpleDm('o1Dm', 'ot1-dm-row', 8, true);
+    fillSimpleDm('o2Dm', 'ot2-dm-item', 6, true);
+    fillSimpleDm('o3Dm', 'ot3-dm-row', 7, false);
+    fillSimpleDm('o4Dm', 'ot4-note', 6, true);
   }
 
     if(document.body){ document.body.classList.toggle('style-vinyl', !!(st && st.style === 4)); document.body.classList.toggle('style-ext', !!(st && st.style >= 5 && st.style <= 12)); }
@@ -2999,7 +3331,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=18' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=19' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

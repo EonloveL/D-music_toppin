@@ -5125,6 +5125,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             StyleName = RemoteStateSnapshot.StyleLabel(_settings.Style),
             PlaylistMode = (int)_playlistConfig.PlayMode,
             OutroMode = _outroMode,
+            OutroStyle = OutroPolicy.ClampOutroStyle(_settings.OutroStyle),
             HudVisible = _hud != null && !_hud.IsDisposed && _hud.Visible,
             CanToggleHud = !BrowserOnly(_settings.Style)
         };
@@ -5317,6 +5318,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                     ? "已开启下播感谢模式（停止接收新点歌）"
                     : "已退出下播感谢模式（恢复正常点歌）");
 
+            case "/api/action/outro/style":
+                SetOutroStyle(input.OutroStyle);
+                return RemoteActionResult.Success("下播风格已切换为：" + OutroPolicy.OutroStyleLabel(input.OutroStyle));
+
             default:
                 return RemoteActionResult.Fail(404, "不支持的操作");
         }
@@ -5381,12 +5386,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _settings.OutroBgPath,
             _settings.OutroTitle,
             _settings.OutroMessage,
+            _settings.OutroStyle,
             () => _outroMode,
-            (bgPath, title, msg) =>
+            (bgPath, title, msg, style) =>
             {
                 _settings.OutroBgPath = bgPath ?? "";
                 _settings.OutroTitle = OutroPolicy.SanitizeTitle(title);
                 _settings.OutroMessage = OutroPolicy.SanitizeMessage(msg);
+                _settings.OutroStyle = OutroPolicy.ClampOutroStyle(style);
                 _settings.Save();
                 ReloadOutroBg();
                 RefreshOverlaySnapshot();
@@ -5394,6 +5401,16 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             SetOutroMode);
         _outroSettingsForm.FormClosed += (_, _) => _outroSettingsForm = null;
         _outroSettingsForm.Show();
+    }
+
+    private void SetOutroStyle(int style)
+    {
+        var clamped = OutroPolicy.ClampOutroStyle(style);
+        _settings.OutroStyle = clamped;
+        _settings.Save();
+        if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) _outroSettingsForm.SyncStyle(clamped);
+        RefreshOverlaySnapshot();
+        ShowToast("下播风格：" + OutroPolicy.OutroStyleLabel(clamped), 2200);
     }
 
     private void ReloadOutroBg()
@@ -7385,6 +7402,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             OutroMessage = OutroPolicy.SanitizeMessage(_settings.OutroMessage),
             OutroBgNonce = _outroBgNonce,
             OutroBgKind = _outroBgKind,
+            OutroStyle = OutroPolicy.ClampOutroStyle(_settings.OutroStyle),
             OutroDanmaku = new System.Collections.Generic.List<OverlayDanmakuItem>(_outroDanmaku),
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
         };

@@ -69,13 +69,30 @@ namespace MusicToppin.Tests
                           OutroPolicy.PlaylistModeLabel(1) == "随机洗牌" &&
                           OutroPolicy.PlaylistModeLabel(2) == "时间权重随机",
                 "outro: 歌单模式名称映射正确");
+            TestRun.Check(OutroPolicy.ClampOutroStyle(-1) == 0 &&
+                          OutroPolicy.ClampOutroStyle(0) == 0 &&
+                          OutroPolicy.ClampOutroStyle(1) == 1 &&
+                          OutroPolicy.ClampOutroStyle(4) == 4 &&
+                          OutroPolicy.ClampOutroStyle(99) == 0 &&
+                          OutroPolicy.OutroStyleLabel(0) == "苹果液态玻璃" &&
+                          OutroPolicy.OutroStyleLabel(1) == "复古影院剧场" &&
+                          OutroPolicy.OutroStyleLabel(2) == "深夜黑胶电台" &&
+                          OutroPolicy.OutroStyleLabel(3) == "全画幅留白" &&
+                          OutroPolicy.OutroStyleLabel(4) == "日系明信片 / 拍立得",
+                "outro: 5 套下播风格编号夹紧与名称映射正确");
 
             // 2) Remote validation & roles
             RemoteActionInput inp;
             string err;
             TestRun.Check(RemoteValidation.IsHostOnlyRoute("/api/action/playlist/mode") &&
-                          RemoteValidation.IsHostOnlyRoute("/api/action/outro"),
-                "remote: playlist/mode 与 outro 均为主机专属路由");
+                          RemoteValidation.IsHostOnlyRoute("/api/action/outro") &&
+                          RemoteValidation.IsHostOnlyRoute("/api/action/outro/style"),
+                "remote: playlist/mode、outro 与 outro/style 均为主机专属路由");
+            TestRun.Check(RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":1}", out inp, out err) && inp.OutroStyle == 1 &&
+                          RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":4}", out inp, out err) && inp.OutroStyle == 4 &&
+                          !RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":-1}", out inp, out err) &&
+                          !RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":5}", out inp, out err),
+                "remote: outro/style 校验 0-4 合法且越界拒绝");
             TestRun.Check(RemoteValidation.ParseActionBody("/api/action/playlist/mode", "{\"value\":2}", out inp, out err) && inp.PlaylistMode == 2,
                 "remote: playlist/mode 2 合法");
             TestRun.Check(!RemoteValidation.ParseActionBody("/api/action/playlist/mode", "{\"value\":3}", out inp, out err) &&
@@ -90,22 +107,26 @@ namespace MusicToppin.Tests
                 "remote: outro enabled+confirm=true 合法");
 
             // 3) Remote snapshot JSON
-            var hostSnap = Json.Parse(new RemoteStateSnapshot { PlaylistMode = 2, OutroMode = true }.ToJson(RemoteRole.Host));
-            var adminSnap = Json.Parse(new RemoteStateSnapshot { PlaylistMode = 2, OutroMode = true }.ToJson(RemoteRole.Admin));
+            var hostSnap = Json.Parse(new RemoteStateSnapshot { PlaylistMode = 2, OutroMode = true, OutroStyle = 1 }.ToJson(RemoteRole.Host));
+            var adminSnap = Json.Parse(new RemoteStateSnapshot { PlaylistMode = 2, OutroMode = true, OutroStyle = 1 }.ToJson(RemoteRole.Admin));
             TestRun.Check(hostSnap["caps"]["playlistMode"].AsBool && hostSnap["caps"]["outro"].AsBool &&
                           hostSnap["controls"]["playlistMode"].AsInt == 2 &&
                           hostSnap["controls"]["playlistModeName"].AsString == "时间权重随机" &&
-                          hostSnap["controls"]["outroMode"].AsBool,
-                "remote json: 主机快照含 playlistMode/outroMode 且能力开启");
+                          hostSnap["controls"]["outroMode"].AsBool &&
+                          hostSnap["controls"]["outroStyle"].AsInt == 1 &&
+                          hostSnap["controls"]["outroStyleName"].AsString == "复古影院剧场",
+                "remote json: 主机快照含 playlistMode/outroMode/outroStyle 且能力开启");
             TestRun.Check(!adminSnap["caps"]["playlistMode"].AsBool && !adminSnap["caps"]["outro"].AsBool,
                 "remote json: 受限角色能力禁用 playlistMode 与 outro");
 
             // 4) Remote HTML security + anti-misclick controls
             var rh = RemoteControlServer.PageHtml;
             TestRun.Check(rh.Contains("plModeBtns") && rh.Contains("时间权重随机") &&
+                          rh.Contains("outroStyleBtns") && rh.Contains("/api/action/outro/style") &&
+                          rh.Contains("复古影院剧场") &&
                           rh.Contains("outroGuard") && rh.Contains("outroUnlock") && rh.Contains("btnOutroHold") &&
                           rh.Contains("OUTRO_HOLD_MS = 1500") && rh.Contains("/api/action/outro"),
-                "remote H5: 包含歌单轮播切换与防误触折叠+勾选+长按1.5s+二次确认");
+                "remote H5: 包含歌单轮播、5 套下播风格切换与防误触折叠+勾选+长按1.5s+二次确认");
             TestRun.Check(rh.IndexOf("innerHTML", StringComparison.OrdinalIgnoreCase) < 0 &&
                           rh.IndexOf("localStorage", StringComparison.OrdinalIgnoreCase) < 0,
                 "remote H5: 保持零 innerHTML / 零 localStorage 安全红线");
@@ -117,23 +138,29 @@ namespace MusicToppin.Tests
                 OutroTitle = "晚安感谢",
                 OutroMessage = "明天见",
                 OutroBgNonce = 3,
-                OutroBgKind = "video"
+                OutroBgKind = "video",
+                OutroStyle = 1
             };
             st.OutroDanmaku.Add(new OverlayDanmakuItem { User = "小明", Text = "辛苦啦", Time = "22:30" });
             var oj = Json.Parse(st.ToJson());
             TestRun.Check(oj["outroMode"].AsBool && oj["outroTitle"].AsString == "晚安感谢" &&
                           oj["outroMessage"].AsString == "明天见" && oj["outroBgNonce"].AsInt == 3 &&
-                          oj["outroBgKind"].AsString == "video" &&
+                          oj["outroBgKind"].AsString == "video" && oj["outroStyle"].AsInt == 1 &&
                           oj["outroDanmaku"].Count == 1 && oj["outroDanmaku"][0]["user"].AsString == "小明",
-                "overlay json: 输出完整下播感谢状态、outroBgKind 与弹幕墙数据");
+                "overlay json: 输出完整下播感谢状态、outroBgKind、outroStyle 与弹幕墙数据");
 
             var oh = OverlayServer.PageHtml;
             TestRun.Check(oh.Contains("id=\"outroOverlay\"") && oh.Contains("id=\"liquidRefract\"") &&
                           oh.Contains("rotateY(16deg)") && oh.Contains("/outro-bg?n=") &&
                           oh.Contains("id=\"outroBgVid\"") && oh.Contains("muted loop autoplay playsinline") &&
                           oh.Contains("clearOutroBgVideo") &&
+                          oh.Contains("data-ot=\"0\"") && oh.Contains("data-ot=\"1\"") &&
+                          oh.Contains("data-ot=\"2\"") && oh.Contains("data-ot=\"3\"") &&
+                          oh.Contains("data-ot=\"4\"") &&
+                          oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&
+                          oh.Contains("ot2-disc") && oh.Contains("ot3-pill") && oh.Contains("ot4-polaroid") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
-                "overlay H5: 包含液态玻璃 SVG 折射、3D 折叠弹幕墙、循环视频背景与退出清理");
+                "overlay H5: 包含 5 套下播风格（含复古影院剧场幕布/黑胶/留白/明信片）、循环视频背景与退出清理");
             TestRun.Check(oh.Contains("⚡ 已插队：") && oh.Contains("priorityTier > 0 ? '⚡ ' : ''") &&
                           oh.Contains("z-index:100"),
                 "overlay H5: 自动插队显示 ⚡ 已插队与显式置顶 📌 区分，下播层 z-index 盖过 toast");

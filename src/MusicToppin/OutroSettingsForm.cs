@@ -1,13 +1,14 @@
 namespace MusicToppin;
 
-/// <summary>下播感谢模式设置窗：自定义背景图、感谢主标题/正文与手动启停（下播状态本身不落盘，重启自动恢复直播）。</summary>
+/// <summary>下播感谢模式设置窗：自定义画面风格、背景图/静音循环视频、感谢主标题/正文与手动启停（下播状态本身不落盘，重启自动恢复直播）。</summary>
 internal sealed class OutroSettingsForm : Form
 {
     private readonly Func<bool> _isOutroActive;
-    private readonly Action<string, string, string> _onSave;
+    private readonly Action<string, string, string, int> _onSave;
     private readonly Action<bool> _onToggleOutro;
 
     private readonly Label _statusLabel;
+    private readonly UiComboBox _styleCombo;
     private readonly TextBox _bgPathBox;
     private readonly PictureBox _previewBox;
     private readonly TextBox _titleBox;
@@ -21,8 +22,9 @@ internal sealed class OutroSettingsForm : Form
         string bgPath,
         string title,
         string message,
+        int outroStyle,
         Func<bool> isOutroActive,
-        Action<string, string, string> onSave,
+        Action<string, string, string, int> onSave,
         Action<bool> onToggleOutro)
     {
         _isOutroActive = isOutroActive;
@@ -33,13 +35,13 @@ internal sealed class OutroSettingsForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(640, 520);
-        MinimumSize = new Size(580, 480);
+        ClientSize = new Size(640, 560);
+        MinimumSize = new Size(580, 520);
         UiTheme.ApplyForm(this);
 
         var header = UiTheme.MakeHeader(
             "下播感谢模式",
-            "自定义液态玻璃下播画面与感谢文字；开启后停止接新单，下次启动默认回到直播模式",
+            "自定义画面风格、图片/循环视频背景与感谢文字；开启后停接新单，下次启动默认回到直播模式",
             62);
 
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 10, 16, 6), BackColor = UiTheme.Bg };
@@ -51,17 +53,38 @@ internal sealed class OutroSettingsForm : Form
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
             Location = new Point(14, 30),
-            Size = new Size(580, 20),
-            AutoEllipsis = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Size = new Size(520, 20),
+            AutoEllipsis = true
         };
+
+        var styleLbl = new Label
+        {
+            Text = "下播画面风格",
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Location = new Point(14, 60),
+            AutoSize = true
+        };
+
+        _styleCombo = new UiComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Location = new Point(112, 55),
+            Width = 230
+        };
+        for (var i = 0; i < OutroPolicy.OutroStyleCount; i++)
+        {
+            _styleCombo.Items.Add(i + " · " + OutroPolicy.OutroStyleLabel(i));
+        }
+        _styleCombo.SelectedIndex = OutroPolicy.ClampOutroStyle(outroStyle);
+        UiTheme.StyleComboBox(_styleCombo);
 
         var bgLbl = new Label
         {
             Text = "背景图片或循环视频（支持图片与 MP4/WebM/MOV 静音循环，建议 16:9）",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 58),
+            Location = new Point(14, 92),
             AutoSize = true
         };
 
@@ -76,14 +99,14 @@ internal sealed class OutroSettingsForm : Form
             BackColor = UiTheme.SurfaceAlt,
             ForeColor = UiTheme.TextPrimary
         };
-        var bgHost = UiTheme.WrapInput(_bgPathBox, new Point(14, 80), 382, 28);
+        var bgHost = UiTheme.WrapInput(_bgPathBox, new Point(14, 114), 382, 28);
 
-        var pickBtn = UiTheme.MakeButton("选择文件…", UiButtonKind.Secondary, new Size(92, 28), new Point(404, 80));
-        var clearBtn = UiTheme.MakeButton("清除背景", UiButtonKind.Secondary, new Size(88, 28), new Point(504, 80));
+        var pickBtn = UiTheme.MakeButton("选择文件…", UiButtonKind.Secondary, new Size(92, 28), new Point(404, 114));
+        var clearBtn = UiTheme.MakeButton("清除背景", UiButtonKind.Secondary, new Size(88, 28), new Point(504, 114));
 
         _previewBox = new PictureBox
         {
-            Location = new Point(14, 118),
+            Location = new Point(14, 152),
             Size = new Size(192, 108),
             SizeMode = PictureBoxSizeMode.Zoom,
             BackColor = UiTheme.SurfaceAlt,
@@ -95,7 +118,7 @@ internal sealed class OutroSettingsForm : Form
             Text = "感谢主标题（最多 80 字）",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(220, 118),
+            Location = new Point(220, 152),
             AutoSize = true
         };
         _titleBox = new TextBox
@@ -106,14 +129,14 @@ internal sealed class OutroSettingsForm : Form
             BackColor = UiTheme.SurfaceAlt,
             ForeColor = UiTheme.TextPrimary
         };
-        var titleHost = UiTheme.WrapInput(_titleBox, new Point(220, 140), 372, 28);
+        var titleHost = UiTheme.WrapInput(_titleBox, new Point(220, 174), 372, 28);
 
         var msgLbl = new Label
         {
             Text = "自定义感谢内容（支持换行，最多 320 字）",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(220, 178),
+            Location = new Point(220, 212),
             AutoSize = true
         };
         _messageBox = new TextBox
@@ -127,14 +150,14 @@ internal sealed class OutroSettingsForm : Form
             BackColor = UiTheme.SurfaceAlt,
             ForeColor = UiTheme.TextPrimary
         };
-        var msgHost = UiTheme.WrapInput(_messageBox, new Point(220, 200), 372, 116);
+        var msgHost = UiTheme.WrapInput(_messageBox, new Point(220, 234), 372, 118);
 
         var tipLbl = new Label
         {
-            Text = "不选文件时使用夜空渐变底色；\n视频默认静音循环播放，\nOBS 实时呈现液态玻璃折射。\n下次启动默认回到直播模式。",
+            Text = "不选文件时使用默认底色；\n视频默认静音循环播放，\n支持 5 套风格实时切换。\n下次启动默认回到直播模式。",
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
-            Location = new Point(14, 236),
+            Location = new Point(14, 270),
             Size = new Size(196, 86)
         };
 
@@ -143,26 +166,29 @@ internal sealed class OutroSettingsForm : Form
             Text = "",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 326),
-            Size = new Size(578, 20),
-            AutoEllipsis = true,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
+            Location = new Point(14, 362),
+            Size = new Size(520, 20),
+            AutoEllipsis = true
         };
 
-        card.Resize += (_, _) =>
+        void LayoutCard()
         {
             var cw = card.ClientSize.Width;
             var ch = card.ClientSize.Height;
+            if (cw <= 0 || ch <= 0) return;
+            _statusLabel.Width = Math.Max(120, cw - 28);
             clearBtn.Left = cw - 14 - clearBtn.Width;
             pickBtn.Left = clearBtn.Left - 8 - pickBtn.Width;
             bgHost.Width = Math.Max(140, pickBtn.Left - 14 - 8);
             var rightW = Math.Max(180, cw - 14 - 220);
             titleHost.Width = rightW;
             msgHost.Width = rightW;
-            msgHost.Height = Math.Max(80, ch - 200 - 38);
+            msgHost.Height = Math.Max(80, ch - 234 - 38);
             _feedbackLabel.Top = ch - 26;
             _feedbackLabel.Width = Math.Max(120, cw - 28);
-        };
+        }
+        card.Resize += (_, _) => LayoutCard();
+        card.HandleCreated += (_, _) => LayoutCard();
 
         pickBtn.Click += (_, _) =>
         {
@@ -194,12 +220,12 @@ internal sealed class OutroSettingsForm : Form
         {
             _bgPathBox.Text = "";
             LoadPreview("");
-            SetFeedback("已清除背景文件，点击「保存设置」后回落渐变背景。", UiTheme.TextSecondary);
+            SetFeedback("已清除背景文件，点击「保存设置」后回落默认底色。", UiTheme.TextSecondary);
         };
 
         card.Controls.AddRange(new Control[]
         {
-            _statusLabel, bgLbl, bgHost, pickBtn, clearBtn,
+            _statusLabel, styleLbl, _styleCombo, bgLbl, bgHost, pickBtn, clearBtn,
             _previewBox, tipLbl, titleLbl, titleHost, msgLbl, msgHost, _feedbackLabel
         });
         body.Controls.Add(card);
@@ -220,7 +246,7 @@ internal sealed class OutroSettingsForm : Form
             {
                 var dr = UiDialog.Show(
                     this,
-                    "确定开启下播感谢模式吗？\n\n开启后：\n1. 将立即停止接收新点歌（观众弹幕、SC、手机遥控）；\n2. OBS 浏览器源将切换为液态玻璃下播感谢画面；\n3. 下次启动软件会自动恢复为正常直播模式。",
+                    "确定开启下播感谢模式吗？\n\n开启后：\n1. 将立即停止接收新点歌（观众弹幕、SC、手机遥控）；\n2. OBS 浏览器源将切换为下播感谢画面；\n3. 下次启动软件会自动恢复为正常直播模式。",
                     "开启下播感谢模式",
                     MessageBoxButtons.OKCancel,
                     MessageBoxIcon.Warning,
@@ -228,7 +254,6 @@ internal sealed class OutroSettingsForm : Form
                 if (dr != DialogResult.OK) return;
                 if (!SaveCore(showSuccess: false)) return;
             }
-            // 退出下播不依赖当前背景/文案校验（背景图被删或改名时也必须能一键退出）
             _onToggleOutro?.Invoke(!cur);
             RefreshStatus();
         };
@@ -263,6 +288,13 @@ internal sealed class OutroSettingsForm : Form
         RefreshStatus();
     }
 
+    public void SyncStyle(int style)
+    {
+        if (IsDisposed) return;
+        var clamped = OutroPolicy.ClampOutroStyle(style);
+        if (_styleCombo.SelectedIndex != clamped) _styleCombo.SelectedIndex = clamped;
+    }
+
     private bool SaveCore(bool showSuccess)
     {
         var path = (_bgPathBox.Text ?? "").Trim();
@@ -274,10 +306,11 @@ internal sealed class OutroSettingsForm : Form
         }
         var title = OutroPolicy.SanitizeTitle(_titleBox.Text);
         var msg = OutroPolicy.SanitizeMessage(_messageBox.Text);
+        var style = OutroPolicy.ClampOutroStyle(_styleCombo.SelectedIndex);
         _titleBox.Text = title;
         _messageBox.Text = msg.Replace("\n", Environment.NewLine);
-        _onSave?.Invoke(path, title, msg);
-        if (showSuccess) SetFeedback("✓ 已保存下播感谢设置", UiTheme.Success);
+        _onSave?.Invoke(path, title, msg, style);
+        if (showSuccess) SetFeedback("✓ 已保存下播感谢设置（当前风格：" + OutroPolicy.OutroStyleLabel(style) + "）", UiTheme.Success);
         return true;
     }
 
