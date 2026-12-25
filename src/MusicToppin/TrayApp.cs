@@ -991,6 +991,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _defaultPlaylistUseQQ;
     private ToolStripMenuItem _defaultPlaylistModeSeq;
     private ToolStripMenuItem _defaultPlaylistModeShuffle;
+    private ToolStripMenuItem _defaultPlaylistModeTimeWeighted;
     private MultiPlaylistConfig _playlistConfig = new MultiPlaylistConfig();
     private readonly PlaylistTrackSelector _playlistSelector = new PlaylistTrackSelector();
     private PlaylistManagerForm _playlistManagerForm;
@@ -2382,9 +2383,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         var cfg = new MultiPlaylistConfig
         {
-            PlayMode = _settings.PlaylistPlayMode == 1 ? PlaylistPlayMode.Shuffle : PlaylistPlayMode.Sequential,
+            PlayMode = (PlaylistPlayMode)Math.Max(0, Math.Min(2, _settings.PlaylistPlayMode)),
             ScheduleEnabled = _settings.PlaylistScheduleEnabled
         };
+        LoadPlaylistLastPlayed();
         cfg.DeserializePlaylists(_settings.MultiPlaylistRaw);
         cfg.DeserializeSchedules(_settings.PlaylistScheduleRaw);
 
@@ -2445,7 +2447,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _playlistConfig = next;
         _settings.MultiPlaylistRaw = _playlistConfig.SerializePlaylists();
         _settings.MultiPlaylistInitialized = true;
-        _settings.PlaylistPlayMode = _playlistConfig.PlayMode == PlaylistPlayMode.Shuffle ? 1 : 0;
+        _settings.PlaylistPlayMode = Math.Max(0, Math.Min(2, (int)_playlistConfig.PlayMode));
         _settings.PlaylistScheduleEnabled = _playlistConfig.ScheduleEnabled;
         _settings.PlaylistScheduleRaw = _playlistConfig.SerializeSchedules();
 
@@ -2530,7 +2532,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private string BuildActivePlaylistStatusText()
     {
         if (_playlistConfig.Playlists.Count == 0) return "默认歌单：未设置";
-        var modeText = _playlistConfig.PlayMode == PlaylistPlayMode.Shuffle ? "随机洗牌" : "顺序";
+        var modeText = _playlistConfig.PlayMode == PlaylistPlayMode.TimeWeightedRandom ? "时间权重随机"
+            : (_playlistConfig.PlayMode == PlaylistPlayMode.Shuffle ? "随机洗牌" : "顺序");
         bool missing;
         var targetKey = _playlistConfig.ResolveActiveTargetKey(DateTime.Now, out missing);
         var scopeText = "全部歌单";
@@ -2558,7 +2561,41 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         var next = _playlistConfig.Clone();
         next.PlayMode = mode;
         SaveMultiPlaylistToSettings(next);
-        ShowToast(mode == PlaylistPlayMode.Shuffle ? "默认歌单：已切换为随机洗牌（不短重复）" : "默认歌单：已切换为顺序播放");
+        var toast = mode == PlaylistPlayMode.TimeWeightedRandom
+            ? "默认歌单：已切换为时间权重随机（越久未播权重越高）"
+            : (mode == PlaylistPlayMode.Shuffle ? "默认歌单：已切换为随机洗牌（不短重复）" : "默认歌单：已切换为顺序播放");
+        ShowToast(toast);
+    }
+
+    private static string PlaylistLastPlayedPath()
+    {
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MusicToppin", "playlist-last-played.tsv");
+    }
+
+    private void LoadPlaylistLastPlayed()
+    {
+        try
+        {
+            var path = PlaylistLastPlayedPath();
+            if (File.Exists(path)) _playlistSelector.DeserializeLastPlayed(File.ReadAllText(path));
+        }
+        catch { }
+    }
+
+    private void SavePlaylistLastPlayed()
+    {
+        try
+        {
+            var path = PlaylistLastPlayedPath();
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, _playlistSelector.SerializeLastPlayed());
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(tmp, path);
+        }
+        catch { }
     }
 
     private ToolStripMenuItem BuildDefaultPlaylistMenu()
@@ -2570,6 +2607,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _defaultPlaylistUseQQ = new ToolStripMenuItem("使用 QQ 音乐歌单", null, (_, _) => SetDefaultPlaylistSource(PlaylistSource.QQMusic)) { Tag = 2 };
         _defaultPlaylistModeSeq = new ToolStripMenuItem("轮播模式：顺序播放", null, (_, _) => SetDefaultPlaylistPlayMode(PlaylistPlayMode.Sequential));
         _defaultPlaylistModeShuffle = new ToolStripMenuItem("轮播模式：随机洗牌（不短重复）", null, (_, _) => SetDefaultPlaylistPlayMode(PlaylistPlayMode.Shuffle));
+        _defaultPlaylistModeTimeWeighted = new ToolStripMenuItem("轮播模式：时间权重随机（越久越易抽中）", null, (_, _) => SetDefaultPlaylistPlayMode(PlaylistPlayMode.TimeWeightedRandom));
         _defaultPlaylistToggle = new ToolStripMenuItem("暂停默认歌单", null, (_, _) => ToggleDefaultPlaylist());
         _defaultPlaylistNext = new ToolStripMenuItem("下一首（默认歌单）", null, (_, _) => SkipDefaultPlaylist());
         _defaultPlaylistClear = new ToolStripMenuItem("清除默认歌单", null, (_, _) => ClearDefaultPlaylist());
@@ -2579,6 +2617,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         menu.DropDownItems.Add(new ToolStripMenuItem("多歌单与轮播设置…", null, (_, _) => ShowPlaylistManagerForm()));
         menu.DropDownItems.Add(_defaultPlaylistModeSeq);
         menu.DropDownItems.Add(_defaultPlaylistModeShuffle);
+        menu.DropDownItems.Add(_defaultPlaylistModeTimeWeighted);
         menu.DropDownItems.Add(new ToolStripSeparator());
         menu.DropDownItems.Add(new ToolStripMenuItem("设置网易云歌单…", null, (_, _) => PromptDefaultPlaylist(PlaylistSource.Netease)));
         menu.DropDownItems.Add(new ToolStripMenuItem("设置 QQ 音乐歌单…", null, (_, _) => PromptDefaultPlaylist(PlaylistSource.QQMusic)));
@@ -2629,6 +2668,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (_defaultPlaylistModeSeq != null) _defaultPlaylistModeSeq.Checked = _playlistConfig.PlayMode == PlaylistPlayMode.Sequential;
         if (_defaultPlaylistModeShuffle != null) _defaultPlaylistModeShuffle.Checked = _playlistConfig.PlayMode == PlaylistPlayMode.Shuffle;
+        if (_defaultPlaylistModeTimeWeighted != null) _defaultPlaylistModeTimeWeighted.Checked = _playlistConfig.PlayMode == PlaylistPlayMode.TimeWeightedRandom;
 
         // 多歌单（≥2 个）模式下隐藏旧单歌单「使用网易云/QQ 音乐歌单」项，避免与多歌单配置双fact源冲突（F-M3）
         var multiActive = _playlistConfig.Playlists.Count > 1;
@@ -3138,6 +3178,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
                 _ownPlayedCount++;
                 _playlistSelector.RecordSuccess();
+                SavePlaylistLastPlayed();
                 _defaultPlaylistPauseUntil = DateTime.MinValue;
                 _defaultPlaylistFailStreak = 0;
                 PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
@@ -9034,6 +9075,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private void ExitApp()
     {
         _exiting = true;
+        SavePlaylistLastPlayed();
 
         try
         {

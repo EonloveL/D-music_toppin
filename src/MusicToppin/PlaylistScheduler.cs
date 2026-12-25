@@ -9,7 +9,8 @@ namespace MusicToppin;
 internal enum PlaylistPlayMode
 {
     Sequential = 0,
-    Shuffle = 1
+    Shuffle = 1,
+    TimeWeightedRandom = 2
 }
 
 internal sealed class PlaylistEntry
@@ -402,11 +403,15 @@ internal sealed class PlaylistTrackSelector
 {
     public const int MaxAttemptsPerPick = 10;
     public const int CircuitBreakThreshold = 3;
+    public const double DefaultTimeDecayTauSeconds = 1800.0;
+    public const double MinDeltaSeconds = 1.0;
+    public const int MaxLastPlayedEntries = 1000;
 
     private readonly Dictionary<string, List<PlaylistTrack>> _tracksByPlaylist = new Dictionary<string, List<PlaylistTrack>>(StringComparer.Ordinal);
     private readonly HashSet<string> _loadedPlaylistKeys = new HashSet<string>(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _seqCursorByTarget = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly List<string> _recentShuffleKeys = new List<string>();
+    private readonly Dictionary<string, DateTime> _lastPlayedAtByTrack = new Dictionary<string, DateTime>(StringComparer.Ordinal);
     private readonly Random _rng;
     private SelectedTrack _lockedNext;
 
@@ -478,12 +483,109 @@ internal sealed class PlaylistTrackSelector
         return sum;
     }
 
+    /// <summary>
+    /// 计算单首曲目的对数权重：ell = -tau / max(|delta_t|, 1s)（未播过为 0，对应最大权重 exp(0)=1）。
+    /// 经 log-sum-exp 归一化后严格满足 ln(1/P_i) = C + tau * (1 / |delta_t_i|)，即 1/probability 与 1/|delta_t| 成自然指数关系。
+    /// </summary>
+    public static double ComputeTimeDecayLogWeight(TimeSpan? signedDelta, double tauSeconds = DefaultTimeDecayTauSeconds)
+    {
+        if (!signedDelta.HasValue) return 0.0;
+        var tau = tauSeconds > 0 ? tauSeconds : DefaultTimeDecayTauSeconds;
+        var dt = Math.Max(Math.Abs(signedDelta.Value.TotalSeconds), MinDeltaSeconds);
+        return -tau / dt;
+    }
+
+    /// <summary>log-sum-exp 归一化时间指数权重概率分布（和为 1，防止极小时间差时 IEEE-754 下溢或 NaN）。</summary>
+    public static double[] ComputeTimeDecayProbabilities(IList<TimeSpan?> signedDeltas, double tauSeconds = DefaultTimeDecayTauSeconds)
+    {
+        if (signedDeltas == null || signedDeltas.Count == 0) return new double[0];
+        var n = signedDeltas.Count;
+        var logs = new double[n];
+        var maxLog = double.NegativeInfinity;
+        for (var i = 0; i < n; i++)
+        {
+            var l = ComputeTimeDecayLogWeight(signedDeltas[i], tauSeconds);
+            logs[i] = l;
+            if (l > maxLog) maxLog = l;
+        }
+
+        var weights = new double[n];
+        var sum = 0.0;
+        for (var i = 0; i < n; i++)
+        {
+            var w = Math.Exp(logs[i] - maxLog);
+            if (double.IsNaN(w) || double.IsInfinity(w) || w < 0.0) w = 0.0;
+            weights[i] = w;
+            sum += w;
+        }
+
+        if (sum <= 0.0 || double.IsNaN(sum) || double.IsInfinity(sum))
+        {
+            var uni = 1.0 / n;
+            for (var i = 0; i < n; i++) weights[i] = uni;
+            return weights;
+        }
+
+        for (var i = 0; i < n; i++) weights[i] /= sum;
+        return weights;
+    }
+
+    public void RecordLastPlayed(string trackKey, DateTime playedAt)
+    {
+        if (string.IsNullOrEmpty(trackKey)) return;
+        _lastPlayedAtByTrack[trackKey] = playedAt;
+        if (_lastPlayedAtByTrack.Count > MaxLastPlayedEntries)
+        {
+            var toDrop = _lastPlayedAtByTrack
+                .OrderBy(kv => kv.Value)
+                .Take(_lastPlayedAtByTrack.Count - MaxLastPlayedEntries)
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var k in toDrop) _lastPlayedAtByTrack.Remove(k);
+        }
+    }
+
+    public bool TryGetLastPlayed(string trackKey, out DateTime playedAt)
+    {
+        playedAt = DateTime.MinValue;
+        return !string.IsNullOrEmpty(trackKey) && _lastPlayedAtByTrack.TryGetValue(trackKey, out playedAt);
+    }
+
+    public string SerializeLastPlayed()
+    {
+        var sb = new StringBuilder();
+        foreach (var kv in _lastPlayedAtByTrack.OrderByDescending(x => x.Value).Take(MaxLastPlayedEntries))
+        {
+            var utc = kv.Value.Kind == DateTimeKind.Utc ? kv.Value : kv.Value.ToUniversalTime();
+            sb.Append(kv.Key).Append('\t').Append(utc.Ticks).Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    public void DeserializeLastPlayed(string raw)
+    {
+        _lastPlayedAtByTrack.Clear();
+        if (string.IsNullOrWhiteSpace(raw)) return;
+        foreach (var line in raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (_lastPlayedAtByTrack.Count >= MaxLastPlayedEntries) break;
+            var tab = line.IndexOf('\t');
+            if (tab <= 0 || tab >= line.Length - 1) continue;
+            var key = line.Substring(0, tab).Trim();
+            long ticks;
+            if (key.Length == 0 || !long.TryParse(line.Substring(tab + 1).Trim(), out ticks)) continue;
+            if (ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks) continue;
+            _lastPlayedAtByTrack[key] = DateTime.SpecifyKind(new DateTime(ticks), DateTimeKind.Utc).ToLocalTime();
+        }
+    }
+
     public void ClearAllTracks()
     {
         _tracksByPlaylist.Clear();
         _loadedPlaylistKeys.Clear();
         _seqCursorByTarget.Clear();
         _recentShuffleKeys.Clear();
+        _lastPlayedAtByTrack.Clear();
         _lockedNext = null;
         ResetCircuit();
     }
@@ -563,7 +665,7 @@ internal sealed class PlaylistTrackSelector
             return _lockedNext;
         }
 
-        _lockedNext = PickCandidate(cfg.PlayMode, targetKey, pool);
+        _lockedNext = PickCandidate(cfg.PlayMode, targetKey, pool, localNow);
         return _lockedNext;
     }
 
@@ -590,10 +692,11 @@ internal sealed class PlaylistTrackSelector
                 if (pool.Count > 0)
                     _seqCursorByTarget[next.TargetKey] = (next.PoolIndex + 1) % pool.Count;
             }
-            else
+            else if (cfg.PlayMode == PlaylistPlayMode.Shuffle)
             {
                 RememberShuffleKey(next.TrackKey, BuildPool(cfg, next.TargetKey).Count);
             }
+            RecordLastPlayed(next.TrackKey, localNow);
             return next;
         }
 
@@ -602,18 +705,19 @@ internal sealed class PlaylistTrackSelector
         var fullPool = BuildPool(cfg, targetKey);
         if (fullPool.Count == 0) return null;
 
-        var picked = PickCandidate(cfg.PlayMode, targetKey, fullPool, excludeTrackKeys);
+        var picked = PickCandidate(cfg.PlayMode, targetKey, fullPool, localNow, excludeTrackKeys);
         _lockedNext = null;
         if (picked == null) return null;
 
         if (cfg.PlayMode == PlaylistPlayMode.Sequential)
             _seqCursorByTarget[picked.TargetKey] = (picked.PoolIndex + 1) % fullPool.Count;
-        else
+        else if (cfg.PlayMode == PlaylistPlayMode.Shuffle)
             RememberShuffleKey(picked.TrackKey, fullPool.Count);
+        RecordLastPlayed(picked.TrackKey, localNow);
         return picked;
     }
 
-    private SelectedTrack PickCandidate(PlaylistPlayMode mode, string targetKey, List<PlaylistTrack> pool, HashSet<string> excludeTrackKeys = null)
+    private SelectedTrack PickCandidate(PlaylistPlayMode mode, string targetKey, List<PlaylistTrack> pool, DateTime localNow, HashSet<string> excludeTrackKeys = null)
     {
         if (mode == PlaylistPlayMode.Sequential)
         {
@@ -628,6 +732,40 @@ internal sealed class PlaylistTrackSelector
                 return new SelectedTrack { TargetKey = targetKey, TrackKey = TrackKeyFor(t), Track = t, PoolIndex = idx };
             }
             return null;
+        }
+
+        if (mode == PlaylistPlayMode.TimeWeightedRandom)
+        {
+            var candidates = new List<int>();
+            var deltas = new List<TimeSpan?>();
+            for (var i = 0; i < pool.Count; i++)
+            {
+                var tk = TrackKeyFor(pool[i]);
+                if (excludeTrackKeys != null && excludeTrackKeys.Contains(tk)) continue;
+                candidates.Add(i);
+                DateTime lastAt;
+                if (_lastPlayedAtByTrack.TryGetValue(tk, out lastAt))
+                    deltas.Add(localNow - lastAt);
+                else
+                    deltas.Add(null);
+            }
+            if (candidates.Count == 0) return null;
+
+            var probs = ComputeTimeDecayProbabilities(deltas);
+            var roll = _rng.NextDouble();
+            var acc = 0.0;
+            var chosen = candidates[candidates.Count - 1];
+            for (var i = 0; i < probs.Length; i++)
+            {
+                acc += probs[i];
+                if (roll < acc)
+                {
+                    chosen = candidates[i];
+                    break;
+                }
+            }
+            var tr = pool[chosen];
+            return new SelectedTrack { TargetKey = targetKey, TrackKey = TrackKeyFor(tr), Track = tr, PoolIndex = chosen };
         }
 
         var window = ComputeNonRepeatWindow(pool.Count);

@@ -111,9 +111,9 @@ internal sealed class PlaylistManagerForm : Form
         var cfgCardRef = cfgCard;
 
         var modeLbl = new Label { Text = "轮播模式", ForeColor = UiTheme.TextPrimary, BackColor = Color.Transparent, AutoSize = true, Location = new Point(14, 34) };
-        _modeCombo = new UiComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(84, 30), Width = 220 };
-        _modeCombo.Items.AddRange(new object[] { "顺序播放（跨歌单循环）", "随机播放（洗牌不短重复）" });
-        _modeCombo.SelectedIndex = _working.PlayMode == PlaylistPlayMode.Shuffle ? 1 : 0;
+        _modeCombo = new UiComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(84, 30), Width = 228 };
+        _modeCombo.Items.AddRange(new object[] { "顺序播放（跨歌单循环）", "随机播放（洗牌不短重复）", "时间权重随机（越久越易抽中）" });
+        _modeCombo.SelectedIndex = Math.Max(0, Math.Min(2, (int)_working.PlayMode));
         UiTheme.StyleComboBox(_modeCombo);
 
         _scheduleCheck = new CheckBox
@@ -213,7 +213,7 @@ internal sealed class PlaylistManagerForm : Form
     public void SyncPlayMode(PlaylistPlayMode mode)
     {
         _working.PlayMode = mode;
-        var idx = mode == PlaylistPlayMode.Shuffle ? 1 : 0;
+        var idx = Math.Max(0, Math.Min(2, (int)mode));
         if (_modeCombo.SelectedIndex != idx) _modeCombo.SelectedIndex = idx;
     }
 
@@ -436,11 +436,12 @@ internal sealed class PlaylistManagerForm : Form
             return;
         }
 
-        _working.PlayMode = _modeCombo.SelectedIndex == 1 ? PlaylistPlayMode.Shuffle : PlaylistPlayMode.Sequential;
+        _working.PlayMode = (PlaylistPlayMode)Math.Max(0, Math.Min(2, _modeCombo.SelectedIndex));
         _working.ScheduleEnabled = _scheduleCheck.Checked;
         _onSave?.Invoke(_working.Clone());
-        SetStatus("✓ 已保存（" + _working.Playlists.Count + " 个歌单 · " +
-                  (_working.PlayMode == PlaylistPlayMode.Shuffle ? "随机洗牌" : "顺序播放") + "）", UiTheme.Success);
+        var modeLabel = _working.PlayMode == PlaylistPlayMode.TimeWeightedRandom ? "时间权重随机"
+            : (_working.PlayMode == PlaylistPlayMode.Shuffle ? "随机洗牌" : "顺序播放");
+        SetStatus("✓ 已保存（" + _working.Playlists.Count + " 个歌单 · " + modeLabel + "）", UiTheme.Success);
     }
 
     private void SetStatus(string text, Color color)

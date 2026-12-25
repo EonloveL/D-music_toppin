@@ -251,6 +251,100 @@ namespace MusicToppin.Tests
             rt.DeserializeSchedules(schCfg.SerializeSchedules());
             TestRun.Check(rt.Playlists.Count == 2 && rt.Playlists[0].Name == "A" && rt.Playlists[1].Source == PlaylistSource.QQMusic &&
                           rt.ScheduleRules.Count == 2, "多歌单与定时规则持久化往返");
+
+            // 8) 时间指数权重随机：ln(1/P_i) - ln(1/P_j) = tau * (1/|dt_i| - 1/|dt_j|)
+            var tau = PlaylistTrackSelector.DefaultTimeDecayTauSeconds;
+            var deltas = new TimeSpan?[]
+            {
+                null,                          // 未播过
+                TimeSpan.FromHours(3),         // 10800s
+                TimeSpan.FromHours(1),         // 3600s
+                TimeSpan.FromMinutes(30),      // 1800s
+                TimeSpan.FromMinutes(15),      // 900s
+                TimeSpan.FromMinutes(5),       // 300s
+                TimeSpan.FromMinutes(1),       // 60s
+                TimeSpan.FromSeconds(1)        // 1s
+            };
+            var probs = PlaylistTrackSelector.ComputeTimeDecayProbabilities(deltas, tau);
+            var sumP = probs.Sum();
+            TestRun.Check(Math.Abs(sumP - 1.0) < 1e-12, "时间权重概率分布归一化之和为 1");
+
+            var monoOk = true;
+            for (var i = 0; i < probs.Length - 1; i++)
+                if (!(probs[i] > probs[i + 1])) monoOk = false;
+            TestRun.Check(monoOk, "时间权重单调性：未播 > 3h > 1h > 30m > 15m > 5m > 1m > 1s");
+
+            // 精确自然指数关系验证：ln(1/P_i) - ln(1/P_j) = tau * (1/|dt_i| - 1/|dt_j|)
+            var dt30m = 1800.0;
+            var dt15m = 900.0;
+            var dt5m = 300.0;
+            var lhs1 = Math.Log(1.0 / probs[4]) - Math.Log(1.0 / probs[3]); // 15m vs 30m
+            var rhs1 = tau * (1.0 / dt15m - 1.0 / dt30m);
+            var lhs2 = Math.Log(1.0 / probs[5]) - Math.Log(1.0 / probs[4]); // 5m vs 15m
+            var rhs2 = tau * (1.0 / dt5m - 1.0 / dt15m);
+            TestRun.Check(Math.Abs(lhs1 - rhs1) < 1e-9 && Math.Abs(lhs2 - rhs2) < 1e-9,
+                "时间权重精确满足 1/P 与 1/|Δt| 的自然指数关系");
+
+            // 对称性：负时间差 |Δt| 与正时间差概率完全一致
+            var symProbs = PlaylistTrackSelector.ComputeTimeDecayProbabilities(new TimeSpan?[]
+            {
+                TimeSpan.FromMinutes(-15),
+                TimeSpan.FromMinutes(15)
+            }, tau);
+            TestRun.Check(Math.Abs(symProbs[0] - symProbs[1]) < 1e-12 && Math.Abs(symProbs[0] - 0.5) < 1e-12,
+                "时间权重绝对值对称：-15min 与 +15min 概率相等");
+
+            // 数值稳定性：全部歌曲刚播（Δt = 0）时返回均匀有限概率，无 NaN/Infinity
+            var zeroProbs = PlaylistTrackSelector.ComputeTimeDecayProbabilities(new TimeSpan?[]
+            {
+                TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero
+            }, tau);
+            TestRun.Check(zeroProbs.All(p => !double.IsNaN(p) && !double.IsInfinity(p) && Math.Abs(p - 1.0 / 3.0) < 1e-12),
+                "时间权重数值稳定性：全部 Δt=0 时均匀分布且无下溢/NaN");
+
+            // 端到端采样 + PeekNext/ConsumeNext 锁定 + excludeTrackKeys + 持久化往返
+            var twCfg = new MultiPlaylistConfig { PlayMode = PlaylistPlayMode.TimeWeightedRandom };
+            twCfg.TryAddPlaylist(PlaylistSource.Netease, "900", "TW", out err);
+            var twTracks = MakeTracks(PlaylistSource.Netease, "W", 4);
+            var twSel = new PlaylistTrackSelector(new Random(12345));
+            twSel.SetPlaylistTracks(twCfg.Playlists[0].Key, twTracks);
+            var baseTime = new DateTime(2026, 12, 25, 18, 0, 0);
+            // W1 未播过, W2 30m 前, W3 15m 前, W4 5m 前
+            var counts = new Dictionary<string, int> { { "W1", 0 }, { "W2", 0 }, { "W3", 0 }, { "W4", 0 } };
+            for (var i = 0; i < 6000; i++)
+            {
+                twSel.RecordLastPlayed(PlaylistTrackSelector.TrackKeyFor(twTracks[1]), baseTime - TimeSpan.FromMinutes(30));
+                twSel.RecordLastPlayed(PlaylistTrackSelector.TrackKeyFor(twTracks[2]), baseTime - TimeSpan.FromMinutes(15));
+                twSel.RecordLastPlayed(PlaylistTrackSelector.TrackKeyFor(twTracks[3]), baseTime - TimeSpan.FromMinutes(5));
+                var peek = twSel.PeekNext(twCfg, baseTime);
+                var cons = twSel.ConsumeNext(twCfg, baseTime);
+                if (i == 0) TestRun.Check(peek.TrackKey == cons.TrackKey, "时间权重模式 PeekNext 与 ConsumeNext 锁定一致");
+                counts[cons.Track.Id]++;
+                // 复位 W1 为未播过以便独立检验稳态分布
+                twSel.DeserializeLastPlayed("");
+            }
+            TestRun.Check(counts["W1"] > counts["W2"] && counts["W2"] > counts["W3"] && counts["W3"] > counts["W4"],
+                "时间权重蒙特卡洛 6000 次采样严格单调：未播(" + counts["W1"] + ") > 30m(" + counts["W2"] + ") > 15m(" + counts["W3"] + ") > 5m(" + counts["W4"] + ")");
+
+            // excludeTrackKeys 正常排除已失败候选
+            var twEx = new HashSet<string>
+            {
+                PlaylistTrackSelector.TrackKeyFor(twTracks[0]),
+                PlaylistTrackSelector.TrackKeyFor(twTracks[1]),
+                PlaylistTrackSelector.TrackKeyFor(twTracks[2])
+            };
+            var onlyLeft = twSel.ConsumeNext(twCfg, baseTime, twEx);
+            TestRun.Check(onlyLeft != null && onlyLeft.Track.Id == "W4", "时间权重模式支持 excludeTrackKeys 排除已失败候选");
+
+            // LastPlayed 序列化往返
+            twSel.RecordLastPlayed("1:W2", baseTime - TimeSpan.FromMinutes(20));
+            var savedLast = twSel.SerializeLastPlayed();
+            var twSel2 = new PlaylistTrackSelector(new Random(1));
+            twSel2.DeserializeLastPlayed(savedLast);
+            DateTime restored;
+            TestRun.Check(twSel2.TryGetLastPlayed("1:W2", out restored) &&
+                          Math.Abs((restored - (baseTime - TimeSpan.FromMinutes(20))).TotalSeconds) < 1.0,
+                "时间权重上次播放时间戳序列化往返一致");
         }
     }
 }
