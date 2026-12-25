@@ -378,6 +378,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         controlsMenu.DropDownItems.Add(_itemLoudnessNormalize);
         controlsMenu.DropDownItems.Add(BuildVideoAudioMenu());
         controlsMenu.DropDownItems.Add(BuildVideoQualityMenu());
+        controlsMenu.DropDownItems.Add(BuildVideoVolumeMenu());
         controlsMenu.DropDownItems.Add(new ToolStripMenuItem("局域网手机遥控…", null, (_, _) => ShowRemoteControlForm()));
         _itemPlayerDevice = new ToolStripMenuItem("点歌播放设备：" + PlayerDeviceLabel(), null, (_, _) => ShowPlayerDeviceDialog());
         controlsMenu.DropDownItems.Add(_itemPlayerDevice);
@@ -1817,7 +1818,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 Logger.Write("video audio: follow requested but no active /video client, fallback to app player audio");
             }
 
-            await EnsurePlayer().PlayAsync(song);
+            var pl = EnsurePlayer();
+            pl.Volume = EffectiveVolumePercentFor(song, _videoBvid) / 100f;
+            await pl.PlayAsync(song);
             if (generation != _playGeneration) return;
             await ApplyResumeSeekAsync(song);
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
@@ -2266,11 +2269,92 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return Math.Max(0, Math.Min(100, percent));
     }
 
+    private int EffectiveVolumePercentFor(ResolvedSong song, string videoBvid)
+    {
+        return VideoVolumePolicy.IsBilibiliTrack(song, videoBvid)
+            ? VideoVolumePolicy.ResolveEffectivePercent(_settings.VideoVolume, _settings.PlayerVolume)
+            : ClampVolume(_settings.PlayerVolume);
+    }
+
+    private ToolStripMenuItem BuildVideoVolumeMenu()
+    {
+        var menu = new ToolStripMenuItem("视频点播音量");
+        var presets = new[] { -1, 200, 150, 120, 100, 80, 60, 40, 0 };
+        foreach (var preset in presets)
+        {
+            if (preset == 200) menu.DropDownItems.Add(new ToolStripSeparator());
+            var value = preset;
+            var label = preset == VideoVolumePolicy.FollowPlayerVolume
+                ? "跟随点歌音量（默认）"
+                : preset == 0 ? "静音（0%）"
+                : preset > 100 ? preset + "%（增益）"
+                : preset + "%";
+            var item = new ToolStripMenuItem(label, null, (_, _) => SetVideoVolume(value)) { Tag = value };
+            menu.DropDownItems.Add(item);
+        }
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add(new ToolStripMenuItem("自由调节（0%–200%）…", null, (_, _) =>
+        {
+            var currentEff = VideoVolumePolicy.ResolveEffectivePercent(_settings.VideoVolume, _settings.PlayerVolume);
+            using (var dialog = new VolumeDialog(
+                "视频点播（BV）音量 · Music Toppin",
+                "视频点播（BV）音量",
+                "仅作用于 B 站 BV 视频点播；超过 100% 启用软限幅软件增益",
+                currentEff,
+                VideoVolumePolicy.MaxPercent,
+                ApplyVideoVolume,
+                SetVideoVolume,
+                onResetToFollow: () => SetVideoVolume(VideoVolumePolicy.FollowPlayerVolume)))
+            {
+                dialog.ShowDialog(_hud);
+            }
+        }));
+        menu.DropDownOpening += (_, _) => UpdateVideoVolumeMenu(menu);
+        return menu;
+    }
+
+    private void UpdateVideoVolumeMenu(ToolStripMenuItem menu)
+    {
+        var setting = VideoVolumePolicy.ClampSetting(_settings.VideoVolume);
+        menu.Text = VideoVolumePolicy.FormatMenuTitle(setting, _settings.PlayerVolume);
+        foreach (ToolStripItem item in menu.DropDownItems)
+        {
+            var mi = item as ToolStripMenuItem;
+            if (mi == null || !(mi.Tag is int)) continue;
+            mi.Checked = (int)mi.Tag == setting;
+        }
+    }
+
+    private void ApplyVideoVolume(int setting)
+    {
+        _settings.VideoVolume = VideoVolumePolicy.ClampSetting(setting);
+        if (_player != null && VideoVolumePolicy.IsBilibiliTrack(_activeSong, _videoBvid))
+        {
+            _ = _player.SetVolumeAsync(EffectiveVolumePercentFor(_activeSong, _videoBvid) / 100f);
+        }
+        RefreshOverlaySnapshot();
+    }
+
+    private void SetVideoVolume(int setting)
+    {
+        ApplyVideoVolume(setting);
+        _settings.Save();
+        if (_settings.VideoVolume == VideoVolumePolicy.FollowPlayerVolume)
+            ShowToast("视频点播音量已恢复跟随点歌音量（" + ClampVolume(_settings.PlayerVolume) + "%）");
+        else if (_settings.VideoVolume == 0)
+            ShowToast("视频点播已静音（0%）");
+        else if (_settings.VideoVolume > 100)
+            ShowToast("视频点播音量已设为 " + _settings.VideoVolume + "%（启用软件增益）");
+        else
+            ShowToast("视频点播音量已设为 " + _settings.VideoVolume + "%");
+    }
+
     /// <summary>只改内存并立即生效（拖动滑块时实时听），不写注册表。</summary>
     private void ApplyPlayerVolume(int percent)
     {
         _settings.PlayerVolume = ClampVolume(percent);
-        if (_player != null) _ = _player.SetVolumeAsync(_settings.PlayerVolume / 100f);
+        if (_player != null) _ = _player.SetVolumeAsync(EffectiveVolumePercentFor(_activeSong, _videoBvid) / 100f);
+        if (_settings.VideoVolume == VideoVolumePolicy.FollowPlayerVolume) RefreshOverlaySnapshot();
     }
 
     private void SetPlayerVolume(int percent)
@@ -3047,7 +3131,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             };
             try
             {
-                await EnsurePlayer().PlayAsync(song);
+                var pl = EnsurePlayer();
+                pl.Volume = EffectiveVolumePercentFor(song, "") / 100f;
+                await pl.PlayAsync(song);
                 if (generation != _playGeneration) return;
                 if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
                 _ownPlayedCount++;
@@ -6499,7 +6585,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         try
         {
-            await EnsurePlayer().PlayAsync(song);
+            var pl = EnsurePlayer();
+            pl.Volume = EffectiveVolumePercentFor(song, _videoBvid) / 100f;
+            await pl.PlayAsync(song);
             if (generation != _playGeneration) return;
             await ApplyResumeSeekAsync(song);
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
@@ -6797,6 +6885,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             VideoBvid = _videoBvid,
             VideoSound = _videoFollowEffective && !string.IsNullOrEmpty(_videoBvid),
             VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality),
+            VideoVolume = VideoVolumePolicy.ResolveEffectivePercent(_settings.VideoVolume, _settings.PlayerVolume),
             VideoNonce = _videoNonce,
             PetEvent = _petEvent,
             PetEventText = _petEventText,
@@ -7060,11 +7149,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Prev = () => _ = SkipAsync(previous: true),
             Replay = () => RestartOwnPlayback(),
             Next = () => _ = SkipAsync(previous: false),
-            PreviewVolume = v =>
-            {
-                _settings.PlayerVolume = Math.Max(0, Math.Min(100, v));
-                if (_player != null) _ = _player.SetVolumeAsync(_settings.PlayerVolume / 100f);
-            },
+            PreviewVolume = v => ApplyPlayerVolume(v),
             CommitVolume = v => SetPlayerVolume(Math.Max(0, Math.Min(100, v))),
             ToggleVisible = () => { _hud?.TouchInteraction(); ToggleVisible(); },
             ToggleLock = ToggleLock,
@@ -8738,7 +8823,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         try
         {
-            await EnsurePlayer().PlayAsync(entry.Song);
+            var pl = EnsurePlayer();
+            pl.Volume = EffectiveVolumePercentFor(entry.Song, _videoBvid) / 100f;
+            await pl.PlayAsync(entry.Song);
             if (generation != _playGeneration) return true;
             entry.Started = true;
             _ownPlayedCount++;

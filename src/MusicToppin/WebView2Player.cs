@@ -87,7 +87,7 @@ internal sealed class WebView2Player : IDisposable
         get { return _userPaused; }
     }
 
-    /// <summary>音量 0..1（默认 0.6，直播时别用满音量）。</summary>
+    /// <summary>音量 0..2（默认 0.6；大于 1.0 时走 Web Audio 软件增益并经软限幅保护）。</summary>
     public float Volume { get; set; } = 0.6f;
 
     /// <summary>响度均衡开关（默认关闭；开启后通过受限同源代理 + Web Audio 动态压限处理）。</summary>
@@ -95,6 +95,7 @@ internal sealed class WebView2Player : IDisposable
 
     private string _activeBackupPlayUrl = "";
     private bool _activeUseNorm;
+    private bool _activeCompOn;
 
     /// <summary>
     /// Chromium 的输出设备 id（空 = 跟随系统默认）。选虚拟声卡（如 CABLE Input）后，
@@ -306,7 +307,9 @@ internal sealed class WebView2Player : IDisposable
             var playUrl = string.IsNullOrWhiteSpace(overridePlayUrl) ? song.AudioUrl : overridePlayUrl;
             var backupUrl = overrideBackupUrl ?? (song.BackupUrl ?? "");
             var useNorm = false;
-            if (LoudnessNormalize && _pageServer != null && !_normSinkUnsupported)
+            var wantComp = LoudnessNormalize;
+            var wantWebAudio = PlayerAudioRouting.NeedsWebAudioPath(LoudnessNormalize, Volume);
+            if (wantWebAudio && _pageServer != null && !_normSinkUnsupported)
             {
                 var graphOk = await EnsureLoudnessGraphAsync();
                 if (token != Volatile.Read(ref _playToken)) return;
@@ -368,7 +371,7 @@ internal sealed class WebView2Player : IDisposable
             }
 
             var playRes = await _web.CoreWebView2.ExecuteScriptAsync(
-                "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + ")");
+                "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + "," + (wantComp ? "true" : "false") + ")");
             if (token != Volatile.Read(ref _playToken))
             {
                 // 起播期间被停止/切歌：如果最后发生的是「停止」，补一次 stopAudio，
@@ -382,6 +385,7 @@ internal sealed class WebView2Player : IDisposable
 
             // token 校验通过后再提交实际路由与播放状态：新歌已启动未暂停，与刚执行的 playAudio 保持一致
             _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(playRes);
+            _activeCompOn = _activeUseNorm && wantComp;
             _userPaused = false;
             _current = song;
             _lastProgressUtc = DateTime.UtcNow;
@@ -406,6 +410,7 @@ internal sealed class WebView2Player : IDisposable
             _failureReported = false;
             _userPaused = false;
             _activeUseNorm = false;
+            _activeCompOn = false;
             _activeBackupPlayUrl = "";
         }
 
@@ -463,7 +468,8 @@ internal sealed class WebView2Player : IDisposable
         try
         {
             var song = _current;
-            if (PlayerAudioRouting.ShouldReloadForRewind(_activeUseNorm, LoudnessNormalize))
+            var wantWebAudio = PlayerAudioRouting.NeedsWebAudioPath(LoudnessNormalize, Volume);
+            if (PlayerAudioRouting.ShouldReloadForRewind(_activeUseNorm, _activeCompOn, wantWebAudio, LoudnessNormalize))
             {
                 // 换模式重播：后台刷新最新直链字符串（不换 ResolvedSong 对象引用！_current 始终等于 TrayApp._activeSong，
                 // 保住 OnOwnPlaybackState 中 song == _activeSong 的引用判断与自然播完自动连播）；同时用 expectedToken 防迟到重播盖过停止/新曲。
@@ -511,7 +517,7 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task SetVolumeAsync(float volume)
     {
-        Volume = Math.Max(0f, Math.Min(1f, volume));
+        Volume = Math.Max(0f, Math.Min(2f, volume));
         await ApplyVolumeAsync();
     }
 
@@ -542,7 +548,7 @@ internal sealed class WebView2Player : IDisposable
 
         try
         {
-            var value = Math.Max(0f, Math.Min(1f, Volume));
+            var value = Math.Max(0f, Math.Min(2f, Volume));
             await _web.CoreWebView2.ExecuteScriptAsync("setVolume(" + value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ")");
             Logger.Write("player volume: " + (int)Math.Round(value * 100) + "%");
         }
@@ -834,8 +840,9 @@ internal sealed class WebView2Player : IDisposable
                 _lastProgressUtc = DateTime.UtcNow;
                 _lastPosition = TimeSpan.Zero;
                 var bRes = await _web.CoreWebView2.ExecuteScriptAsync(
-                    "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + ")");
+                    "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + "," + (_activeCompOn ? "true" : "false") + ")");
                 _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(bRes);
+                if (!_activeUseNorm) _activeCompOn = false;
                 return;
             }
 
@@ -879,8 +886,9 @@ internal sealed class WebView2Player : IDisposable
                     _lastProgressUtc = now;
                     _lastPosition = TimeSpan.Zero;
                     var bRes = await _web.CoreWebView2.ExecuteScriptAsync(
-                        "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + ")");
+                        "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + "," + (_activeCompOn ? "true" : "false") + ")");
                     _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(bRes);
+                    if (!_activeUseNorm) _activeCompOn = false;
                     return;
                 }
 

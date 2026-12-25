@@ -10,7 +10,7 @@ internal static class PlayerAudioPage
 <audio id='a' preload='auto'></audio>
 <audio id='normA' preload='auto'></audio>
 <script>
-var __ctx=null,__src=null,__comp=null,__trim=null,__lim=null,__master=null,__normEl=null;
+var __ctx=null,__src=null,__comp=null,__trim=null,__boost=null,__lim=null,__master=null,__normEl=null,__compRouted=true;
 var __activeId='a',__lastVol=0.6,__lastSink='',__sinkDone=true,__sinkErr='',__sinkToken=0,__playSeq=0,__playError=0;
 function __el(id){return document.getElementById(id);}
 function __active(){return __el(__activeId)||__el('a');}
@@ -35,6 +35,7 @@ function __ensureGraph(){
     var comp=ctx.createDynamicsCompressor();
     comp.threshold.value=-18; comp.knee.value=18; comp.ratio.value=4; comp.attack.value=0.006; comp.release.value=0.22;
     var trim=ctx.createGain(); trim.gain.value=0.8;
+    var boost=ctx.createGain(); boost.gain.value=__lastVol>1?__lastVol:1;
     var lim=ctx.createWaveShaper();
     var curve=new Float32Array(2049), T=0.55, C=0.85;
     for(var i=0;i<curve.length;i++){
@@ -42,16 +43,32 @@ function __ensureGraph(){
       curve[i]=ax<=T?x:sg*(T+(C-T)*(1-Math.exp(-(ax-T)/(C-T))));
     }
     lim.curve=curve; lim.oversample='none';
-    var master=ctx.createGain(); master.gain.value=__lastVol;
-    src.connect(comp); comp.connect(trim); trim.connect(lim); lim.connect(master); master.connect(ctx.destination);
-    __ctx=ctx; __src=src; __comp=comp; __trim=trim; __lim=lim; __master=master;
+    var master=ctx.createGain(); master.gain.value=Math.min(1,__lastVol);
+    src.connect(comp); comp.connect(trim); trim.connect(boost); boost.connect(lim); lim.connect(master); master.connect(ctx.destination);
+    __ctx=ctx; __src=src; __comp=comp; __trim=trim; __boost=boost; __lim=lim; __master=master; __compRouted=true;
     return true;
   }catch(e){
     try{if(ctx)ctx.close();}catch(e2){}
-    __ctx=null;__src=null;__comp=null;__trim=null;__lim=null;__master=null;
+    __ctx=null;__src=null;__comp=null;__trim=null;__boost=null;__lim=null;__master=null;
     __newNormAudio();
     return false;
   }
+}
+function __routeGraph(applyComp){
+  if(!__src||!__boost||!__lim||!__master||!__ctx)return;
+  var want=!!applyComp;
+  if(__compRouted===want)return;
+  try{__src.disconnect();}catch(e){}
+  try{__comp.disconnect();}catch(e){}
+  try{__trim.disconnect();}catch(e){}
+  try{__boost.disconnect();}catch(e){}
+  if(want){
+    __src.connect(__comp); __comp.connect(__trim); __trim.connect(__boost);
+  }else{
+    __src.connect(__boost);
+  }
+  __boost.connect(__lim);
+  __compRouted=want;
 }
 function setLoudnessNormalize(on){ /* 开关统一下一首/重播起生效，正在播放的曲目不改图 */ }
 function ensureLoudnessGraph(){ return __ensureGraph()?true:false; }
@@ -80,15 +97,16 @@ function __playNow(el,seq){
   var p=el.play();
   if(p&&p.catch)p.catch(function(){if(seq===__playSeq&&el===__active())window.__playError=1;});
 }
-function playAudio(u,useNorm){
+function playAudio(u,useNorm,applyComp){
   window.__playError=0;
   var seq=++__playSeq, chosen=null, isNorm=false;
-  if(useNorm&&__isSameOrigin(u)&&__ensureGraph()){chosen=__normEl;__activeId='normA';isNorm=true;}
+  var wantComp=(typeof applyComp==='boolean')?applyComp:!!useNorm;
+  if(useNorm&&__isSameOrigin(u)&&__ensureGraph()){chosen=__normEl;__activeId='normA';isNorm=true;__routeGraph(wantComp);}
   if(!chosen){chosen=__el('a');__activeId='a';isNorm=false;}
   var other=isNorm?__el('a'):__el('normA');
   if(other){try{other.pause();other.removeAttribute('src');other.load();}catch(e){}}
-  try{chosen.volume=isNorm?1:__lastVol;}catch(e){}
-  if(isNorm){if(__master)__master.gain.value=__lastVol;if(__ctx&&__ctx.state==='suspended')__ctx.resume().catch(function(){});}
+  try{chosen.volume=isNorm?1:Math.min(1,__lastVol);}catch(e){}
+  if(isNorm){if(__boost)__boost.gain.value=__lastVol>1?__lastVol:1;if(__master)__master.gain.value=Math.min(1,__lastVol);if(__ctx&&__ctx.state==='suspended')__ctx.resume().catch(function(){});}
   else if(__ctx&&__ctx.state==='running'){try{__ctx.suspend().catch(function(){});}catch(e){}}
   try{chosen.src=u;}catch(e){window.__playError=1;return isNorm;}
   __playNow(chosen,seq);
@@ -98,7 +116,7 @@ function pauseAudio(){__playSeq++;window.__playError=0;var a=__active();try{a.pa
 function resumeAudio(){window.__playError=0;var a=__active();var seq=++__playSeq;if(__activeId==='normA'&&__ctx&&__ctx.state==='suspended'){try{__ctx.resume().catch(function(){});}catch(e){}}try{var p=a.play();if(p&&p.catch)p.catch(function(){if(seq===__playSeq&&a===__active())window.__playError=1;});}catch(e){window.__playError=1;}}
 function stopAudio(){__playSeq++;window.__playError=0;var ids=['a','normA'];for(var i=0;i<ids.length;i++){var el=__el(ids[i]);if(el){try{el.pause();el.removeAttribute('src');el.load();}catch(e){}}}if(__ctx&&__ctx.state==='running'){try{__ctx.suspend().catch(function(){});}catch(e){}}}
 function seekTo(t){var a=__active();try{a.currentTime=t;}catch(e){}}
-function setVolume(v){__lastVol=Math.max(0,Math.min(1,v));var a=__el('a');if(a)a.volume=__lastVol;var n=__normEl||__el('normA');if(n)n.volume=1;if(__master)__master.gain.value=__lastVol;}
+function setVolume(v){__lastVol=Math.max(0,Math.min(2,v));var a=__el('a');if(a)a.volume=Math.min(1,__lastVol);var n=__normEl||__el('normA');if(n)n.volume=1;if(__boost)__boost.gain.value=__lastVol>1?__lastVol:1;if(__master)__master.gain.value=Math.min(1,__lastVol);}
 function listSinks(){window.__sinkList='';if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){window.__sinkList='unsupported';return;}navigator.mediaDevices.enumerateDevices().then(function(ds){var out=[];for(var i=0;i<ds.length;i++){var d=ds[i];if(d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications')out.push({id:d.deviceId,name:d.label||('设备 '+(out.length+1))});}window.__sinkList=JSON.stringify(out);}).catch(function(e){window.__sinkList='ERR:'+e;});}
 function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d:a.duration||0,p:a.paused,e:(a.error?a.error.code:(window.__playError?1:0)),ended:a.ended});}
 </script></body></html>";
@@ -121,10 +139,22 @@ internal static class PlayerAudioRouting
         return expectedToken != 0 && expectedToken == currentToken;
     }
 
+    /// <summary>当前曲是否需要走同源 Web Audio 路由：开启响度均衡，或音量大于 100% 需要软件增益时。</summary>
+    public static bool NeedsWebAudioPath(bool loudnessNormalize, float volume)
+    {
+        return loudnessNormalize || volume > 1.001f;
+    }
+
     /// <summary>重播是否需要全量重新起播换路：仅当期望的响度均衡开关与当前实际发声路由不同才需要；一致则直接 seek 回 0 秒。</summary>
     public static bool ShouldReloadForRewind(bool activeUseNorm, bool loudnessNormalize)
     {
         return activeUseNorm != loudnessNormalize;
+    }
+
+    /// <summary>重播换路判断（同时考虑响度压限与 &gt;100% 增益路由）。</summary>
+    public static bool ShouldReloadForRewind(bool activeUseWebAudio, bool activeCompOn, bool wantWebAudio, bool wantCompOn)
+    {
+        return activeUseWebAudio != wantWebAudio || (wantWebAudio && activeCompOn != wantCompOn);
     }
 
     /// <summary>均衡路径的 AudioContext.setSinkId 失败（不支持/被拒）时，应回退原生直连元素播放以保住原选输出设备。</summary>

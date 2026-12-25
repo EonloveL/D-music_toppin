@@ -60,7 +60,8 @@ $sources = @(
     'Lyrics.cs',
     'OverlayServer.cs',
     'KillMatch.cs',
-    'VideoCache.cs'
+    'VideoCache.cs',
+    'VideoVolumePolicy.cs'
 ) | ForEach-Object { Join-Path $app $_ }
 $sources += Get-ChildItem $tests -Filter *.cs -File | ForEach-Object { $_.FullName }
 

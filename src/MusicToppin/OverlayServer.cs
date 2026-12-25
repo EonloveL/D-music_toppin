@@ -72,6 +72,9 @@ internal sealed class OverlayState
     /// <summary>当前选择的视频小窗画质（16/32/64），供小窗回退播放器按同一省流档位请求。</summary>
     public int VideoQuality = 64;
 
+    /// <summary>视频小窗音量百分比（0–200；超过 100 时前端用 Web Audio 增益 + 软限幅）。</summary>
+    public int VideoVolume = 100;
+
     /// <summary>视频重开标记：变一次就强制前端重建 iframe（用于「上一首」重播视频）。</summary>
     public int VideoNonce;
     public string PetEvent = "";
@@ -80,7 +83,7 @@ internal sealed class OverlayState
     public string PetEventAt = "";
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 15;
+    public const int PageVersion = 16;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -117,6 +120,7 @@ internal sealed class OverlayState
         AppendString(builder, "videoBvid", VideoBvid);
         builder.Append(",\"videoSound\":").Append(VideoSound ? "true" : "false");
         builder.Append(",\"videoQuality\":").Append(VideoQuality);
+        builder.Append(",\"videoVolume\":").Append(Math.Max(0, Math.Min(200, VideoVolume)));
         builder.Append(",\"videoNonce\":").Append(VideoNonce);
         AppendString(builder, "petEvent", PetEvent);
         AppendString(builder, "petEventText", PetEventText);
@@ -2255,7 +2259,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 15){
+      if(st.pageVersion !== 16){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -2495,7 +2499,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=15' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=16' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
@@ -2810,6 +2814,49 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var currentBv='';
   var currentSound=true;
   var currentVideoQn=64;
+  var vCtx=null,vSrc=null,vGain=null,vLim=null,vVolPct=100;
+  function ensureVideoGain(){
+    if(vCtx&&vGain) return true;
+    try{
+      var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return false;
+      var ctx=new AC();
+      var src=ctx.createMediaElementSource(player);
+      var gain=ctx.createGain(); gain.gain.value=1;
+      var lim=ctx.createWaveShaper();
+      var curve=new Float32Array(2049),T=0.55,C=0.85;
+      for(var i=0;i<curve.length;i++){
+        var x=(i/(curve.length-1))*4-2,ax=Math.abs(x),sg=x<0?-1:1;
+        curve[i]=ax<=T?x:sg*(T+(C-T)*(1-Math.exp(-(ax-T)/(C-T))));
+      }
+      lim.curve=curve; lim.oversample='none';
+      src.connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+      vCtx=ctx; vSrc=src; vGain=gain; vLim=lim;
+      player.volume=1;
+      return true;
+    }catch(e){
+      return false;
+    }
+  }
+  function applyVideoVolume(pct){
+    var v=Math.max(0,Math.min(200,Number(pct)));
+    if(!isFinite(v)) v=100;
+    vVolPct=v;
+    if(v>100){
+      if(ensureVideoGain()){
+        player.volume=1;
+        vGain.gain.value=v/100;
+        if(vCtx.state==='suspended'){try{vCtx.resume().catch(function(){});}catch(e){}}
+      }else{
+        player.volume=1;
+      }
+    }else if(vCtx&&vGain){
+      player.volume=1;
+      vGain.gain.value=v/100;
+      if(vCtx.state==='suspended'&&currentSound){try{vCtx.resume().catch(function(){});}catch(e){}}
+    }else{
+      player.volume=v/100;
+    }
+  }
   function checkPageVersion(st){
     if(!st||!st.pageVersion) return false;
     var mtPv=null; try{mtPv=sessionStorage.getItem('mt_video_pv');}catch(e){mtPv=null;}
@@ -2873,6 +2920,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function apply(st){
     if(st&&st.videoQuality) currentVideoQn=Number(st.videoQuality)||64;
     if(checkPageVersion(st)) return;
+    if(st&&typeof st.videoVolume==='number') applyVideoVolume(st.videoVolume);
     var bv=st.videoBvid||'';
     var sound=!!st.videoSound;
     var key=bv+(sound?'|1':'|0')+'|'+(st.videoNonce||0);
@@ -2885,6 +2933,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     resetStage();
     hideFallback();
     player.muted=!sound;
+    applyVideoVolume(vVolPct);
     player.src='/video/stream?bvid='+encodeURIComponent(bv)+'&qn='+(currentVideoQn||64);
     var p=player.play();
     if(p&&p.catch)p.catch(function(){});

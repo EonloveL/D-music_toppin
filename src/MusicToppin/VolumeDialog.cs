@@ -7,13 +7,37 @@ internal sealed class VolumeDialog : Form
     private readonly Label _value;
     private readonly Action<int> _preview;
     private readonly Action<int> _commit;
+    private bool _skipCommit;
 
     public VolumeDialog(int current, Action<int> preview, Action<int> commit)
+        : this(
+            "点歌音量 · Music Toppin",
+            "点歌音量",
+            "内置播放器的音量；游戏直播建议 40%–70%，0 为静音",
+            current,
+            100,
+            preview,
+            commit,
+            onResetToFollow: null)
+    {
+    }
+
+    public VolumeDialog(
+        string caption,
+        string titleText,
+        string hintText,
+        int current,
+        int maxPercent,
+        Action<int> preview,
+        Action<int> commit,
+        Action onResetToFollow = null)
     {
         _preview = preview;
         _commit = commit;
+        var max = Math.Max(100, maxPercent);
+        var initVal = Math.Max(0, Math.Min(max, current));
 
-        Text = "点歌音量 · Music Toppin";
+        Text = caption;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -26,7 +50,7 @@ internal sealed class VolumeDialog : Form
 
         var title = new Label
         {
-            Text = "点歌音量",
+            Text = titleText,
             Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold),
             ForeColor = UiTheme.TextPrimary,
             AutoSize = true,
@@ -35,30 +59,30 @@ internal sealed class VolumeDialog : Form
 
         _value = new Label
         {
-            Text = Math.Max(0, Math.Min(100, current)) + "%",
+            Text = initVal + "%",
             Font = new Font("Consolas", 13f, FontStyle.Bold),
             AutoSize = false,
             TextAlign = ContentAlignment.MiddleRight,
             ForeColor = UiTheme.AccentTextOnSurface,
-            Location = new Point(316, 18),
-            Size = new Size(78, 24)
+            Location = new Point(304, 18),
+            Size = new Size(90, 24)
         };
 
         _slider = new UiSlider
         {
             Minimum = 0,
-            Maximum = 100,
+            Maximum = max,
             SmallChange = 5,
-            LargeChange = 10,
+            LargeChange = max > 100 ? 20 : 10,
             SnapOnDrag = true, // 音量鼠标按 5% 步进，减少拖动中实时 SetVolume 脚本与日志频率
-            Value = Math.Max(0, Math.Min(100, current)),
+            Value = initVal,
             Location = new Point(20, 56),
             Size = new Size(376, 30)
         };
 
         var hint = new Label
         {
-            Text = "内置播放器的音量；游戏直播建议 40%–70%，0 为静音",
+            Text = hintText,
             ForeColor = UiTheme.TextMuted,
             AutoSize = true,
             Location = new Point(22, 96)
@@ -77,10 +101,22 @@ internal sealed class VolumeDialog : Form
 
         Controls.AddRange(new Control[] { title, _value, _slider, hint, ok });
 
+        if (onResetToFollow != null)
+        {
+            var followBtn = UiTheme.MakeButton("跟随点歌音量", UiButtonKind.Secondary, new Size(118, 32), new Point(22, 120));
+            followBtn.Click += (_, _) =>
+            {
+                _skipCommit = true;
+                onResetToFollow();
+                Close();
+            };
+            Controls.Add(followBtn);
+        }
+
         // 拖动只改内存（实时听效果），关闭时才写注册表
         FormClosed += (_, _) =>
         {
-            if (_commit != null) _commit(_slider.Value);
+            if (!_skipCommit && _commit != null) _commit(_slider.Value);
         };
     }
 }

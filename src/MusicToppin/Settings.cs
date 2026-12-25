@@ -61,6 +61,9 @@ internal sealed class AppSettings
     /// <summary>内置播放器音量（0-100）。默认 60，避免直播时盖过游戏/人声。</summary>
     public int PlayerVolume = 60;
 
+    /// <summary>视频点播（BV）独立音量：-1 = 跟随点歌音量（默认），0–200 = 独立音量百分比（>100% 走软件增益）。</summary>
+    public int VideoVolume = VideoVolumePolicy.FollowPlayerVolume;
+
     /// <summary>响度均衡（Web Audio 动态压限 + 适度增益，默认关闭）。仅作用于应用内播放器音频。</summary>
     public bool LoudnessNormalize;
 
@@ -344,6 +347,7 @@ internal sealed class AppSettings
                 s.SuperChatEnabled = ReadInt(key, "SuperChatEnabled", 1) == 1;
                 s.SuperChatRequest = ReadInt(key, "SuperChatRequest", 1) == 1;
                 s.PlayerVolume = ReadInt(key, "PlayerVolume", 60);
+                s.VideoVolume = VideoVolumePolicy.ClampSetting(ReadInt(key, "VideoVolume", VideoVolumePolicy.FollowPlayerVolume));
                 s.LoudnessNormalize = ReadInt(key, "LoudnessNormalize", 0) == 1;
                 s.PlayerOutputDevice = ReadString(key, "PlayerOutputDevice", "");
                 s.PlayerOutputDeviceName = ReadString(key, "PlayerOutputDeviceName", "");
@@ -611,6 +615,7 @@ internal sealed class AppSettings
                 WriteInt(key, "SuperChatEnabled", SuperChatEnabled ? 1 : 0);
                 WriteInt(key, "SuperChatRequest", SuperChatRequest ? 1 : 0);
                 WriteInt(key, "PlayerVolume", PlayerVolume);
+                WriteInt(key, "VideoVolume", VideoVolumePolicy.ClampSetting(VideoVolume));
                 WriteInt(key, "LoudnessNormalize", LoudnessNormalize ? 1 : 0);
                 try { key.SetValue("PlayerOutputDevice", PlayerOutputDevice ?? "", RegistryValueKind.String); } catch { }
                 try { key.SetValue("PlayerOutputDeviceName", PlayerOutputDeviceName ?? "", RegistryValueKind.String); } catch { }
