@@ -1,5 +1,7 @@
-using System;
+﻿using System;
 using System.IO;
+using System.Net;
+using System.Threading;
 using System.Net.Sockets;
 using System.Text;
 
@@ -81,9 +83,120 @@ namespace MusicToppin.Tests
                           OutroPolicy.OutroStyleLabel(4) == "日系明信片 / 拍立得",
                 "outro: 5 套下播风格编号夹紧与名称映射正确");
 
-            // 2) Remote validation & roles
             RemoteActionInput inp;
             string err;
+
+            // 1b) RB-L1 / RB-L2: 非法路径不抛、Range 统一解析矩阵
+            string pathErr;
+            var threwInvalidPath = false;
+            var invalidPathOk = false;
+            try
+            {
+                var vOk = OutroPolicy.ValidateBgFile("bad.mp4|", out pathErr);
+                invalidPathOk = !vOk && pathErr.Length > 0 &&
+                                !OutroPolicy.IsAllowedBgVideoExtension("bad.mp4|") &&
+                                !OutroPolicy.IsAllowedBgImageExtension("a<b.png") &&
+                                OutroPolicy.ValidateBgFile("", out pathErr) &&
+                                OutroPolicy.ContentTypeForExtension("x.mp4|").IndexOfAny(new[] { '\r', '\n' }) < 0;
+            }
+            catch (Exception) { threwInvalidPath = true; }
+            TestRun.Check(!threwInvalidPath && invalidPathOk, "outro policy: 含 |/< 等非法路径字符不抛异常、返回 false 且给出错误信息");
+
+            long rs, re, rstart;
+            TestRun.Check(!OverlayServer.TryParseRange("bytes=0-1,3-4", 16, out rs, out re) &&
+                          !OverlayServer.TryGetRangeStart("bytes=0-1,3-4", out rstart) &&
+                          !OverlayServer.TryParseRange("bytes=999999-,0-1", 16, out rs, out re) &&
+                          !OverlayServer.TryGetRangeStart("bytes=999999-,0-1", out rstart),
+                "range: 多区间/多起点统一忽略回全量语义（TryParseRange 与 TryGetRangeStart 一致 false）");
+            TestRun.Check(!OverlayServer.TryParseRange("bytes=-0", 16, out rs, out re) &&
+                          !OverlayServer.TryGetRangeStart("bytes=-0", out rstart) &&
+                          !OverlayServer.TryParseRange("bytes=5-2", 16, out rs, out re) &&
+                          !OverlayServer.TryParseRange("bytes=500-400", 16, out rs, out re) &&
+                          !OverlayServer.TryParseRange("bytes=+5-+10", 16, out rs, out re) &&
+                          !OverlayServer.TryGetRangeStart("bytes=+5-10", out rstart) &&
+                          !OverlayServer.TryParseRange("bytes=184467440737095516160-", 16, out rs, out re),
+                "range: -0/start>end/加号/整数溢出解析安全拒绝");
+            TestRun.Check(OverlayServer.TryParseRange("bytes=0-0", 16, out rs, out re) && rs == 0 && re == 0 &&
+                          OverlayServer.TryParseRange("bytes=0-", 16, out rs, out re) && rs == 0 && re == 15 &&
+                          OverlayServer.TryParseRange("bytes=-20", 16, out rs, out re) && rs == 0 && re == 15 &&
+                          OverlayServer.TryParseRange("bytes=10-99", 16, out rs, out re) && rs == 10 && re == 15 &&
+                          !OverlayServer.TryParseRange("bytes=16-", 16, out rs, out re) &&
+                          OverlayServer.TryGetRangeStart("bytes=16-", out rstart) && rstart == 16,
+                "range: 0-0/开放/后缀 N>size/end 夹紧/start==total 边界精确");
+
+            // RC-L4: ParseActionBody 严格拒绝矩阵
+            var badStyleBodies = new[]
+            {
+                "", "{}", "null", "{\"value\":null}", "{\"value\":\"1\"}", "{\"value\":true}",
+                "{\"value\":1.5}", "{\"value\":-1}", "{\"value\":5}", "{\"value\":99}",
+                "{\"value\":2147483648}", "{\"value\":1} trailing", "{\"value\":[[[[[[[[[1]]]]]]]]]}"
+            };
+            var allBadRejected = true;
+            foreach (var bb in badStyleBodies)
+            {
+                if (RemoteValidation.ParseActionBody("/api/action/outro/style", bb, out inp, out err)) { allBadRejected = false; break; }
+            }
+            var allGoodAccepted = true;
+            for (var sv = 0; sv <= 4; sv++)
+            {
+                if (!RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":" + sv + "}", out inp, out err) || inp.OutroStyle != sv)
+                    allGoodAccepted = false;
+            }
+            TestRun.Check(allBadRejected && allGoodAccepted, "remote: outro/style ParseActionBody 13 类非法 body 全拒、0-4 全收");
+
+            var clampSnap = Json.Parse(new RemoteStateSnapshot { OutroStyle = 99 }.ToJson(RemoteRole.Host));
+            TestRun.Check(clampSnap["controls"]["outroStyle"].AsInt == 0 && clampSnap["controls"]["outroStyleName"].AsString == "苹果液态玻璃",
+                "remote json: 快照 OutroStyle=99 夹紧为 0 且名称同步");
+
+            // RC-M1/M2: 纯布局函数在 96/120/144/192 DPI 默认与最小卡片尺寸下完全幂等、无重叠、不越界、不压反馈/提示
+            var layoutOk = true;
+            foreach (var dpi in new[] { 96, 120, 144, 192 })
+            {
+                var s = dpi / 96.0;
+                Func<double, int> rr = v => (int)Math.Round(v * s);
+                // 外框 MinimumSize 632x560 扣除边框/Caption(~16x39 缩放) 及 header/bottom/body padding 后的最小卡片客户区估算
+                var minCardW = rr(632 - 16 - 32);
+                var minCardH = rr(560 - 39 - 62 - 54 - 16);
+                var sizes = new[]
+                {
+                    new[] { rr(628), rr(430) },
+                    new[] { minCardW, minCardH },
+                    new[] { minCardW + 40, minCardH - 12 }
+                };
+                foreach (var sz in sizes)
+                {
+                    var cw = sz[0];
+                    var ch = sz[1];
+                    var cbW = rr(88);
+                    var pbW = rr(92);
+                    var l1 = OutroPolicy.ComputeCardLayout(cw, ch, dpi, cbW, pbW);
+                    var l2 = OutroPolicy.ComputeCardLayout(cw, ch, dpi, cbW, pbW);
+                    var rects = new[]
+                    {
+                        l1.Status, l1.StyleLbl, l1.StyleCombo, l1.BgLbl, l1.BgHost, l1.PickBtn, l1.ClearBtn,
+                        l1.Preview, l1.Tip, l1.TitleLbl, l1.TitleHost, l1.MsgLbl, l1.MsgHost, l1.Feedback
+                    };
+                    foreach (var rc in rects)
+                    {
+                        if (rc.X < 0 || rc.Y < 0 || rc.W <= 0 || rc.H <= 0 || rc.Right > cw || rc.Bottom > ch) layoutOk = false;
+                    }
+                    for (var a = 0; a < rects.Length; a++)
+                    {
+                        for (var b = a + 1; b < rects.Length; b++)
+                        {
+                            // BgHost 与按钮同一行但水平不相交；Preview/Tip 与右列垂直区间可能平行但水平相隔；全面两两检查
+                            if (rects[a].Intersects(rects[b])) layoutOk = false;
+                        }
+                    }
+                    if (l1.Tip.Bottom + rr(8) > l1.Feedback.Y) layoutOk = false;
+                    if (l1.MsgHost.Bottom + rr(8) > l1.Feedback.Y) layoutOk = false;
+                    if (l1.BgHost.Right + rr(4) > l1.PickBtn.X || l1.PickBtn.Right + rr(4) > l1.ClearBtn.X) layoutOk = false;
+                    if (l2.MsgHost.Y != l1.MsgHost.Y || l2.MsgHost.H != l1.MsgHost.H || l2.PickBtn.X != l1.PickBtn.X) layoutOk = false;
+                }
+            }
+            TestRun.Check(layoutOk, "outro 布局纯函数: 96/120/144/192 DPI 默认/最小尺寸无越界无重叠、提示与正文不压反馈、幂等");
+
+            // 2) Remote validation & roles
             TestRun.Check(RemoteValidation.IsHostOnlyRoute("/api/action/playlist/mode") &&
                           RemoteValidation.IsHostOnlyRoute("/api/action/outro") &&
                           RemoteValidation.IsHostOnlyRoute("/api/action/outro/style"),
@@ -161,6 +274,17 @@ namespace MusicToppin.Tests
                           oh.Contains("ot2-disc") && oh.Contains("ot3-pill") && oh.Contains("ot4-polaroid") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
                 "overlay H5: 包含 5 套下播风格（含复古影院剧场幕布/黑胶/留白/明信片）、循环视频背景与退出清理");
+            var idxApply = oh.IndexOf("function apply(st)", StringComparison.Ordinal);
+            var idxOutroFn = oh.IndexOf("function applyOutro(st)", StringComparison.Ordinal);
+            var idxNonceDecl = oh.IndexOf("var outroBgLastNonce=-1;", StringComparison.Ordinal);
+            TestRun.Check(idxApply > 0 && idxOutroFn > 0 && idxNonceDecl > 0 && idxOutroFn < idxApply && idxNonceDecl < idxApply &&
+                          oh.Contains("applyOutro(null);") &&
+                          !oh.Contains("var qGlobal=document.getElementById('queueList')") &&
+                          !oh.Contains("bgVid.onended=function") &&
+                          oh.Contains("qSig!==outroSigOQ") && oh.Contains("outroDmSigs[hostId]===sig") &&
+                          oh.Contains("var dmStart=Math.max(0, dms.length-12);") &&
+                          oh.Contains("/outro-video-error?n="),
+                "overlay 结构: outro 状态与 applyOutro 位于 apply 外持久作用域、非下播调清理、无冗余 onended、列表签名去重、错误上报");
             TestRun.Check(oh.Contains("⚡ 已插队：") && oh.Contains("priorityTier > 0 ? '⚡ ' : ''") &&
                           oh.Contains("z-index:100"),
                 "overlay H5: 自动插队显示 ⚡ 已插队与显式置顶 📌 区分，下播层 z-index 盖过 toast");
@@ -177,7 +301,7 @@ namespace MusicToppin.Tests
             using (var ov = new OverlayServer(() => st))
             {
                 ov.OutroBgProvider = () => provideBg ? (pngStub, "image/png") : (null, "");
-                TestRun.Check(ov.Start(0), "overlay: 回环服务启动成功（/outro-bg 实测）");
+                TestRun.Check(ov.Start(FindFreeLoopbackPort()), "overlay: 回环服务在隔离随机端口启动成功（/outro-bg 实测）");
                 var port = ov.Port;
 
                 var okResp = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n");
@@ -222,11 +346,233 @@ namespace MusicToppin.Tests
                                   vHead.IndexOf("Content-Length: 16", StringComparison.OrdinalIgnoreCase) >= 0 &&
                                   vHead.EndsWith("\r\n\r\n"),
                         "overlay /outro-bg video: HEAD 返回 200 + Content-Length 且无正文");
+
+                    // RB-M1 / RB-L2 / RB-L3 / RB-L5: 原始字节精确比较（避免 ASCII 字符串比较掩盖二进制差异）+ 统一 Range 语义
+                    var fullSample = sample; // 16 bytes
+                    int stCode;
+                    string hText;
+                    byte[] bodyBytes;
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=0-1,3-4\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var multiOk = stCode == 200 && HasExactBody(bodyBytes, fullSample);
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=999999-,0-1\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var multiOutOfRangeOk = stCode == 200 && HasExactBody(bodyBytes, fullSample);
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=0-1\r\nRange: bytes=3-4\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var dupRangeOk = stCode == 200 && HasExactBody(bodyBytes, fullSample);
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=-0\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var negZero416 = stCode == 416 && hText.IndexOf("Content-Range: bytes */16", StringComparison.OrdinalIgnoreCase) >= 0 && bodyBytes.Length == 0;
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=5-2\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var inv1Full = stCode == 200 && HasExactBody(bodyBytes, fullSample);
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=500-400\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var inv2Full = stCode == 200 && HasExactBody(bodyBytes, fullSample);
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=+5-+10\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var plusFull = stCode == 200 && HasExactBody(bodyBytes, fullSample);
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=0-0\r\nConnection: keep-alive\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var zeroZero206 = stCode == 206 && HasExactBody(bodyBytes, new byte[] { (byte)'0' }) && hText.IndexOf("Content-Range: bytes 0-0/16", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=-5\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var suffix206 = stCode == 206 && HasExactBody(bodyBytes, Encoding.ASCII.GetBytes("BCDEF")) && hText.IndexOf("Content-Range: bytes 11-15/16", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=-99\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var suffixBig206 = stCode == 206 && HasExactBody(bodyBytes, fullSample) && hText.IndexOf("Content-Range: bytes 0-15/16", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=10-99\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var clampEnd206 = stCode == 206 && HasExactBody(bodyBytes, Encoding.ASCII.GetBytes("ABCDEF")) && hText.IndexOf("Content-Range: bytes 10-15/16", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=16-\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var eqTotal416 = stCode == 416 && bodyBytes.Length == 0;
+
+                    RawHttpBytes(port, "HEAD /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=2-5\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var head206 = stCode == 206 && hText.IndexOf("Content-Length: 4", StringComparison.OrdinalIgnoreCase) >= 0 && bodyBytes.Length == 0;
+
+                    RawHttpBytes(port, "HEAD /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=999-\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var head416 = stCode == 416 && bodyBytes.Length == 0;
+
+                    TestRun.Check(multiOk && multiOutOfRangeOk && dupRangeOk, "overlay /outro-bg Range: 多区间/多起点越界/重复 Range 头统一回 200 全量精确 16 字节");
+                    TestRun.Check(negZero416 && inv1Full && inv2Full && plusFull && eqTotal416, "overlay /outro-bg Range: -0 与 start==total 一致 416，start>end 一致 200，拒 + 号");
+                    TestRun.Check(zeroZero206 && suffix206 && suffixBig206 && clampEnd206, "overlay /outro-bg Range: 0-0/-5/N>size/end>total 夹紧均 206 精确字节与 Content-Range");
+                    TestRun.Check(head206 && head416, "overlay /outro-bg Range: HEAD 带 Range 返回对应 206/416 与 Content-Length 且零正文");
+
+                    // RB-L3: contentType 去 CRLF 防响应拆分，空 contentType 回落扩展名 MIME
+                    ov.OutroBgFileProvider = () => (vidFile, "video/mp4\r\nX-Injected: 1");
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var crlfSafe = stCode == 200 && hText.IndexOf("\nX-Injected:", StringComparison.OrdinalIgnoreCase) < 0 && HasExactBody(bodyBytes, fullSample);
+                    ov.OutroBgFileProvider = () => (vidFile, "");
+                    RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                    var fallbackMime = stCode == 200 && hText.IndexOf("Content-Type: video/mp4", StringComparison.OrdinalIgnoreCase) >= 0;
+                    ov.OutroBgFileProvider = () => (vidFile, "video/mp4");
+                    TestRun.Check(crlfSafe && fallbackMime, "overlay /outro-bg: Content-Type 去 CRLF 防注入、空 MIME 按扩展名兜底");
+
+                    // 文件不锁死：流式请求完成后立即移动与替换成功
+                    var movedPath = vidFile + ".moved";
+                    var movedOk = false;
+                    try
+                    {
+                        File.Move(vidFile, movedPath);
+                        File.Move(movedPath, vidFile);
+                        movedOk = File.Exists(vidFile) && File.ReadAllBytes(vidFile).Length == 16;
+                    }
+                    catch { movedOk = false; }
+                    TestRun.Check(movedOk, "overlay /outro-bg video: Range 读取后文件句柄立即释放不锁死（可重命名往返）");
+
+                    // RB-L5: 并发 10 路回环 Range 读取全部精确返回对应字节，随后文件仍可立即重命名（无句柄残留）
+                    var concOk = true;
+                    var concTasks = new System.Threading.Tasks.Task<bool>[10];
+                    for (var ti = 0; ti < concTasks.Length; ti++)
+                    {
+                        var idx = ti; // 0..9
+                        concTasks[ti] = System.Threading.Tasks.Task.Run(() =>
+                        {
+                            int sc; string ht; byte[] bd;
+                            RawHttpBytes(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=" + idx + "-" + (idx + 1) + "\r\nConnection: close\r\n\r\n", out sc, out ht, out bd);
+                            var expect = new[] { sample[idx], sample[idx + 1] };
+                            return sc == 206 && HasExactBody(bd, expect);
+                        });
+                    }
+                    try { System.Threading.Tasks.Task.WaitAll(concTasks, 8000); } catch { concOk = false; }
+                    for (var ti = 0; ti < concTasks.Length; ti++) if (!concTasks[ti].IsCompleted || !concTasks[ti].Result) concOk = false;
+                    try { var m2 = vidFile + ".m2"; File.Move(vidFile, m2); File.Move(m2, vidFile); }
+                    catch { concOk = false; }
+                    TestRun.Check(concOk, "overlay /outro-bg video: 10 路并发 Range 精确 206 字节、完成后文件可立即重命名");
+
+                    // RA-M2: /outro-video-error 参数白名单 + nonce/code 去重 + Host/方法限制
+                    var errCbCount = 0;
+                    var lastErrCode = 0;
+                    ov.OutroBgVideoError = code => { Interlocked.Increment(ref errCbCount); lastErrCode = code; };
+                    try
+                    {
+                        RawHttpBytes(port, "GET /outro-video-error?n=5&c=3 HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                        var firstOk = stCode == 200 && errCbCount == 1 && lastErrCode == 3;
+                        RawHttpBytes(port, "GET /outro-video-error?n=5&c=3 HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                        var dedupOk = stCode == 200 && errCbCount == 1;
+                        RawHttpBytes(port, "GET /outro-video-error?n=5&c=4 HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                        var diffCodeOk = stCode == 200 && errCbCount == 2 && lastErrCode == 4;
+                        var badParamOk = true;
+                        foreach (var q in new[] { "n=5&c=1", "n=5&c=9", "n=5&c=abc", "n=5", "c=2.5" })
+                        {
+                            RawHttpBytes(port, "GET /outro-video-error?" + q + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                            if (stCode != 400) badParamOk = false;
+                        }
+                        RawHttpBytes(port, "POST /outro-video-error?n=5&c=2 HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                        var postBlocked = stCode == 405;
+                        RawHttpBytes(port, "GET /outro-video-error?n=5&c=2 HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n", out stCode, out hText, out bodyBytes);
+                        var hostBlocked = stCode == 403;
+                        TestRun.Check(firstOk && dedupOk && diffCodeOk && badParamOk && postBlocked && hostBlocked && errCbCount == 2,
+                            "overlay /outro-video-error: 2-4 整数校验、nonce+code 去重、400/405/403 拒绝且零回调");
+                    }
+                    finally
+                    {
+                        ov.OutroBgVideoError = null;
+                    }
                 }
                 finally
                 {
                     ov.OutroBgFileProvider = null;
                     try { if (File.Exists(vidFile)) File.Delete(vidFile); } catch { }
+                }
+            }
+        }
+
+
+        private static int FindFreeLoopbackPort()
+        {
+            var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            l.Start();
+            try { return ((System.Net.IPEndPoint)l.LocalEndpoint).Port; }
+            finally { l.Stop(); }
+        }
+
+        private static bool HasExactBody(byte[] actual, byte[] expected)
+        {
+            if (actual == null || expected == null || actual.Length != expected.Length) return false;
+            for (var i = 0; i < actual.Length; i++) if (actual[i] != expected[i]) return false;
+            return true;
+        }
+
+        private static int IndexOfDoubleCrlf(byte[] buf, int len)
+        {
+            for (var i = 0; i + 3 < len; i++)
+            {
+                if (buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10) return i;
+            }
+            return -1;
+        }
+
+        private static int ParseContentLength(string header)
+        {
+            foreach (var rawLine in header.Split(new[] { "\r\n" }, StringSplitOptions.None))
+            {
+                if (rawLine.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int v;
+                    if (int.TryParse(rawLine.Substring(15).Trim(), out v)) return v;
+                }
+            }
+            return -1;
+        }
+
+        private static void RawHttpBytes(int port, string request, out int status, out string headerText, out byte[] body)
+        {
+            using (var c = new TcpClient("127.0.0.1", port))
+            {
+                c.ReceiveTimeout = 5000;
+                c.SendTimeout = 5000;
+                using (var s = c.GetStream())
+                {
+                    s.ReadTimeout = 5000;
+                    s.WriteTimeout = 5000;
+                    var rb = Encoding.ASCII.GetBytes(request);
+                    s.Write(rb, 0, rb.Length);
+                    var buf = new MemoryStream();
+                    var tmp = new byte[8192];
+                    var headerEnd = -1;
+                    while (headerEnd < 0)
+                    {
+                        var n = s.Read(tmp, 0, tmp.Length);
+                        if (n <= 0) break;
+                        buf.Write(tmp, 0, n);
+                        headerEnd = IndexOfDoubleCrlf(buf.GetBuffer(), (int)buf.Length);
+                    }
+                    var all = buf.ToArray();
+                    if (headerEnd < 0)
+                    {
+                        status = 0;
+                        headerText = Encoding.ASCII.GetString(all);
+                        body = new byte[0];
+                        return;
+                    }
+                    headerText = Encoding.ASCII.GetString(all, 0, headerEnd);
+                    var firstLineEnd = headerText.IndexOf("\r\n");
+                    var firstLine = firstLineEnd >= 0 ? headerText.Substring(0, firstLineEnd) : headerText;
+                    var parts = firstLine.Split(' ');
+                    int sc;
+                    status = parts.Length >= 2 && int.TryParse(parts[1], out sc) ? sc : 0;
+                    var isHead = request.StartsWith("HEAD ", StringComparison.OrdinalIgnoreCase);
+                    var contentLength = isHead ? 0 : ParseContentLength(headerText);
+                    var bodyStart = headerEnd + 4;
+                    var have = Math.Max(0, all.Length - bodyStart);
+                    using (var ms = new MemoryStream())
+                    {
+                        if (have > 0) ms.Write(all, bodyStart, have);
+                        var expected = contentLength >= 0 ? contentLength : int.MaxValue;
+                        while (ms.Length < expected)
+                        {
+                            var want = (int)Math.Min(tmp.Length, expected - ms.Length);
+                            var n = 0;
+                            try { n = s.Read(tmp, 0, want); }
+                            catch (Exception) { break; }
+                            if (n <= 0) break;
+                            ms.Write(tmp, 0, n);
+                            if (contentLength < 0 && ms.Length >= have) break;
+                        }
+                        body = ms.ToArray();
+                    }
                 }
             }
         }

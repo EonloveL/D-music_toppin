@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Globalization;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
@@ -92,7 +93,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 19;
+    public const int PageVersion = 20;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -340,6 +341,11 @@ internal sealed class OverlayServer : IDisposable
     public Func<byte[]> CoverProvider;
     public Func<(byte[] Bytes, string ContentType)> OutroBgProvider;
     public Func<(string FilePath, string ContentType)> OutroBgFileProvider;
+    /// <summary>下播视频背景在浏览器内核解码失败时回调（参数为 MediaError.code 2–4；HTTP 线程触发，调用方自行封送 UI）。</summary>
+    public Action<int> OutroBgVideoError;
+    private readonly object _outroVideoErrLock = new object();
+    private string _lastOutroVideoErrKey = "";
+    private long _lastOutroVideoErrUtcTicks;
     private long _lastVideoClientUtcTicks;
     private TcpListener _listener;
 
@@ -461,7 +467,7 @@ internal sealed class OverlayServer : IDisposable
                 var queryIndex = path.IndexOf('?');
                 if (queryIndex >= 0) path = path.Substring(0, queryIndex);
 
-                if (path != "/state" && path != "/state.json" && path != "/lyrics/state" && path != "/cover" && path != "/outro-bg")
+                if (path != "/state" && path != "/state.json" && path != "/lyrics/state" && path != "/cover" && path != "/outro-bg" && path != "/outro-video-error")
                 {
                     Logger.Write("overlay req: " + request.Method + " " + path + " host=" + request.Host);
                 }
@@ -708,6 +714,35 @@ internal sealed class OverlayServer : IDisposable
                     WriteBinaryResponse(stream, "200 OK", ct, img, includeBody);
                     return;
                 }
+                else if (path == "/outro-video-error")
+                {
+                    int code;
+                    var codeText = ExtractQueryValue(request.Path, "c");
+                    if (!int.TryParse(codeText, out code) || code < 2 || code > 4)
+                    {
+                        WriteResponse(stream, "400 Bad Request", "application/json; charset=utf-8", "{\"ok\":false}", includeBody);
+                        return;
+                    }
+                    var nText = ExtractQueryValue(request.Path, "n") ?? "";
+                    var errKey = nText + ":" + code;
+                    var nowTicks = DateTime.UtcNow.Ticks;
+                    var fire = false;
+                    lock (_outroVideoErrLock)
+                    {
+                        if (errKey != _lastOutroVideoErrKey || (nowTicks - _lastOutroVideoErrUtcTicks) > TimeSpan.FromSeconds(30).Ticks)
+                        {
+                            _lastOutroVideoErrKey = errKey;
+                            _lastOutroVideoErrUtcTicks = nowTicks;
+                            fire = true;
+                        }
+                    }
+                    if (fire)
+                    {
+                        try { if (OutroBgVideoError != null) OutroBgVideoError(code); } catch { }
+                    }
+                    body = "{\"ok\":true}";
+                    contentType = "application/json; charset=utf-8";
+                }
                 else if (path == "/ping")
                 {
                     body = "ok";
@@ -827,9 +862,11 @@ internal sealed class OverlayServer : IDisposable
             return;
         }
 
-        // Range 起点越界：不要回 200 从头重发，按 416 拒绝并告知总长度
-        long rangeStart;
-        if (TryGetRangeStart(request.Range, out rangeStart) && rangeStart >= total)
+        // Range 起点越界/不可满足后缀：不要回 200 从头重发，按 416 拒绝并告知总长度
+        long start;
+        long end;
+        var rangeDecision = ResolveRange(request.Range, total, out start, out end);
+        if (rangeDecision == RangeDecision.Unsatisfiable)
         {
             var rangeHeader = "HTTP/1.1 416 Requested Range Not Satisfiable\r\n" +
                               "Content-Length: 0\r\n" +
@@ -878,9 +915,7 @@ internal sealed class OverlayServer : IDisposable
             return;
         }
 
-        long start;
-        long end;
-        var hasRange = TryParseRange(request.Range, total, out start, out end);
+        var hasRange = rangeDecision == RangeDecision.Partial;
         Logger.Write("video serve: qn=" + entry.Quality + " range=" + request.Range + " total=" + total + " start=" + start + " end=" + end + " downloaded=" + entry.Downloaded + " rangeResp=" + hasRange);
 
         var header = new StringBuilder();
@@ -1000,63 +1035,95 @@ internal sealed class OverlayServer : IDisposable
         }
     }
 
-    internal static bool TryGetRangeStart(string range, out long start)
+    private enum RangeDecision
     {
-        start = 0;
-        if (string.IsNullOrWhiteSpace(range)) return false;
-
-        var text = range.Trim();
-        if (!text.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
-
-        var spec = text.Substring("bytes=".Length).Split(',')[0].Trim();
-        var dash = spec.IndexOf('-');
-        if (dash < 0) return false;
-
-        var startText = spec.Substring(0, dash).Trim();
-        return startText.Length > 0 && long.TryParse(startText, out start);
+        Full = 0,
+        Partial = 1,
+        Unsatisfiable = 2
     }
 
-    internal static bool TryParseRange(string range, long total, out long start, out long end)
+    private static bool TryParseDigitsUlong(string text, out ulong value)
+    {
+        value = 0;
+        if (string.IsNullOrEmpty(text)) return false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c < '0' || c > '9') return false; // 严格 1*DIGIT，拒绝 +、空白、符号或小数
+        }
+        return ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>
+    /// 单区间 Range 统一解析（供 /video/stream 与 /outro-bg 共用，避免 pre-check 与解析不一致）：
+    /// - 不支持多区间（含逗号）与重复 Range 合并后的多区间：忽略整个 Range 回 200 全量（RFC 7233）；
+    /// - start &gt; end、非 bytes 单位、含 +/非数字、溢出演算：视为畸形忽略回 200；
+    /// - 合法语法但不可满足（start &gt;= total，或 bytes=-0）：回 416。
+    /// </summary>
+    private static RangeDecision ResolveRange(string range, long total, out long start, out long end)
     {
         start = 0;
         end = total > 0 ? total - 1 : 0;
-
-        if (total <= 0 || string.IsNullOrWhiteSpace(range)) return false;
+        if (total <= 0 || string.IsNullOrWhiteSpace(range)) return RangeDecision.Full;
 
         var text = range.Trim();
-        if (!text.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!text.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return RangeDecision.Full;
+        var spec = text.Substring("bytes=".Length).Trim();
+        if (spec.IndexOf(',') >= 0) return RangeDecision.Full; // 多区间忽略整个 Range
 
-        var spec = text.Substring("bytes=".Length).Split(',')[0].Trim();
         var dash = spec.IndexOf('-');
-        if (dash < 0) return false;
+        if (dash < 0) return RangeDecision.Full;
 
         var startText = spec.Substring(0, dash).Trim();
         var endText = spec.Substring(dash + 1).Trim();
 
-        long s;
-        long e;
-
         if (startText.Length == 0)
         {
-            // bytes=-N：最后 N 字节
-            if (!long.TryParse(endText, out e)) return false;
-            s = Math.Max(0, total - e);
-            e = total - 1;
+            ulong suffixLen;
+            if (!TryParseDigitsUlong(endText, out suffixLen)) return RangeDecision.Full;
+            if (suffixLen == 0) return RangeDecision.Unsatisfiable; // bytes=-0
+            var s = suffixLen >= (ulong)total ? 0UL : (ulong)total - suffixLen;
+            start = (long)s;
+            end = total - 1;
+            return RangeDecision.Partial;
         }
-        else
+
+        ulong startVal, endVal = 0;
+        if (!TryParseDigitsUlong(startText, out startVal)) return RangeDecision.Full;
+        if (endText.Length > 0 && !TryParseDigitsUlong(endText, out endVal)) return RangeDecision.Full;
+        if (endText.Length > 0 && endVal < startVal) return RangeDecision.Full; // start>end 统一忽略回 200
+
+        if (startVal >= (ulong)total)
         {
-            if (!long.TryParse(startText, out s)) return false;
-            if (endText.Length == 0) e = total - 1;
-            else if (!long.TryParse(endText, out e)) return false;
+            start = total > 0 ? total : 0;
+            return RangeDecision.Unsatisfiable;
         }
 
-        if (s < 0) s = 0;
-        if (e >= total) e = total - 1;
-        if (e < s) return false;
+        start = (long)startVal;
+        end = (endText.Length == 0 || endVal >= (ulong)total) ? (total - 1) : (long)endVal;
+        return RangeDecision.Partial;
+    }
 
-        start = s;
-        end = e;
+    internal static bool TryGetRangeStart(string range, out long start)
+    {
+        start = 0;
+        if (string.IsNullOrWhiteSpace(range)) return false;
+        var text = range.Trim();
+        if (!text.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
+        var spec = text.Substring("bytes=".Length).Trim();
+        if (spec.IndexOf(',') >= 0) return false;
+        var dash = spec.IndexOf('-');
+        if (dash <= 0) return false;
+        var st = spec.Substring(0, dash).Trim();
+        ulong u;
+        if (!TryParseDigitsUlong(st, out u) || u > long.MaxValue) return false;
+        start = (long)u;
         return true;
+    }
+
+    internal static bool TryParseRange(string range, long total, out long start, out long end)
+    {
+        return ResolveRange(range, total, out start, out end) == RangeDecision.Partial;
     }
 
     /// <summary>直接从本地磁盘按 HTTP Range 流式输出下播背景视频（零整文件内存缓冲，支持 loop seek 与 HEAD）。</summary>
@@ -1073,8 +1140,10 @@ internal sealed class OverlayServer : IDisposable
                 return;
             }
 
-            long rangeStart;
-            if (TryGetRangeStart(range, out rangeStart) && rangeStart >= total)
+            long start;
+            long end;
+            var decision = ResolveRange(range, total, out start, out end);
+            if (decision == RangeDecision.Unsatisfiable)
             {
                 var rangeHeader = "HTTP/1.1 416 Requested Range Not Satisfiable\r\n" +
                                   "Content-Range: bytes */" + total + "\r\n" +
@@ -1085,14 +1154,13 @@ internal sealed class OverlayServer : IDisposable
                 client.Flush();
                 return;
             }
-
-            long start;
-            long end;
-            var hasRange = TryParseRange(range, total, out start, out end);
+            var hasRange = decision == RangeDecision.Partial;
+            var safeCt = string.IsNullOrWhiteSpace(contentType) ? "" : contentType.Replace("\r", "").Replace("\n", "");
+            if (safeCt.Length == 0) safeCt = OutroPolicy.ContentTypeForExtension(filePath);
 
             var header = new StringBuilder();
             header.Append(hasRange ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
-            header.Append("Content-Type: ").Append(contentType).Append("\r\n");
+            header.Append("Content-Type: ").Append(safeCt).Append("\r\n");
             header.Append("Content-Length: ").Append(end - start + 1).Append("\r\n");
             if (hasRange)
             {
@@ -1393,7 +1461,8 @@ internal sealed class OverlayServer : IDisposable
 
             if (line.StartsWith("Range:", StringComparison.OrdinalIgnoreCase))
             {
-                info.Range = line.Substring(6).Trim();
+                var rv = line.Substring(6).Trim();
+                info.Range = string.IsNullOrEmpty(info.Range) ? rv : (info.Range + "," + rv);
                 continue;
             }
 
@@ -1809,7 +1878,7 @@ internal sealed class OverlayServer : IDisposable
   #outroBgWrap{position:absolute;inset:-24px;overflow:hidden;pointer-events:none;}
   #outroBgImg,#outroBgVid{width:100%;height:100%;object-fit:cover;display:none;transform:scale(1.04);}
   #outroBgImg.ok,#outroBgVid.ok{display:block;}
-  #outroBgScrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(10,14,26,.16),rgba(6,9,18,.48));pointer-events:none;display:none;}
+  #outroBgScrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(10,14,26,.30),rgba(6,9,18,.56));pointer-events:none;display:none;}
   #outroOverlay[data-ostyle=""0""] #outroBgScrim{display:block;}
   .o-theme{position:relative;z-index:2;width:100%;height:100%;display:none;}
   #outroOverlay[data-ostyle=""0""] .o-theme[data-ot=""0""],
@@ -1826,20 +1895,20 @@ internal sealed class OverlayServer : IDisposable
   .outro-dm-persp{height:84vh;max-height:860px;perspective:1200px;display:flex;align-items:stretch;}
   .outro-dm-panel{width:100%;height:100%;padding:20px 18px;box-sizing:border-box;display:flex;flex-direction:column;transform:rotateY(16deg) translateZ(0);transform-origin:left center;transform-style:preserve-3d;}
   .outro-sec-head{position:relative;z-index:1;font-size:13px;font-weight:700;letter-spacing:1.2px;color:rgba(255,255,255,.88);display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.22);text-shadow:0 1px 6px rgba(0,0,0,.35);}
-  .outro-dm-list{position:relative;z-index:1;flex:1;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;margin-top:12px;}
-  .outro-dm-item{padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.20);font-size:14px;line-height:1.42;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.42);word-break:break-word;}
+  .outro-dm-list{position:relative;z-index:1;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;margin-top:12px;}
+  .outro-dm-item{flex-shrink:0;padding:7px 12px;border-radius:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.20);font-size:14px;line-height:1.42;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.42);word-break:break-word;}
   .outro-dm-user{font-weight:700;color:#bae6fd;margin-right:6px;}
   .outro-dm-time{font-size:11px;font-family:Consolas,monospace;color:rgba(255,255,255,.65);margin-left:6px;}
   /* 中央：下播感谢主视觉液态玻璃卡片 */
-  .outro-center{padding:44px 48px;text-align:center;max-width:740px;margin:0 auto;width:100%;box-sizing:border-box;}
+  .outro-center{padding:40px 44px;text-align:center;max-width:740px;margin:0 auto;width:100%;box-sizing:border-box;max-height:84vh;overflow:hidden;}
   .outro-pill{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.32);font-size:13px;font-weight:600;color:rgba(255,255,255,.94);text-shadow:0 1px 6px rgba(0,0,0,.32);}
   .outro-dot{width:8px;height:8px;border-radius:50%;background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.85);}
-  .outro-title{position:relative;z-index:1;font-size:44px;font-weight:800;line-height:1.25;margin-top:24px;letter-spacing:.5px;color:#fff;text-shadow:0 4px 22px rgba(0,0,0,.42);word-break:break-word;}
-  .outro-msg{position:relative;z-index:1;font-size:21px;line-height:1.7;margin-top:18px;color:rgba(255,255,255,.92);white-space:pre-wrap;text-shadow:0 2px 14px rgba(0,0,0,.40);word-break:break-word;}
+  .outro-title{position:relative;z-index:1;font-size:clamp(26px,2.3vw,44px);font-weight:800;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:22px;letter-spacing:.5px;color:#fff;text-shadow:0 4px 22px rgba(0,0,0,.42);word-break:break-word;}
+  .outro-msg{position:relative;z-index:1;font-size:clamp(15px,1.1vw,21px);line-height:1.6;max-height:calc(1.6em * 5);overflow:hidden;margin-top:16px;color:rgba(255,255,255,.92);white-space:pre-wrap;text-shadow:0 2px 14px rgba(0,0,0,.40);word-break:break-word;}
   .outro-note{position:relative;z-index:1;font-size:13px;color:rgba(255,255,255,.76);margin-top:26px;padding-top:16px;border-top:1px solid rgba(255,255,255,.20);}
   /* 右侧：液态玻璃播放器 + 待播点歌列表 */
-  .outro-right{display:flex;flex-direction:column;gap:18px;max-height:84vh;}
-  .outro-player{padding:20px 20px 18px;box-sizing:border-box;}
+  .outro-right{display:flex;flex-direction:column;gap:18px;max-height:84vh;min-width:0;overflow:hidden;}
+  .outro-player{flex:0 0 auto;padding:20px 20px 18px;box-sizing:border-box;}
   .outro-pl-top{position:relative;z-index:1;display:flex;align-items:center;gap:14px;}
   .outro-cov{width:66px;height:66px;border-radius:16px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#38bdf8,#818cf8 55%,#ec4899);border:1px solid rgba(255,255,255,.45);box-shadow:0 10px 24px rgba(0,0,0,.32);}
   .outro-cov img{width:100%;height:100%;object-fit:cover;display:none;}
@@ -1854,16 +1923,16 @@ internal sealed class OverlayServer : IDisposable
   .outro-pl-bar{position:relative;z-index:1;height:5px;border-radius:99px;background:rgba(255,255,255,.24);overflow:hidden;margin-top:12px;}
   .outro-pl-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e0f2fe,#fff);}
   .outro-pl-times{position:relative;z-index:1;display:flex;justify-content:space-between;font-size:11.5px;font-family:Consolas,monospace;color:rgba(255,255,255,.82);margin-top:5px;}
-  .outro-queue{padding:18px 20px;box-sizing:border-box;display:flex;flex-direction:column;min-height:180px;max-height:46vh;overflow:hidden;}
+  .outro-queue{padding:18px 20px;box-sizing:border-box;display:flex;flex-direction:column;min-height:0;max-height:46vh;overflow:hidden;}
   .outro-q-list{position:relative;z-index:1;margin-top:10px;display:flex;flex-direction:column;gap:7px;overflow:hidden;}
   .outro-q-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:12px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);font-size:13px;text-shadow:0 1px 6px rgba(0,0,0,.35);}
   .outro-q-row.cur{background:rgba(56,189,248,.22);border-color:rgba(186,230,253,.48);}
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（天鹅绒幕布 + 灯泡门楣 + 银幕留白） ---- */
-  .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.08) 28%,rgba(8,3,3,.64) 100%);pointer-events:none;}
-  .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:12.5%;right:12.5%;border:1px solid rgba(251,191,36,.32);box-shadow:inset 0 0 80px rgba(0,0,0,.55);pointer-events:none;}
-  .ot1-curtain{position:absolute;top:64px;bottom:78px;width:13%;max-width:250px;z-index:3;pointer-events:none;background:repeating-linear-gradient(90deg,#2d070c 0px,#5a0e18 16px,#7c1622 28px,#470a12 44px,#260509 56px);box-shadow:inset -18px 0 36px rgba(0,0,0,.55),0 0 42px rgba(0,0,0,.78);}
+  .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.26) 26%,rgba(8,3,3,.70) 100%);pointer-events:none;}
+  .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10.5%;right:10.5%;border:1px solid rgba(251,191,36,.32);box-shadow:inset 0 0 80px rgba(0,0,0,.55);pointer-events:none;}
+  .ot1-curtain{position:absolute;top:64px;bottom:78px;width:10%;max-width:200px;z-index:3;pointer-events:none;background:repeating-linear-gradient(90deg,#2d070c 0px,#5a0e18 16px,#7c1622 28px,#470a12 44px,#260509 56px);box-shadow:inset -18px 0 36px rgba(0,0,0,.55),0 0 42px rgba(0,0,0,.78);}
   .ot1-curtain-l{left:0;border-right:3px solid rgba(251,191,36,.58);}
   .ot1-curtain-r{right:0;border-left:3px solid rgba(251,191,36,.58);box-shadow:inset 18px 0 36px rgba(0,0,0,.55),0 0 42px rgba(0,0,0,.78);}
   .ot1-curtain::after{content:"""";position:absolute;left:0;right:0;top:58%;height:14px;background:linear-gradient(180deg,#fde68a,#b45309,#fef08a);box-shadow:0 4px 12px rgba(0,0,0,.6);}
@@ -1872,15 +1941,15 @@ internal sealed class OverlayServer : IDisposable
   .ot1-bulbs-bot{top:auto;bottom:6px;}
   .ot1-marquee{font-family:""Georgia"",""Songti SC"",serif;font-size:15px;font-weight:700;letter-spacing:4.5px;color:#fef3c7;text-shadow:0 0 14px rgba(251,191,36,.72),0 2px 6px rgba(0,0,0,.85);}
   .ot1-marquee-sub{font-family:Consolas,monospace;font-size:10.5px;letter-spacing:2.4px;color:rgba(253,230,138,.74);margin-top:2px;}
-  .ot1-dm{position:absolute;left:14.2%;top:108px;bottom:112px;width:24%;max-width:340px;z-index:4;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);}
-  .ot1-dm-row{font-size:14px;line-height:1.45;color:#fffbeb;text-shadow:0 2px 10px rgba(0,0,0,.92);word-break:break-word;}
+  .ot1-dm{position:absolute;left:11.5%;top:102px;bottom:104px;width:20%;max-width:300px;min-height:0;z-index:4;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);}
+  .ot1-dm-row{flex-shrink:0;font-size:13.5px;line-height:1.42;color:#fffbeb;text-shadow:0 2px 10px rgba(0,0,0,.92);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot1-dm-row b{color:#fde68a;margin-right:6px;font-weight:700;}
-  .ot1-center{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);z-index:4;text-align:center;width:62%;max-width:860px;padding:18px 28px;box-sizing:border-box;}
+  .ot1-center{position:absolute;left:33%;top:90px;bottom:96px;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;width:55%;max-width:none;padding:8px 24px;overflow:hidden;box-sizing:border-box;}
   .ot1-kicker{font-family:""Georgia"",serif;font-size:13.5px;letter-spacing:6px;color:#fde68a;text-shadow:0 2px 14px rgba(0,0,0,.85);}
   .ot1-rule{width:84px;height:1px;background:linear-gradient(90deg,transparent,#fbbf24,transparent);margin:16px auto;}
-  .ot1-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:52px;font-weight:700;letter-spacing:2.5px;line-height:1.26;color:#fffdf5;text-shadow:0 6px 28px rgba(0,0,0,.88);word-break:break-word;}
-  .ot1-msg{font-size:20px;line-height:1.76;color:rgba(255,248,232,.94);margin-top:18px;white-space:pre-wrap;text-shadow:0 3px 18px rgba(0,0,0,.90);word-break:break-word;}
-  .ot1-note{margin-top:22px;font-size:12.5px;letter-spacing:2.2px;color:rgba(253,230,138,.78);text-shadow:0 2px 10px rgba(0,0,0,.85);}
+  .ot1-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(28px,2.5vw,50px);font-weight:700;letter-spacing:2px;line-height:1.26;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fffdf5;text-shadow:0 6px 28px rgba(0,0,0,.88);word-break:break-word;}
+  .ot1-msg{font-size:clamp(15px,1.05vw,20px);line-height:1.62;max-height:calc(1.62em * 5);overflow:hidden;color:rgba(255,248,232,.94);margin-top:16px;white-space:pre-wrap;text-shadow:0 3px 18px rgba(0,0,0,.90);word-break:break-word;}
+  .ot1-note{display:inline-block;margin-top:16px;padding:5px 12px;border-radius:999px;background:rgba(18,7,5,.58);font-size:12.5px;letter-spacing:2px;color:#fde68a;text-shadow:0 2px 10px rgba(0,0,0,.85);}
   .ot1-bot{position:absolute;left:0;right:0;bottom:0;height:86px;z-index:5;background:linear-gradient(180deg,#1a0608 0%,#0f0405 100%);border-top:2px solid rgba(251,191,36,.62);padding:0 44px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:28px;box-shadow:0 -12px 34px rgba(0,0,0,.78);}
   .ot1-pbox{display:flex;align-items:center;gap:14px;min-width:260px;max-width:34%;}
   .ot1-cov{width:52px;height:52px;border-radius:6px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#b45309,#7c1622);border:1px solid rgba(251,191,36,.52);box-shadow:0 4px 14px rgba(0,0,0,.6);}
@@ -1898,9 +1967,9 @@ internal sealed class OverlayServer : IDisposable
   .ot1-next strong{display:block;font-size:13.5px;color:#fffdf5;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 2：深夜黑胶电台 ---- */
   .ot2-scrim{position:absolute;inset:0;background:radial-gradient(circle at 28% 46%,rgba(245,158,11,.15),transparent 42%),linear-gradient(125deg,rgba(14,10,8,.56) 0%,rgba(12,10,16,.38) 50%,rgba(10,8,14,.62) 100%);pointer-events:none;}
-  .ot2-wrap{position:relative;z-index:2;width:100%;height:100%;box-sizing:border-box;padding:42px 54px;display:grid;grid-template-columns:1fr minmax(390px,38%);gap:48px;align-items:center;}
-  .ot2-left{display:flex;flex-direction:column;height:100%;max-height:84vh;justify-content:space-between;gap:24px;}
-  .ot2-stage{display:flex;align-items:center;gap:34px;margin-top:16px;}
+  .ot2-wrap{position:relative;z-index:2;width:100%;height:100%;box-sizing:border-box;padding:34px 44px;display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,38%);gap:32px;align-items:center;}
+  .ot2-left{display:flex;flex-direction:column;height:100%;max-height:calc(100vh - 68px);min-width:0;overflow:hidden;justify-content:space-between;gap:20px;}
+  .ot2-stage{flex:0 0 auto;display:flex;align-items:center;gap:34px;margin-top:16px;max-width:100%;}
   .ot2-vwrap{position:relative;width:270px;height:270px;flex-shrink:0;}
   .ot2-cov{position:absolute;left:-14px;top:14px;width:242px;height:242px;border-radius:14px;overflow:hidden;z-index:2;background:linear-gradient(135deg,#f59e0b,#be185d);box-shadow:0 24px 60px rgba(0,0,0,.62);border:1px solid rgba(255,235,200,.28);}
   .ot2-disc{position:absolute;right:-34px;top:12px;width:246px;height:246px;border-radius:50%;z-index:1;background:radial-gradient(circle,#111 0 12%,#e7c27d 12.5% 13.5%,#1d1917 14% 28%,rgba(255,255,255,.06) 29%,transparent 30%),repeating-radial-gradient(circle,#161312 0 4px,#221d1a 4.5px 6px);box-shadow:0 18px 46px rgba(0,0,0,.65);animation:otSpin 16s linear infinite;display:flex;align-items:center;justify-content:center;}
@@ -1915,25 +1984,25 @@ internal sealed class OverlayServer : IDisposable
   .ot2-bar{height:3px;background:rgba(255,237,213,.22);border-radius:99px;overflow:hidden;margin-top:14px;}
   .ot2-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f59e0b,#fde68a);}
   .ot2-times{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11.5px;color:rgba(255,237,213,.70);margin-top:6px;}
-  .ot2-dm{border-radius:20px;padding:16px 20px;background:rgba(28,20,16,.50);backdrop-filter:blur(16px);border:1px solid rgba(253,230,138,.22);}
+  .ot2-dm{flex:0 1 auto;min-height:0;overflow:hidden;box-sizing:border-box;border-radius:20px;padding:16px 20px;background:rgba(28,20,16,.50);backdrop-filter:blur(16px);border:1px solid rgba(253,230,138,.22);}
   .ot2-dm-head{font-size:11.5px;letter-spacing:1.8px;color:#fcd34d;margin-bottom:10px;display:flex;justify-content:space-between;}
   .ot2-dm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;}
   .ot2-dm-item{font-size:13px;color:#fff7ed;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot2-dm-item b{color:#fdba74;margin-right:6px;}
-  .ot2-right{display:flex;flex-direction:column;gap:18px;max-height:84vh;justify-content:center;}
-  .ot2-letter{border-radius:24px;padding:34px 36px;background:linear-gradient(155deg,rgba(48,34,26,.72),rgba(24,18,16,.66));backdrop-filter:blur(22px) saturate(140%);border:1px solid rgba(253,224,171,.32);box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,243,214,.32);}
+  .ot2-right{display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 68px);min-width:0;overflow:hidden;justify-content:center;}
+  .ot2-letter{flex:0 1 auto;min-height:0;overflow:hidden;box-sizing:border-box;border-radius:24px;padding:24px 28px;background:linear-gradient(155deg,rgba(48,34,26,.72),rgba(24,18,16,.66));backdrop-filter:blur(22px) saturate(140%);border:1px solid rgba(253,224,171,.32);box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,243,214,.32);}
   .ot2-badge{font-size:11.5px;letter-spacing:2.4px;color:#fde68a;}
-  .ot2-title{font-family:""Songti SC"",""SimSun"",serif;font-size:36px;font-weight:700;color:#fffaf0;margin-top:14px;line-height:1.3;word-break:break-word;}
-  .ot2-msg{font-size:17px;line-height:1.8;color:rgba(255,247,237,.92);margin-top:14px;white-space:pre-wrap;word-break:break-word;}
-  .ot2-sign{margin-top:18px;padding-top:14px;border-top:1px dashed rgba(253,230,138,.28);font-size:12px;color:rgba(253,230,138,.78);display:flex;justify-content:space-between;}
-  .ot2-queue{border-radius:20px;padding:18px 22px;background:rgba(22,16,14,.58);backdrop-filter:blur(18px);border:1px solid rgba(253,224,171,.22);}
+  .ot2-title{font-family:""Songti SC"",""SimSun"",serif;font-size:clamp(22px,2vw,36px);font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fffaf0;margin-top:10px;line-height:1.25;word-break:break-word;}
+  .ot2-msg{font-size:clamp(13px,1vw,17px);line-height:1.6;max-height:calc(1.6em * 4);overflow:hidden;color:rgba(255,247,237,.92);margin-top:10px;white-space:pre-wrap;word-break:break-word;}
+  .ot2-sign{margin-top:10px;padding-top:8px;border-top:1px dashed rgba(253,230,138,.28);font-size:12px;color:rgba(253,230,138,.78);display:flex;justify-content:space-between;}
+  .ot2-queue{flex:0 0 auto;box-sizing:border-box;overflow:hidden;border-radius:20px;padding:14px 18px;background:rgba(22,16,14,.58);backdrop-filter:blur(18px);border:1px solid rgba(253,224,171,.22);}
   .ot2-qhead{font-size:11.5px;letter-spacing:1.6px;color:#fcd34d;margin-bottom:10px;display:flex;justify-content:space-between;}
-  .ot2-qrow{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid rgba(255,237,213,.09);font-size:13px;color:#fff7ed;}
+  .ot2-qrow{flex-shrink:0;display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid rgba(255,237,213,.09);font-size:13px;color:#fff7ed;}
   .ot2-qrow:last-child{border-bottom:none;}
   .ot2-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot2-qrow small{color:rgba(255,237,213,.66);flex-shrink:0;}
   /* ---- 样式 3：全画幅留白 ---- */
-  .ot3-scrim-bl{position:absolute;left:0;bottom:0;width:62%;height:58%;background:radial-gradient(ellipse at 0% 100%,rgba(6,9,18,.74) 0%,rgba(6,9,18,.30) 48%,transparent 78%);pointer-events:none;}
+  .ot3-scrim-bl{position:absolute;left:0;bottom:0;width:62%;height:58%;background:radial-gradient(ellipse at 0% 100%,rgba(6,9,18,.80) 0%,rgba(6,9,18,.48) 42%,rgba(6,9,18,.18) 68%,transparent 88%);pointer-events:none;}
   .ot3-scrim-r{position:absolute;right:0;top:0;bottom:0;width:28%;background:linear-gradient(270deg,rgba(6,9,18,.52),transparent);pointer-events:none;}
   .ot3-pill{position:absolute;top:36px;right:44px;z-index:2;width:340px;padding:13px 15px;border-radius:18px;background:rgba(12,16,28,.42);backdrop-filter:blur(18px) saturate(160%);border:1px solid rgba(255,255,255,.22);box-shadow:0 12px 32px rgba(0,0,0,.32);box-sizing:border-box;}
   .ot3-ptop{display:flex;align-items:center;gap:11px;}
@@ -1945,33 +2014,33 @@ internal sealed class OverlayServer : IDisposable
   .ot3-bar{height:2px;background:rgba(255,255,255,.20);border-radius:99px;overflow:hidden;margin-top:9px;}
   .ot3-bar i{display:block;height:100%;width:0;background:#fff;}
   .ot3-peek{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12);font-size:11.5px;color:rgba(255,255,255,.78);display:flex;justify-content:space-between;gap:8px;}
-  .ot3-bl{position:absolute;left:58px;bottom:54px;z-index:2;max-width:56%;}
+  .ot3-bl{position:absolute;left:48px;bottom:42px;z-index:2;max-width:58%;max-height:calc(100vh - 96px);overflow:hidden;box-sizing:border-box;}
   .ot3-eye{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:3.2px;color:rgba(255,255,255,.84);text-shadow:0 2px 10px rgba(0,0,0,.65);}
   .ot3-eye i{width:28px;height:1px;background:rgba(255,255,255,.72);}
-  .ot3-title{font-size:56px;font-weight:800;line-height:1.18;margin-top:14px;color:#fff;letter-spacing:1px;text-shadow:0 6px 28px rgba(0,0,0,.68);word-break:break-word;}
-  .ot3-msg{font-size:20px;line-height:1.68;margin-top:14px;color:rgba(255,255,255,.94);white-space:pre-wrap;text-shadow:0 3px 16px rgba(0,0,0,.72);word-break:break-word;}
-  .ot3-status{margin-top:16px;font-size:12.5px;color:rgba(255,255,255,.72);display:flex;align-items:center;gap:10px;}
+  .ot3-title{font-size:clamp(28px,3vw,56px);font-weight:800;line-height:1.18;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:10px;color:#fff;letter-spacing:1px;text-shadow:0 6px 28px rgba(0,0,0,.68);word-break:break-word;}
+  .ot3-msg{font-size:clamp(15px,1.1vw,20px);line-height:1.6;max-height:calc(1.6em * 4);overflow:hidden;margin-top:12px;color:rgba(255,255,255,.94);white-space:pre-wrap;text-shadow:0 3px 16px rgba(0,0,0,.72);word-break:break-word;}
+  .ot3-status{margin-top:12px;font-size:12.5px;color:rgba(255,255,255,.72);display:flex;align-items:center;gap:10px;}
   .ot3-status i{width:7px;height:7px;border-radius:50%;background:#fbbf24;}
-  .ot3-dm{position:absolute;right:46px;bottom:52px;top:168px;width:24%;max-width:320px;z-index:2;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;text-align:right;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 30%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 30%,#000 100%);}
-  .ot3-dm-row{font-size:13.5px;color:rgba(255,255,255,.95);text-shadow:0 2px 12px rgba(0,0,0,.88);word-break:break-word;}
+  .ot3-dm{position:absolute;right:46px;bottom:52px;top:168px;width:24%;max-width:320px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;gap:8px;text-align:right;overflow:hidden;}
+  .ot3-dm-row{flex-shrink:0;box-sizing:border-box;max-width:100%;font-size:13px;color:rgba(255,255,255,.96);background:rgba(12,16,28,.50);backdrop-filter:blur(8px);padding:7px 11px;border-radius:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;}
   .ot3-dm-row b{color:#bae6fd;margin-left:6px;}
   /* ---- 样式 4：日系明信片 / 拍立得 ---- */
   .ot4-scrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(255,248,240,.06),rgba(18,16,28,.40));pointer-events:none;}
   .ot4-notes{position:absolute;left:44px;top:52px;bottom:52px;width:22%;max-width:320px;z-index:2;display:flex;flex-direction:column;justify-content:center;gap:12px;overflow:hidden;}
-  .ot4-note{padding:10px 14px;border-radius:14px;font-size:13px;color:#2c2520;background:rgba(255,250,242,.85);backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.9);word-break:break-word;}
+  .ot4-note{flex-shrink:0;padding:10px 14px;border-radius:14px;font-size:13px;color:#2c2520;background:rgba(255,250,242,.85);backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.9);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;box-sizing:border-box;max-width:100%;}
   .ot4-note:nth-child(odd){transform:rotate(-1.4deg);}
-  .ot4-note:nth-child(even){transform:rotate(1.3deg);margin-left:14px;background:rgba(240,249,255,.85);}
+  .ot4-note:nth-child(even){transform:rotate(1.3deg);margin-left:8px;background:rgba(240,249,255,.85);width:calc(100% - 8px);}
   .ot4-note b{color:#0369a1;margin-right:6px;}
   .ot4-note:nth-child(odd) b{color:#be123c;}
-  .ot4-card{position:absolute;left:50%;top:50%;transform:translate(-52%,-50%) rotate(-1.3deg);z-index:3;width:44%;max-width:620px;padding:36px 38px 32px;border-radius:10px;background:rgba(255,251,244,.92);backdrop-filter:blur(14px);color:#292524;box-shadow:0 28px 70px rgba(0,0,0,.40),0 0 0 1px rgba(255,255,255,.95);box-sizing:border-box;}
+  .ot4-card{position:absolute;left:50%;top:50%;transform:translate(-52%,-50%) rotate(-1.3deg);z-index:3;width:44%;max-width:620px;max-height:calc(100vh - 76px);overflow:hidden;padding:24px 28px 22px;border-radius:10px;background:rgba(255,251,244,.92);backdrop-filter:blur(14px);color:#292524;box-shadow:0 28px 70px rgba(0,0,0,.40),0 0 0 1px rgba(255,255,255,.95);box-sizing:border-box;}
   .ot4-tape{position:absolute;top:-13px;left:50%;transform:translateX(-50%) rotate(1.8deg);width:120px;height:26px;background:rgba(253,224,71,.62);border:1px solid rgba(234,179,8,.30);}
   .ot4-srow{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;}
   .ot4-date{font-family:Consolas,monospace;font-size:12px;letter-spacing:1.4px;color:#78716c;}
   .ot4-stamp{width:58px;height:70px;flex-shrink:0;border:2px dashed #fda4af;border-radius:6px;padding:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#fff1f2,#e0f2fe);font-size:10px;color:#9f1239;font-weight:700;transform:rotate(5deg);}
   .ot4-stamp i{font-style:normal;font-size:20px;margin-bottom:2px;}
-  .ot4-title{font-family:""Songti SC"",""SimSun"",serif;font-size:36px;font-weight:700;color:#1c1917;margin-top:10px;line-height:1.3;word-break:break-word;}
-  .ot4-msg{font-size:17px;line-height:1.85;color:#44403c;margin-top:14px;white-space:pre-wrap;border-left:3px solid #fb7185;padding-left:14px;word-break:break-word;}
-  .ot4-foot{margin-top:22px;padding-top:12px;border-top:1px dashed #d6d3d1;font-size:12px;color:#78716c;display:flex;justify-content:space-between;}
+  .ot4-title{font-family:""Songti SC"",""SimSun"",serif;font-size:clamp(22px,1.9vw,36px);font-weight:700;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#1c1917;margin-top:8px;line-height:1.3;word-break:break-word;}
+  .ot4-msg{font-size:clamp(13px,0.95vw,17px);line-height:1.65;max-height:calc(1.65em * 4);overflow:hidden;color:#44403c;margin-top:12px;white-space:pre-wrap;border-left:3px solid #fb7185;padding-left:14px;word-break:break-word;}
+  .ot4-foot{margin-top:12px;padding-top:9px;border-top:1px dashed #d6d3d1;font-size:12px;color:#78716c;display:flex;justify-content:space-between;}
   .ot4-sticky{position:absolute;right:48px;top:52px;width:270px;padding:16px 18px;z-index:2;background:rgba(254,249,195,.92);color:#292524;border-radius:4px;transform:rotate(2deg);box-shadow:0 16px 36px rgba(0,0,0,.30);box-sizing:border-box;}
   .ot4-sticky h4{margin:0 0 9px;font-size:12.5px;letter-spacing:1.2px;color:#854d0e;display:flex;justify-content:space-between;}
   .ot4-sq{font-size:12.5px;padding:5px 0;border-bottom:1px dashed rgba(133,77,14,.25);display:flex;justify-content:space-between;gap:8px;}
@@ -1985,6 +2054,103 @@ internal sealed class OverlayServer : IDisposable
   .ot4-ptit span:last-child{font-size:11.5px;font-weight:400;color:#78716c;flex-shrink:0;}
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
+   #o2QList{max-height:20vh;overflow:hidden;}
+   /* 视口高度紧凑（如 1280×720） */
+   @media (max-height:800px){
+     .outro-grid{padding:24px 32px;gap:20px;}
+     .outro-dm-persp{height:88vh;max-height:88vh;}
+     .outro-center{padding:24px 28px;max-height:88vh;}
+     .outro-title{font-size:clamp(24px,2.1vw,34px);margin-top:14px;}
+     .outro-msg{font-size:15px;line-height:1.5;max-height:calc(1.5em * 5);margin-top:12px;}
+     .outro-note{margin-top:14px;padding-top:10px;}
+     .outro-right{gap:12px;max-height:88vh;}
+     .outro-player{padding:14px 16px;}
+     .outro-queue{padding:12px 14px;min-height:0;max-height:44vh;}
+     .ot1-top{height:64px;}
+     .ot1-marquee{font-size:13px;}
+     .ot1-screen-frame{top:64px;bottom:74px;}
+     .ot1-curtain{top:64px;bottom:74px;}
+     .ot1-bot{height:74px;padding:0 28px;}
+     .ot1-center{top:70px;bottom:84px;padding:4px 20px;}
+     .ot1-dm{top:76px;bottom:84px;}
+     .ot1-title{font-size:clamp(24px,2.2vw,38px);}
+     .ot1-msg{font-size:15px;line-height:1.5;max-height:calc(1.5em * 4);margin-top:12px;}
+     .ot1-rule{margin:10px auto;}
+     .ot1-note{margin-top:12px;}
+     .ot2-wrap{padding:24px 32px;gap:20px;}
+     .ot2-left,.ot2-right{max-height:calc(100vh - 48px);}
+     .ot2-stage{margin-top:0;gap:24px;}
+     .ot2-dm-head{flex-shrink:0;}
+     .ot2-vwrap{width:200px;height:200px;}
+     .ot2-cov{width:180px;height:180px;left:-10px;top:10px;}
+     .ot2-disc{width:184px;height:184px;top:8px;right:-24px;}
+     .ot2-dlabel{width:62px;height:62px;}
+     .ot2-song{font-size:26px;}
+     .ot2-lyr{font-size:14px;margin-top:10px;}
+     .ot2-dm{padding:12px 14px;}
+     .ot2-dm-head{margin-bottom:7px;}
+     .ot2-dm-grid{gap:6px 14px;}
+     .ot3-bl{bottom:32px;left:40px;max-height:calc(100vh - 72px);}
+     .ot3-title{font-size:clamp(24px,2.6vw,42px);}
+     .ot3-msg{font-size:16px;line-height:1.5;max-height:calc(1.5em * 4);margin-top:10px;}
+     .ot3-status{margin-top:10px;}
+     .ot3-pill{top:26px;right:32px;width:300px;}
+     .ot3-dm{right:32px;top:158px;bottom:32px;width:24%;}
+     .ot4-notes{top:32px;bottom:32px;left:32px;}
+     .ot4-card{max-height:calc(100vh - 56px);padding:20px 26px 18px;}
+     .ot4-title{font-size:clamp(22px,1.8vw,30px);}
+     .ot4-msg{font-size:14px;line-height:1.55;max-height:calc(1.55em * 4);margin-top:10px;}
+     .ot4-sticky{top:32px;right:32px;width:240px;padding:12px 14px;}
+     .ot4-polaroid{bottom:30px;right:32px;width:220px;padding:10px 10px 12px;}
+     .ot4-pcov{height:120px;}
+   }
+   /* 超长文案自适应（data-compact=1/2 放在媒体查询之后以确保优先；标题用整行 line-clamp，正文用整行 line-height 倍数避免半行切字） */
+   #outroOverlay[data-compact=""1""] .outro-pill{padding:5px 12px;font-size:12px;}
+   #outroOverlay[data-compact=""1""] .outro-title{font-size:clamp(22px,1.8vw,34px);margin-top:14px;-webkit-line-clamp:2;line-height:1.25;}
+   #outroOverlay[data-compact=""1""] .outro-msg{font-size:clamp(14px,1vw,17px);line-height:1.5;max-height:calc(1.5em * 5);margin-top:12px;}
+
+   #outroOverlay[data-compact=""2""] .outro-pill{padding:4px 10px;font-size:11.5px;}
+   #outroOverlay[data-compact=""2""] .outro-title{font-size:clamp(18px,1.25vw,23px);margin-top:10px;line-height:1.2;-webkit-line-clamp:3;}
+   #outroOverlay[data-compact=""2""] .outro-msg{font-size:clamp(12px,0.8vw,14px);line-height:1.42;max-height:calc(1.42em * 6);margin-top:10px;}
+   #outroOverlay[data-compact=""2""] .outro-note{margin-top:14px;padding-top:10px;}
+
+   #outroOverlay[data-compact=""1""] .ot1-rule{margin:10px auto;}
+   #outroOverlay[data-compact=""1""] .ot1-title{font-size:clamp(22px,1.9vw,36px);-webkit-line-clamp:3;line-height:1.22;}
+   #outroOverlay[data-compact=""1""] .ot1-msg{font-size:clamp(14px,0.95vw,17px);line-height:1.5;max-height:calc(1.5em * 5);margin-top:12px;}
+   #outroOverlay[data-compact=""1""] .ot1-note{margin-top:14px;}
+
+   #outroOverlay[data-compact=""2""] .ot1-kicker{font-size:11.5px;letter-spacing:4px;}
+   #outroOverlay[data-compact=""2""] .ot1-rule{margin:8px auto;}
+   #outroOverlay[data-compact=""2""] .ot1-title{font-size:clamp(17px,1.35vw,24px);line-height:1.2;-webkit-line-clamp:3;}
+   #outroOverlay[data-compact=""2""] .ot1-msg{font-size:clamp(12px,0.8vw,14px);line-height:1.42;max-height:calc(1.42em * 6);margin-top:10px;}
+   #outroOverlay[data-compact=""2""] .ot1-note{margin-top:10px;font-size:11.5px;letter-spacing:1px;}
+
+   #outroOverlay[data-compact=""1""] .ot2-letter{padding:20px 24px;}
+   #outroOverlay[data-compact=""1""] .ot2-title{font-size:clamp(20px,1.6vw,28px);margin-top:8px;-webkit-line-clamp:2;line-height:1.25;}
+   #outroOverlay[data-compact=""1""] .ot2-msg{font-size:14px;line-height:1.5;max-height:calc(1.5em * 4);margin-top:10px;}
+
+   #outroOverlay[data-compact=""2""] .ot2-letter{padding:16px 20px;border-radius:18px;}
+   #outroOverlay[data-compact=""2""] .ot2-badge{font-size:10.5px;letter-spacing:1.5px;}
+   #outroOverlay[data-compact=""2""] .ot2-title{font-size:clamp(16px,1.2vw,21px);margin-top:6px;line-height:1.2;-webkit-line-clamp:3;}
+   #outroOverlay[data-compact=""2""] .ot2-msg{font-size:clamp(12px,0.8vw,13.5px);line-height:1.42;max-height:calc(1.42em * 4);margin-top:8px;}
+   #outroOverlay[data-compact=""2""] .ot2-sign{margin-top:8px;padding-top:7px;font-size:11px;}
+
+   #outroOverlay[data-compact=""1""] .ot3-title{font-size:clamp(22px,2.1vw,38px);margin-top:8px;-webkit-line-clamp:2;line-height:1.2;}
+   #outroOverlay[data-compact=""1""] .ot3-msg{font-size:clamp(14px,0.95vw,17px);line-height:1.5;max-height:calc(1.5em * 4);margin-top:10px;}
+
+   #outroOverlay[data-compact=""2""] .ot3-title{font-size:clamp(17px,1.7vw,28px);line-height:1.18;-webkit-line-clamp:3;margin-top:6px;}
+   #outroOverlay[data-compact=""2""] .ot3-msg{font-size:clamp(12px,0.8vw,13.5px);line-height:1.42;max-height:calc(1.42em * 4);margin-top:8px;}
+   #outroOverlay[data-compact=""2""] .ot3-status{margin-top:8px;font-size:11.5px;}
+
+   #outroOverlay[data-compact=""1""] .ot4-card{padding:20px 24px 18px;}
+   #outroOverlay[data-compact=""1""] .ot4-title{font-size:clamp(20px,1.6vw,28px);margin-top:6px;-webkit-line-clamp:2;line-height:1.25;}
+   #outroOverlay[data-compact=""1""] .ot4-msg{font-size:14px;line-height:1.5;max-height:calc(1.5em * 4);margin-top:10px;}
+
+   #outroOverlay[data-compact=""2""] .ot4-card{padding:18px 22px 16px;}
+   #outroOverlay[data-compact=""2""] .ot4-title{font-size:clamp(16px,1.2vw,22px);margin-top:4px;line-height:1.2;-webkit-line-clamp:2;}
+   #outroOverlay[data-compact=""2""] .ot4-msg{font-size:clamp(12px,0.8vw,13.5px);line-height:1.42;max-height:calc(1.42em * 5);margin-top:8px;padding-left:10px;}
+   #outroOverlay[data-compact=""2""] .ot4-foot{margin-top:10px;padding-top:8px;font-size:11px;}
+   #outroOverlay[data-compact=""2""] .ot4-stamp{width:46px;height:56px;}
 </style>
 </head>
 <body>
@@ -2838,6 +3004,336 @@ var lastGlLyricKey='', lastOwLyricKey='';
   }
   addEventListener('resize',resizeOw); resizeOw();
 
+  // 下播背景视频状态必须在 apply 外持久保存：apply 每 400ms 轮询调用，若在内部声明会每拍重置导致视频每拍 load() 卡死
+  var outroOverlay=document.getElementById('outroOverlay');
+  var outroBgLastNonce=-1;
+  var outroBgLastKind='';
+  var outroCovLastNonce=-1;
+  var outroLastCompact=-1;
+  var outroSigOQ='', outroSigO2Q='', outroSigO4Q='', outroSigODm='';
+  var outroDmSigs={};
+  var outroReportedErr={};
+  var outroStaticCache=null;
+  function outroStatics(){
+    if(outroStaticCache || !outroOverlay) return outroStaticCache || {};
+    outroStaticCache={
+      all:function(sel){ return outroOverlay.querySelectorAll(sel); },
+      otitles:outroOverlay.querySelectorAll('.js-otitle'),
+      omsgs:outroOverlay.querySelectorAll('.js-omsg'),
+      odate:outroOverlay.querySelectorAll('.js-odate'),
+      osong:outroOverlay.querySelectorAll('.js-osong'),
+      oart:outroOverlay.querySelectorAll('.js-oart'),
+      ol1:outroOverlay.querySelectorAll('.js-ol1'),
+      ofill:outroOverlay.querySelectorAll('.js-ofill'),
+      opos:outroOverlay.querySelectorAll('.js-opos'),
+      odur:outroOverlay.querySelectorAll('.js-odur'),
+      oqcnt:outroOverlay.querySelectorAll('.js-oqcnt'),
+      ocov:outroOverlay.querySelectorAll('.js-ocov')
+    };
+    return outroStaticCache;
+  }
+  function clearOutroBgVideo(bgVid){
+    if(!bgVid) return;
+    try{ bgVid.pause(); }catch(e){}
+    bgVid.onloadeddata=null;
+    bgVid.oncanplay=null;
+    bgVid.onended=null;
+    bgVid.onerror=null;
+    bgVid.classList.remove('ok');
+    if(bgVid.getAttribute('src')){
+      bgVid.removeAttribute('src');
+      try{ bgVid.load(); }catch(e){}
+    }
+  }
+  function reportOutroVideoError(bgVid, nonce){
+    try{
+      if(outroBgLastKind!=='video' || outroBgLastNonce!==nonce) return;
+      var code=(bgVid && bgVid.error && bgVid.error.code) || 4;
+      if(code===1) return; // MEDIA_ERR_ABORTED：切源/主动清理触发，不算解码失败
+      if(code<2 || code>4) code=4;
+      var key=String(nonce)+':'+String(code);
+      if(outroReportedErr[key]) return;
+      outroReportedErr[key]=1;
+      if(window.fetch) fetch('/outro-video-error?n='+encodeURIComponent(String(nonce))+'&c='+String(code)+'&t='+Date.now(),{cache:'no-store'}).catch(function(){});
+    }catch(e){}
+  }
+  function applyOutro(st){
+    if(!outroOverlay) return;
+    if(!st || !st.outroMode){
+      var wasOn=outroOverlay.className.indexOf('on')>=0 || outroBgLastNonce!==-1 || outroBgLastKind!=='';
+      outroOverlay.className='';
+      if(wasOn){
+        clearOutroBgVideo(document.getElementById('outroBgVid'));
+        outroBgLastNonce=-1;
+        outroBgLastKind='';
+        var bgImgOff=document.getElementById('outroBgImg');
+        if(bgImgOff){ bgImgOff.onload=null; bgImgOff.onerror=null; bgImgOff.classList.remove('ok'); if(bgImgOff.getAttribute('src')) bgImgOff.removeAttribute('src'); }
+        outroLastCompact=-1;
+      }
+      return;
+    }
+    if(outroOverlay.className!=='on') outroOverlay.className='on';
+    var oStyle=Number(st.outroStyle)||0;
+    if(oStyle<0 || oStyle>4) oStyle=0;
+    if(outroOverlay.getAttribute('data-ostyle')!==String(oStyle)) outroOverlay.setAttribute('data-ostyle', String(oStyle));
+    var stc=outroStatics();
+    var setNodeTxt=function(e,val){ if(e && e.textContent!==val) e.textContent=val; };
+    var setArrTxt=function(arr,val){ for(var i=0;i<arr.length;i++) setNodeTxt(arr[i],val); };
+    var setT=function(id,val){ setNodeTxt(document.getElementById(id),val); };
+    var titleTxt=st.outroTitle || '感谢今天的陪伴，晚安好梦';
+    var msgTxt=st.outroMessage || '';
+    var msgLines=msgTxt ? msgTxt.split('\n').length : 0;
+    var compact=(titleTxt.length>44 || msgTxt.length>180 || msgLines>8)?2:((titleTxt.length>24 || msgTxt.length>90 || msgLines>4)?1:0);
+    if(compact!==outroLastCompact){
+      outroLastCompact=compact;
+      if(compact>0) outroOverlay.setAttribute('data-compact',String(compact));
+      else outroOverlay.removeAttribute('data-compact');
+    }
+    var nowD=new Date();
+    var dateTxt=nowD.getFullYear()+'.'+String(nowD.getMonth()+1).padStart(2,'0')+'.'+String(nowD.getDate()).padStart(2,'0')+' · GOODNIGHT';
+    setT('oTitle', titleTxt); setArrTxt(stc.otitles, titleTxt);
+    setT('oMsg', msgTxt); setArrTxt(stc.omsgs, msgTxt);
+    setArrTxt(stc.odate, dateTxt);
+    var bgNonce=Number(st.outroBgNonce)||0;
+    var bgKind=bgNonce>0?(st.outroBgKind||'image'):'';
+    var bgImg=document.getElementById('outroBgImg');
+    var bgVid=document.getElementById('outroBgVid');
+    if(bgNonce!==outroBgLastNonce || bgKind!==outroBgLastKind){
+      outroBgLastNonce=bgNonce;
+      outroBgLastKind=bgKind;
+      var bgUrl='/outro-bg?n='+encodeURIComponent(String(bgNonce));
+      if(bgNonce>0 && bgKind==='video'){
+        if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); bgImg.removeAttribute('src'); }
+        if(bgVid){
+          try{ bgVid.pause(); }catch(e){}
+          bgVid.onloadeddata=null; bgVid.oncanplay=null; bgVid.onended=null; bgVid.onerror=null;
+          bgVid.classList.remove('ok');
+          if(bgVid.getAttribute('src')) bgVid.removeAttribute('src');
+          bgVid.muted=true;
+          bgVid.loop=true;
+          bgVid.playsInline=true;
+          var vidNonce=bgNonce;
+          var showVid=function(){ if(outroBgLastKind==='video' && outroBgLastNonce===vidNonce) bgVid.classList.add('ok'); };
+          bgVid.onloadeddata=showVid;
+          bgVid.oncanplay=showVid;
+          bgVid.onerror=function(){ bgVid.classList.remove('ok'); reportOutroVideoError(bgVid, vidNonce); };
+          bgVid.src=bgUrl;
+          try{ bgVid.load(); }catch(e){}
+          try{ var p0=bgVid.play(); if(p0&&p0.catch) p0.catch(function(){}); }catch(e){}
+        }
+      } else if(bgNonce>0){
+        clearOutroBgVideo(bgVid);
+        if(bgImg){
+          bgImg.onload=function(){ bgImg.classList.add('ok'); };
+          bgImg.onerror=function(){ bgImg.classList.remove('ok'); };
+          bgImg.src=bgUrl;
+        }
+      } else {
+        clearOutroBgVideo(bgVid);
+        if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); if(bgImg.getAttribute('src')) bgImg.removeAttribute('src'); }
+      }
+    }
+    var cNonce=Number(st.coverNonce)||0;
+    if(cNonce!==outroCovLastNonce){
+      outroCovLastNonce=cNonce;
+      var covs=stc.ocov;
+      for(var ci=0;ci<covs.length;ci++){
+        (function(cov){
+          if(cNonce>0){
+            cov.onload=function(){ cov.classList.add('ok'); };
+            cov.onerror=function(){ cov.classList.remove('ok'); };
+            cov.src='/cover?n='+encodeURIComponent(String(cNonce));
+          } else {
+            cov.onload=null; cov.onerror=null;
+            cov.classList.remove('ok');
+            cov.removeAttribute('src');
+          }
+        })(covs[ci]);
+      }
+    }
+    var hasTrack=!!(st.title);
+    var songTxt=hasTrack ? st.title : '当前没有播放';
+    var artTxt=st.artist || '';
+    var lyr=extFindLyrics(st);
+    var l1Txt=lyr.l1 || (hasTrack ? (st.playing ? '♪ 正在播放…' : '已暂停') : '');
+    var l2Txt=lyr.l2 || '';
+    var pctTxt=((st.hasTimeline&&st.duration>0)?Math.max(0,Math.min(100,st.position/st.duration*100)):0).toFixed(1)+'%';
+    var posTxt=st.hasTimeline?fmt(st.position):'';
+    var durTxt=st.hasTimeline?fmt(st.duration):'';
+    setT('oTag', hasTrack ? (st.requester ? ('点歌 · '+st.requester) : (st.playing ? '正在播放' : '已暂停')) : '等待播放');
+    setT('oSong', songTxt); setArrTxt(stc.osong, songTxt);
+    setT('oArtist', artTxt); setArrTxt(stc.oart, artTxt);
+    setT('oL1', l1Txt); setArrTxt(stc.ol1, l1Txt);
+    setT('oL2', l2Txt);
+    var fills=stc.ofill;
+    for(var fi=0;fi<fills.length;fi++){ if(fills[fi].style.width!==pctTxt) fills[fi].style.width=pctTxt; }
+    setArrTxt(stc.opos, posTxt);
+    setArrTxt(stc.odur, durTxt);
+    var qList=st.queueList||[];
+    setT('oQCount', String(qList.length)); setArrTxt(stc.oqcnt, String(qList.length));
+    setT('o3Chip', '待播 '+qList.length);
+    var nextItem=null;
+    for(var nqi=0;nqi<qList.length;nqi++){ if(!qList[nqi].current){ nextItem=qList[nqi]; break; } }
+    var pendingCnt=0;
+    for(var pqi=0;pqi<qList.length;pqi++){ if(!qList[pqi].current) pendingCnt++; }
+    setT('o1NextLbl', pendingCnt>0 ? ('NEXT REEL · 剩余 '+pendingCnt+' 首') : 'NEXT REEL · 收尾中');
+    var nextTxt=nextItem ? (((nextItem.priorityTier||0)>0?'⚡ ':(nextItem.pinned?'📌 ':''))+(nextItem.title||'')) : '播完当前曲目即散场';
+    setT('o1Next', nextTxt);
+    setT('o3Next', nextItem ? ('下一首：'+nextTxt) : '队列已空');
+
+    var qSigParts=[];
+    var maxQ=Math.min(qList.length,8);
+    for(var qs=0;qs<maxQ;qs++){ var q0=qList[qs]; qSigParts.push((q0.title||'')+'\u0001'+(q0.requester||'')+'\u0001'+(q0.current?1:0)+(q0.priorityTier||0)+(q0.pinned?1:0)); }
+    var qSig='n'+qList.length+'|'+qSigParts.join('\u0002');
+    var qHost=document.getElementById('oQList');
+    if(qHost && qSig!==outroSigOQ){
+      outroSigOQ=qSig;
+      qHost.textContent='';
+      if(qList.length===0){
+        var emp=document.createElement('div');
+        emp.className='outro-q-row';
+        emp.textContent='队列已空，播完当前曲目即收尾';
+        qHost.appendChild(emp);
+      } else {
+        for(var qi=0;qi<maxQ;qi++){
+          var it=qList[qi];
+          var row=document.createElement('div');
+          row.className='outro-q-row'+(it.current?' cur':'');
+          var nm=document.createElement('span');
+          nm.className='outro-q-name';
+          var pfx=it.current?'♪ ':(((it.priorityTier||0)>0?'⚡ ':(it.pinned?'📌 ':''))+((qi+1)+'. '));
+          nm.textContent=pfx+(it.title||'');
+          var rq=document.createElement('span');
+          rq.className='outro-q-req';
+          rq.textContent=it.requester||'';
+          row.appendChild(nm); row.appendChild(rq);
+          qHost.appendChild(row);
+        }
+        if(qList.length>maxQ){
+          var more=document.createElement('div');
+          more.className='outro-q-row';
+          more.textContent='… 还有 '+(qList.length-maxQ)+' 首';
+          qHost.appendChild(more);
+        }
+      }
+    }
+    var q2Parts=[];
+    var m2=Math.min(qList.length,5);
+    for(var q2i=0;q2i<m2;q2i++){ var q1=qList[q2i]; q2Parts.push((q1.title||'')+'\u0001'+(q1.requester||'')+'\u0001'+(q1.current?1:0)+(q1.priorityTier||0)); }
+    var q2Sig=q2Parts.join('\u0002');
+    var o2Q=document.getElementById('o2QList');
+    if(o2Q && q2Sig!==outroSigO2Q){
+      outroSigO2Q=q2Sig;
+      o2Q.textContent='';
+      for(var i2=0;i2<m2;i2++){
+        var it2=qList[i2];
+        var r2=document.createElement('div'); r2.className='ot2-qrow';
+        var n2=document.createElement('span'); n2.textContent=(it2.current?'♪ ':(((it2.priorityTier||0)>0?'⚡ ':'')))+(it2.title||'');
+        var q2=document.createElement('small'); q2.textContent=it2.requester||'';
+        r2.appendChild(n2); r2.appendChild(q2); o2Q.appendChild(r2);
+      }
+      if(m2===0){ var e2=document.createElement('div'); e2.className='ot2-qrow'; e2.textContent='播完当前曲目即收尾'; o2Q.appendChild(e2); }
+    }
+    var q4Parts=[];
+    var m4=Math.min(qList.length,4);
+    for(var q4i=0;q4i<m4;q4i++){ var q3=qList[q4i]; q4Parts.push((q3.title||'')+'\u0001'+(q3.requester||'')+'\u0001'+(q3.current?1:0)+(q3.priorityTier||0)); }
+    var q4Sig=q4Parts.join('\u0002');
+    var o4Q=document.getElementById('o4QList');
+    if(o4Q && q4Sig!==outroSigO4Q){
+      outroSigO4Q=q4Sig;
+      o4Q.textContent='';
+      for(var i4=0;i4<m4;i4++){
+        var it4=qList[i4];
+        var r4=document.createElement('div'); r4.className='ot4-sq';
+        var n4=document.createElement('span'); n4.textContent=(it4.current?'♪ ':(((it4.priorityTier||0)>0?'⚡ ':'')))+(it4.title||'');
+        var q4=document.createElement('span'); q4.textContent=it4.requester||'';
+        r4.appendChild(n4); r4.appendChild(q4); o4Q.appendChild(r4);
+      }
+      if(m4===0){ var e4=document.createElement('div'); e4.className='ot4-sq'; e4.textContent='播完当前曲目即收尾'; o4Q.appendChild(e4); }
+    }
+    var dms=st.outroDanmaku||[];
+    setT('oDmCount', String(dms.length));
+    // 列表展示最近若干条完整弹幕（按面板实际可用高度自适应截取最近可容纳条数，绝不溢出压标题/半行裁切）；徽标为缓存计数（上限 24）
+    var dmStart=Math.max(0, dms.length-12);
+    var dmHost=document.getElementById('oDmList');
+    var dmAvailH=dmHost ? dmHost.clientHeight : 0;
+    var dmSigParts=[];
+    for(var dsi=dmStart;dsi<dms.length;dsi++){ var ds=dms[dsi]; dmSigParts.push((ds.user||'')+'\u0001'+(ds.text||'')+'\u0001'+(ds.time||'')); }
+    var dmSig='h'+dmAvailH+'|'+dmSigParts.join('\u0002');
+    if(dmHost && dmAvailH>0 && dmSig!==outroSigODm){
+      outroSigODm=dmSig;
+      dmHost.textContent='';
+      if(dms.length===0){
+        var dmEmp=document.createElement('div');
+        dmEmp.className='outro-dm-item';
+        dmEmp.textContent='等待弹幕飘过…';
+        dmHost.appendChild(dmEmp);
+      } else {
+        for(var di=dmStart;di<dms.length;di++){
+          var dm=dms[di];
+          var box=document.createElement('div');
+          box.className='outro-dm-item';
+          if(dm.user){
+            var u=document.createElement('span');
+            u.className='outro-dm-user';
+            u.textContent=dm.user+'：';
+            box.appendChild(u);
+          }
+          var txt=document.createElement('span');
+          txt.textContent=dm.text||'';
+          box.appendChild(txt);
+          if(dm.time){
+            var tm=document.createElement('span');
+            tm.className='outro-dm-time';
+            tm.textContent=dm.time;
+            box.appendChild(tm);
+          }
+          dmHost.appendChild(box);
+        }
+        // 实测子项布局高度（不受 rotateY 3D 变换影响），自最新向最旧累加，超预算的最旧弹幕整项移除，保证列表上方不溢出
+        var dmNodes=dmHost.children;
+        var gapPx=8;
+        try{ var csRow=parseFloat(window.getComputedStyle(dmHost).rowGap); if(isFinite(csRow)) gapPx=csRow; }catch(e){}
+        var heights=[];
+        for(var hi=0;hi<dmNodes.length;hi++) heights.push(dmNodes[hi].offsetHeight||0);
+        var accH=0, keepFrom=dmNodes.length-1;
+        for(var hj=dmNodes.length-1;hj>=0;hj--){
+          var addH=heights[hj]+(hj<dmNodes.length-1?gapPx:0);
+          if(accH+addH>dmAvailH-4) break;
+          accH+=addH;
+          keepFrom=hj;
+        }
+        while(keepFrom>0 && dmHost.firstChild){ dmHost.removeChild(dmHost.firstChild); keepFrom--; }
+      }
+    }
+    var fillSimpleDm=function(hostId, cls, maxN, userFirst){
+      var h=document.getElementById(hostId); if(!h) return;
+      var start=Math.max(0, dms.length-maxN);
+      var parts=[];
+      for(var si=start;si<dms.length;si++){ var sd=dms[si]; parts.push((sd.user||'')+'\u0001'+(sd.text||'')); }
+      var sig=parts.join('\u0002');
+      if(outroDmSigs[hostId]===sig) return;
+      outroDmSigs[hostId]=sig;
+      h.textContent='';
+      for(var k=start;k<dms.length;k++){
+        var d=dms[k];
+        var el=document.createElement('div'); el.className=cls;
+        if(userFirst){
+          if(d.user){ var b=document.createElement('b'); b.textContent=d.user+' '; el.appendChild(b); }
+          el.appendChild(document.createTextNode(d.text||''));
+        } else {
+          el.appendChild(document.createTextNode((d.text||'')+' '));
+          if(d.user){ var b2=document.createElement('b'); b2.textContent=d.user; el.appendChild(b2); }
+        }
+        h.appendChild(el);
+      }
+    };
+    fillSimpleDm('o1Dm', 'ot1-dm-row', 8, true);
+    fillSimpleDm('o2Dm', 'ot2-dm-item', 6, true);
+    fillSimpleDm('o3Dm', 'ot3-dm-row', 7, false);
+    fillSimpleDm('o4Dm', 'ot4-note', 6, true);
+  }
+
   function apply(st){
     // 页面结构版本握手：页面常量一致时不 reload；只有服务端版本更新时才按版本号 reload 一次
     if(st && st.pageVersion){
@@ -2846,7 +3342,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 19){
+      if(st.pageVersion !== 20){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -2874,252 +3370,15 @@ var lastGlLyricKey='', lastOwLyricKey='';
       else showToast(st.toast);
     }
 
-  var outroOverlay=document.getElementById('outroOverlay');
-  var outroBgLastNonce=-1;
-  var outroBgLastKind='';
-  var outroCovLastNonce=-1;
-  function clearOutroBgVideo(bgVid){
-    if(!bgVid) return;
-    try{ bgVid.pause(); }catch(e){}
-    bgVid.onloadeddata=null;
-    bgVid.oncanplay=null;
-    bgVid.onended=null;
-    bgVid.onerror=null;
-    bgVid.classList.remove('ok');
-    if(bgVid.getAttribute('src')){
-      bgVid.removeAttribute('src');
-      try{ bgVid.load(); }catch(e){}
-    }
-  }
-  function applyOutro(st){
-    if(!outroOverlay) return;
-    if(!st || !st.outroMode){
-      outroOverlay.className='';
-      clearOutroBgVideo(document.getElementById('outroBgVid'));
-      outroBgLastNonce=-1;
-      outroBgLastKind='';
-      return;
-    }
-    outroOverlay.className='on';
-    var oStyle=Number(st.outroStyle)||0;
-    if(oStyle<0 || oStyle>4) oStyle=0;
-    outroOverlay.setAttribute('data-ostyle', String(oStyle));
-    var setT=function(id,val){ var e=document.getElementById(id); if(e) e.textContent=val; };
-    var setAll=function(sel,val){ var arr=outroOverlay.querySelectorAll(sel); for(var i=0;i<arr.length;i++) arr[i].textContent=val; };
-    var titleTxt=st.outroTitle || '感谢今天的陪伴，晚安好梦';
-    var msgTxt=st.outroMessage || '';
-    var nowD=new Date();
-    var dateTxt=nowD.getFullYear()+'.'+String(nowD.getMonth()+1).padStart(2,'0')+'.'+String(nowD.getDate()).padStart(2,'0')+' · GOODNIGHT';
-    setT('oTitle', titleTxt); setAll('.js-otitle', titleTxt);
-    setT('oMsg', msgTxt); setAll('.js-omsg', msgTxt);
-    setAll('.js-odate', dateTxt);
-    var bgNonce=Number(st.outroBgNonce)||0;
-    var bgKind=bgNonce>0?(st.outroBgKind||'image'):'';
-    var bgImg=document.getElementById('outroBgImg');
-    var bgVid=document.getElementById('outroBgVid');
-    if(bgNonce!==outroBgLastNonce || bgKind!==outroBgLastKind){
-      outroBgLastNonce=bgNonce;
-      outroBgLastKind=bgKind;
-      var bgUrl='/outro-bg?n='+encodeURIComponent(String(bgNonce));
-      if(bgNonce>0 && bgKind==='video'){
-        if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); bgImg.removeAttribute('src'); }
-        if(bgVid){
-          bgVid.muted=true;
-          bgVid.loop=true;
-          bgVid.playsInline=true;
-          var showVid=function(){ bgVid.classList.add('ok'); try{ var p=bgVid.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} };
-          bgVid.onloadeddata=showVid;
-          bgVid.oncanplay=showVid;
-          bgVid.onended=function(){ try{ bgVid.currentTime=0; var p=bgVid.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} };
-          bgVid.onerror=function(){ bgVid.classList.remove('ok'); };
-          bgVid.src=bgUrl;
-          try{ bgVid.load(); }catch(e){}
-          try{ var p0=bgVid.play(); if(p0&&p0.catch) p0.catch(function(){}); }catch(e){}
-        }
-      } else if(bgNonce>0){
-        clearOutroBgVideo(bgVid);
-        if(bgImg){
-          bgImg.onload=function(){ bgImg.classList.add('ok'); };
-          bgImg.onerror=function(){ bgImg.classList.remove('ok'); };
-          bgImg.src=bgUrl;
-        }
-      } else {
-        clearOutroBgVideo(bgVid);
-        if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); bgImg.removeAttribute('src'); }
-      }
-    }
-    var cNonce=Number(st.coverNonce)||0;
-    var covs=outroOverlay.querySelectorAll('.js-ocov');
-    if(cNonce!==outroCovLastNonce){
-      outroCovLastNonce=cNonce;
-      for(var ci=0;ci<covs.length;ci++){
-        (function(cov){
-          if(cNonce>0){
-            cov.onload=function(){ cov.classList.add('ok'); };
-            cov.onerror=function(){ cov.classList.remove('ok'); };
-            cov.src='/cover?n='+encodeURIComponent(String(cNonce));
-          } else {
-            cov.classList.remove('ok');
-            cov.removeAttribute('src');
-          }
-        })(covs[ci]);
-      }
-    }
-    var hasTrack=!!(st.title);
-    var songTxt=hasTrack ? st.title : '当前没有播放';
-    var artTxt=st.artist || '';
-    var lyr=extFindLyrics(st);
-    var l1Txt=lyr.l1 || (hasTrack ? (st.playing ? '♪ 正在播放…' : '已暂停') : '');
-    var l2Txt=lyr.l2 || '';
-    var pct=(st.hasTimeline&&st.duration>0)?Math.max(0,Math.min(100,st.position/st.duration*100)):0;
-    var posTxt=st.hasTimeline?fmt(st.position):'';
-    var durTxt=st.hasTimeline?fmt(st.duration):'';
-    setT('oTag', hasTrack ? (st.requester ? ('点歌 · '+st.requester) : (st.playing ? '正在播放' : '已暂停')) : '等待播放');
-    setT('oSong', songTxt); setAll('.js-osong', songTxt);
-    setT('oArtist', artTxt); setAll('.js-oart', artTxt);
-    setT('oL1', l1Txt); setAll('.js-ol1', l1Txt);
-    setT('oL2', l2Txt);
-    var fills=outroOverlay.querySelectorAll('.js-ofill');
-    for(var fi=0;fi<fills.length;fi++) fills[fi].style.width=pct.toFixed(1)+'%';
-    setAll('.js-opos', posTxt);
-    setAll('.js-odur', durTxt);
-    var qList=st.queueList||[];
-    setT('oQCount', String(qList.length)); setAll('.js-oqcnt', String(qList.length));
-    setT('o3Chip', '待播 '+qList.length);
-    var nextItem=null;
-    for(var nqi=0;nqi<qList.length;nqi++){ if(!qList[nqi].current){ nextItem=qList[nqi]; break; } }
-    var pendingCnt=0;
-    for(var pqi=0;pqi<qList.length;pqi++){ if(!qList[pqi].current) pendingCnt++; }
-    setT('o1NextLbl', pendingCnt>0 ? ('NEXT REEL · 剩余 '+pendingCnt+' 首') : 'NEXT REEL · 收尾中');
-    var nextTxt=nextItem ? (((nextItem.priorityTier||0)>0?'⚡ ':(nextItem.pinned?'📌 ':''))+(nextItem.title||'')) : '播完当前曲目即散场';
-    setT('o1Next', nextTxt);
-    setT('o3Next', nextItem ? ('下一首：'+nextTxt) : '队列已空');
-    var qHost=document.getElementById('oQList');
-    if(qHost){
-      qHost.textContent='';
-      if(qList.length===0){
-        var emp=document.createElement('div');
-        emp.className='outro-q-row';
-        emp.textContent='队列已空，播完当前曲目即收尾';
-        qHost.appendChild(emp);
-      } else {
-        var maxQ=Math.min(qList.length, 8);
-        for(var qi=0;qi<maxQ;qi++){
-          var it=qList[qi];
-          var row=document.createElement('div');
-          row.className='outro-q-row'+(it.current?' cur':'');
-          var nm=document.createElement('span');
-          nm.className='outro-q-name';
-          var pfx=it.current?'♪ ':(((it.priorityTier||0)>0?'⚡ ':(it.pinned?'📌 ':''))+((qi+1)+'. '));
-          nm.textContent=pfx+(it.title||'');
-          var rq=document.createElement('span');
-          rq.className='outro-q-req';
-          rq.textContent=it.requester||'';
-          row.appendChild(nm); row.appendChild(rq);
-          qHost.appendChild(row);
-        }
-        if(qList.length>maxQ){
-          var more=document.createElement('div');
-          more.className='outro-q-row';
-          more.textContent='… 还有 '+(qList.length-maxQ)+' 首';
-          qHost.appendChild(more);
-        }
-      }
-    }
-    var o2Q=document.getElementById('o2QList');
-    if(o2Q){
-      o2Q.textContent='';
-      var m2=Math.min(qList.length,5);
-      for(var i2=0;i2<m2;i2++){
-        var it2=qList[i2];
-        var r2=document.createElement('div'); r2.className='ot2-qrow';
-        var n2=document.createElement('span'); n2.textContent=(it2.current?'♪ ':(((it2.priorityTier||0)>0?'⚡ ':'')))+(it2.title||'');
-        var q2=document.createElement('small'); q2.textContent=it2.requester||'';
-        r2.appendChild(n2); r2.appendChild(q2); o2Q.appendChild(r2);
-      }
-      if(m2===0){ var e2=document.createElement('div'); e2.className='ot2-qrow'; e2.textContent='播完当前曲目即收尾'; o2Q.appendChild(e2); }
-    }
-    var o4Q=document.getElementById('o4QList');
-    if(o4Q){
-      o4Q.textContent='';
-      var m4=Math.min(qList.length,4);
-      for(var i4=0;i4<m4;i4++){
-        var it4=qList[i4];
-        var r4=document.createElement('div'); r4.className='ot4-sq';
-        var n4=document.createElement('span'); n4.textContent=(it4.current?'♪ ':(((it4.priorityTier||0)>0?'⚡ ':'')))+(it4.title||'');
-        var q4=document.createElement('span'); q4.textContent=it4.requester||'';
-        r4.appendChild(n4); r4.appendChild(q4); o4Q.appendChild(r4);
-      }
-      if(m4===0){ var e4=document.createElement('div'); e4.className='ot4-sq'; e4.textContent='播完当前曲目即收尾'; o4Q.appendChild(e4); }
-    }
-    var dms=st.outroDanmaku||[];
-    setT('oDmCount', String(dms.length));
-    var dmHost=document.getElementById('oDmList');
-    if(dmHost){
-      dmHost.textContent='';
-      if(dms.length===0){
-        var dmEmp=document.createElement('div');
-        dmEmp.className='outro-dm-item';
-        dmEmp.textContent='等待弹幕飘过…';
-        dmHost.appendChild(dmEmp);
-      } else {
-        for(var di=0;di<dms.length;di++){
-          var dm=dms[di];
-          var box=document.createElement('div');
-          box.className='outro-dm-item';
-          if(dm.user){
-            var u=document.createElement('span');
-            u.className='outro-dm-user';
-            u.textContent=dm.user+'：';
-            box.appendChild(u);
-          }
-          var txt=document.createElement('span');
-          txt.textContent=dm.text||'';
-          box.appendChild(txt);
-          if(dm.time){
-            var tm=document.createElement('span');
-            tm.className='outro-dm-time';
-            tm.textContent=dm.time;
-            box.appendChild(tm);
-          }
-          dmHost.appendChild(box);
-        }
-      }
-    }
-    var fillSimpleDm=function(hostId, cls, maxN, userFirst){
-      var h=document.getElementById(hostId); if(!h) return;
-      h.textContent='';
-      var start=Math.max(0, dms.length-maxN);
-      for(var k=start;k<dms.length;k++){
-        var d=dms[k];
-        var el=document.createElement('div'); el.className=cls;
-        if(userFirst){
-          if(d.user){ var b=document.createElement('b'); b.textContent=d.user+' '; el.appendChild(b); }
-          el.appendChild(document.createTextNode(d.text||''));
-        } else {
-          el.appendChild(document.createTextNode((d.text||'')+' '));
-          if(d.user){ var b2=document.createElement('b'); b2.textContent=d.user; el.appendChild(b2); }
-        }
-        h.appendChild(el);
-      }
-    };
-    fillSimpleDm('o1Dm', 'ot1-dm-row', 8, true);
-    fillSimpleDm('o2Dm', 'ot2-dm-item', 6, true);
-    fillSimpleDm('o3Dm', 'ot3-dm-row', 7, false);
-    fillSimpleDm('o4Dm', 'ot4-note', 6, true);
-  }
-
     if(document.body){ document.body.classList.toggle('style-vinyl', !!(st && st.style === 4)); document.body.classList.toggle('style-ext', !!(st && st.style >= 5 && st.style <= 12)); }
     if(st && st.outroMode){
       hideOverlayToast();
       wrap.className=''; ow.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       if(lyricsGlobal) lyricsGlobal.className='hidden';
-      var qGlobal=document.getElementById('queueList');
-      if(qGlobal) qGlobal.className='';
       applyOutro(st);
       return;
     }
-    if(outroOverlay) outroOverlay.className='';
+    applyOutro(null);
     if(st && st.style >= 5 && st.style <= 12){
       wrap.className=''; ow.className=''; vinyl.className='';
       var owToastExt=document.getElementById('owToast');
@@ -3331,7 +3590,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=19' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=20' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

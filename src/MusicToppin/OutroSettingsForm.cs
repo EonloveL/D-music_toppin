@@ -6,6 +6,7 @@ internal sealed class OutroSettingsForm : Form
     private readonly Func<bool> _isOutroActive;
     private readonly Action<string, string, string, int> _onSave;
     private readonly Action<bool> _onToggleOutro;
+    private readonly string _initialBgPath;
 
     private readonly Label _statusLabel;
     private readonly UiComboBox _styleCombo;
@@ -30,13 +31,14 @@ internal sealed class OutroSettingsForm : Form
         _isOutroActive = isOutroActive;
         _onSave = onSave;
         _onToggleOutro = onToggleOutro;
+        _initialBgPath = (bgPath ?? "").Trim();
 
         Text = "下播感谢模式设置";
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(640, 560);
-        MinimumSize = new Size(580, 520);
+        ClientSize = new Size(660, 580);
+        MinimumSize = new Size(632, 560);
         UiTheme.ApplyForm(this);
 
         var header = UiTheme.MakeHeader(
@@ -62,8 +64,9 @@ internal sealed class OutroSettingsForm : Form
             Text = "下播画面风格",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 60),
-            AutoSize = true
+            Location = new Point(14, 56),
+            Size = new Size(94, 20),
+            AutoSize = false
         };
 
         _styleCombo = new UiComboBox
@@ -81,11 +84,12 @@ internal sealed class OutroSettingsForm : Form
 
         var bgLbl = new Label
         {
-            Text = "背景图片或循环视频（支持图片与 MP4/WebM/MOV 静音循环，建议 16:9）",
+            Text = "背景图片 / 循环视频（图 ≤20MB · 视频 ≤300MB，MP4/M4V/WebM/MOV）",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(14, 92),
-            AutoSize = true
+            Location = new Point(14, 88),
+            Size = new Size(560, 20),
+            AutoSize = false
         };
 
         var monoFont = new Font("Consolas", 9f);
@@ -154,11 +158,11 @@ internal sealed class OutroSettingsForm : Form
 
         var tipLbl = new Label
         {
-            Text = "不选文件时使用默认底色；\n视频默认静音循环播放，\n支持 5 套风格实时切换。\n下次启动默认回到直播模式。",
+            Text = "不选文件用默认底色\n视频静音循环播放\n重启回直播模式",
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
-            Location = new Point(14, 270),
-            Size = new Size(196, 86)
+            Location = new Point(14, 268),
+            Size = new Size(192, 52)
         };
 
         _feedbackLabel = new Label
@@ -171,24 +175,52 @@ internal sealed class OutroSettingsForm : Form
             AutoEllipsis = true
         };
 
+        void ApplyRect(Control c, OutroRect r)
+        {
+            var b = new Rectangle(r.X, r.Y, r.W, r.H);
+            if (c.Bounds != b) c.Bounds = b;
+        }
+
+        var layoutGuardBox = new bool[1];
         void LayoutCard()
         {
+            if (layoutGuardBox[0]) return;
             var cw = card.ClientSize.Width;
             var ch = card.ClientSize.Height;
             if (cw <= 0 || ch <= 0) return;
-            _statusLabel.Width = Math.Max(120, cw - 28);
-            clearBtn.Left = cw - 14 - clearBtn.Width;
-            pickBtn.Left = clearBtn.Left - 8 - pickBtn.Width;
-            bgHost.Width = Math.Max(140, pickBtn.Left - 14 - 8);
-            var rightW = Math.Max(180, cw - 14 - 220);
-            titleHost.Width = rightW;
-            msgHost.Width = rightW;
-            msgHost.Height = Math.Max(80, ch - 234 - 38);
-            _feedbackLabel.Top = ch - 26;
-            _feedbackLabel.Width = Math.Max(120, cw - 28);
+            layoutGuardBox[0] = true;
+            card.SuspendLayout();
+            try
+            {
+                var l = OutroPolicy.ComputeCardLayout(cw, ch, DeviceDpi, clearBtn.Width, pickBtn.Width);
+                ApplyRect(_statusLabel, l.Status);
+                ApplyRect(styleLbl, l.StyleLbl);
+                ApplyRect(_styleCombo, l.StyleCombo);
+                ApplyRect(bgLbl, l.BgLbl);
+                ApplyRect(bgHost, l.BgHost);
+                ApplyRect(pickBtn, l.PickBtn);
+                ApplyRect(clearBtn, l.ClearBtn);
+                ApplyRect(_previewBox, l.Preview);
+                ApplyRect(tipLbl, l.Tip);
+                ApplyRect(titleLbl, l.TitleLbl);
+                ApplyRect(titleHost, l.TitleHost);
+                ApplyRect(msgLbl, l.MsgLbl);
+                ApplyRect(msgHost, l.MsgHost);
+                ApplyRect(_feedbackLabel, l.Feedback);
+            }
+            finally
+            {
+                card.ResumeLayout(false);
+                layoutGuardBox[0] = false;
+            }
         }
         card.Resize += (_, _) => LayoutCard();
+        card.ClientSizeChanged += (_, _) => LayoutCard();
+        card.Layout += (_, _) => LayoutCard();
+        SizeChanged += (_, _) => LayoutCard();
         card.HandleCreated += (_, _) => LayoutCard();
+        DpiChanged += (_, _) => LayoutCard();
+        Shown += (_, _) => LayoutCard();
 
         pickBtn.Click += (_, _) =>
         {
@@ -207,11 +239,12 @@ internal sealed class OutroSettingsForm : Form
                     }
                     _bgPathBox.Text = ofd.FileName;
                     LoadPreview(ofd.FileName);
-                    SetFeedback(
-                        OutroPolicy.IsVideoBg(ofd.FileName)
-                            ? "已选循环视频，请点击「保存设置」应用到叠加层。"
-                            : "已选背景图片，请点击「保存设置」应用到叠加层。",
-                        UiTheme.TextSecondary);
+                    var fbText = OutroPolicy.IsVideoBg(ofd.FileName)
+                        ? "已选循环视频（推荐 H.264 MP4 或 VP9 WebM 编码），请点击「保存设置」应用。"
+                        : (string.Equals(OutroPolicy.SafeExtensionOrEmpty(ofd.FileName), ".webp", StringComparison.OrdinalIgnoreCase)
+                            ? "已选 WebP 图片（不支持本地缩略预览，OBS 中正常显示），请点击「保存设置」。"
+                            : "已选背景图片，请点击「保存设置」应用到叠加层。");
+                    SetFeedback(fbText, UiTheme.TextSecondary);
                 }
             }
         };
@@ -286,6 +319,7 @@ internal sealed class OutroSettingsForm : Form
 
         LoadPreview(bgPath);
         RefreshStatus();
+        LayoutCard();
     }
 
     public void SyncStyle(int style)
@@ -298,11 +332,25 @@ internal sealed class OutroSettingsForm : Form
     private bool SaveCore(bool showSuccess)
     {
         var path = (_bgPathBox.Text ?? "").Trim();
+        var clearedMissingBg = false;
         string err;
         if (!OutroPolicy.ValidateBgFile(path, out err))
         {
-            SetFeedback(err, UiTheme.Danger);
-            return false;
+            // 仅当背景路径仍是打开窗口时的原路径且文件已被移动/删除时，自动清掉失效背景后继续保存标题/风格
+            if (path.Length > 0 &&
+                string.Equals(path, _initialBgPath, StringComparison.OrdinalIgnoreCase) &&
+                !File.Exists(path))
+            {
+                path = "";
+                _bgPathBox.Text = "";
+                LoadPreview("");
+                clearedMissingBg = true;
+            }
+            else
+            {
+                SetFeedback(err, UiTheme.Danger);
+                return false;
+            }
         }
         var title = OutroPolicy.SanitizeTitle(_titleBox.Text);
         var msg = OutroPolicy.SanitizeMessage(_messageBox.Text);
@@ -310,7 +358,15 @@ internal sealed class OutroSettingsForm : Form
         _titleBox.Text = title;
         _messageBox.Text = msg.Replace("\n", Environment.NewLine);
         _onSave?.Invoke(path, title, msg, style);
-        if (showSuccess) SetFeedback("✓ 已保存下播感谢设置（当前风格：" + OutroPolicy.OutroStyleLabel(style) + "）", UiTheme.Success);
+        if (clearedMissingBg)
+            SetFeedback("原背景文件已失效并自动清空，其余设置已保存（当前风格：" + OutroPolicy.OutroStyleLabel(style) + "）", UiTheme.Success);
+        else if (showSuccess)
+        {
+            var tip = OutroPolicy.IsVideoBg(path)
+                ? "；若下播未出现视频画面，请将编码转为 H.264 MP4 / VP9 WebM"
+                : "";
+            SetFeedback("✓ 已保存下播感谢设置（当前风格：" + OutroPolicy.OutroStyleLabel(style) + "）" + tip, UiTheme.Success);
+        }
         return true;
     }
 
@@ -339,10 +395,12 @@ internal sealed class OutroSettingsForm : Form
             {
                 var fi = new FileInfo(path);
                 var sizeMb = fi.Length / (1024.0 * 1024.0);
-                var bmp = new Bitmap(192, 108);
+                var vw = Math.Max(64, (int)Math.Round(192.0 * DeviceDpi / 96.0));
+                var vh = Math.Max(36, (int)Math.Round(108.0 * DeviceDpi / 96.0));
+                var bmp = new Bitmap(vw, vh);
                 using (var g = Graphics.FromImage(bmp))
                 using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(
-                    new Rectangle(0, 0, 192, 108),
+                    new Rectangle(0, 0, vw, vh),
                     Color.FromArgb(24, 34, 62),
                     Color.FromArgb(52, 28, 74),
                     System.Drawing.Drawing2D.LinearGradientMode.ForwardDiagonal))
@@ -355,6 +413,7 @@ internal sealed class OutroSettingsForm : Form
                 using (var mutedBrush = new SolidBrush(Color.FromArgb(190, 204, 224)))
                 {
                     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    g.ScaleTransform(vw / 192f, vh / 108f);
                     g.FillRectangle(bg, 0, 0, 192, 108);
 
                     var cx = 96;
@@ -394,14 +453,66 @@ internal sealed class OutroSettingsForm : Form
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var img = Image.FromStream(fs))
             {
-                _previewBmp = new Bitmap(img);
+                var maxW = Math.Max(64, (int)Math.Round(192.0 * DeviceDpi / 96.0));
+                var maxH = Math.Max(36, (int)Math.Round(108.0 * DeviceDpi / 96.0));
+                var scale = Math.Min(maxW / (double)Math.Max(1, img.Width), maxH / (double)Math.Max(1, img.Height));
+                if (scale > 1) scale = 1;
+                var tw = Math.Max(1, (int)Math.Round(img.Width * scale));
+                var th = Math.Max(1, (int)Math.Round(img.Height * scale));
+                var bmp = new Bitmap(tw, th);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(img, new Rectangle(0, 0, tw, th));
+                }
+                _previewBmp = bmp;
                 _previewBox.Image = _previewBmp;
             }
         }
         catch
         {
-            _previewBox.Image = null;
+            // GDI+ 不支持 WebP（如 .webp 在 OBS Chromium 中可正常显示）或图片解码失败：给出说明占位，绝不显示误导性空框
+            var isWebp = string.Equals(OutroPolicy.SafeExtensionOrEmpty(path), ".webp", StringComparison.OrdinalIgnoreCase);
+            var pw = Math.Max(64, (int)Math.Round(192.0 * DeviceDpi / 96.0));
+            var ph = Math.Max(36, (int)Math.Round(108.0 * DeviceDpi / 96.0));
+            _previewBmp = BuildImagePreviewPlaceholder(pw, ph, isWebp ? "WebP 背景" : "图片背景", isWebp ? "不支持本地缩略预览\n在 OBS 中正常显示" : "无法生成本地缩略预览\n保存后在 OBS 中查看");
+            _previewBox.Image = _previewBmp;
         }
+    }
+
+    private static Bitmap BuildImagePreviewPlaceholder(int bw, int bh, string title, string subtitle)
+    {
+        var bmp = new Bitmap(bw, bh);
+        using (var g = Graphics.FromImage(bmp))
+        using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(
+            new Rectangle(0, 0, bw, bh), Color.FromArgb(34, 46, 66), Color.FromArgb(22, 34, 52),
+            System.Drawing.Drawing2D.LinearGradientMode.ForwardDiagonal))
+        using (var framePen = new Pen(Color.FromArgb(160, 190, 220, 240), 1.6f))
+        using (var titleFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold))
+        using (var subFont = new Font("Microsoft YaHei UI", 7.5f))
+        using (var titleBrush = new SolidBrush(Color.FromArgb(240, 248, 255)))
+        using (var subBrush = new SolidBrush(Color.FromArgb(195, 212, 232)))
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.ScaleTransform(bw / 192f, bh / 108f);
+            g.FillRectangle(bg, 0, 0, 192, 108);
+            g.DrawRectangle(framePen, 74, 10, 44, 28);
+            g.DrawLine(framePen, 78, 32, 89, 22);
+            g.DrawLine(framePen, 89, 22, 98, 30);
+            g.DrawLine(framePen, 98, 30, 113, 20);
+
+            using (var sf = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter
+            })
+            {
+                g.DrawString(title, titleFont, titleBrush, new RectangleF(6, 42, 180, 20), sf);
+                g.DrawString(subtitle, subFont, subBrush, new RectangleF(6, 64, 180, 36), sf);
+            }
+        }
+        return bmp;
     }
 
     private void SetFeedback(string text, Color color)

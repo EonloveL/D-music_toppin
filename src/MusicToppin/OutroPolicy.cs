@@ -58,10 +58,24 @@ internal static class OutroPolicy
         return new string(chars, 0, len).Trim();
     }
 
+    internal static string SafeExtensionOrEmpty(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) return "";
+            var trimmed = path.Trim();
+            if (trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return "";
+            return Path.GetExtension(trimmed) ?? "";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
     public static bool IsAllowedBgImageExtension(string path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        var ext = Path.GetExtension(path.Trim());
+        var ext = SafeExtensionOrEmpty(path);
         if (string.IsNullOrEmpty(ext)) return false;
         for (var i = 0; i < AllowedExtensions.Length; i++)
         {
@@ -72,8 +86,7 @@ internal static class OutroPolicy
 
     public static bool IsAllowedBgVideoExtension(string path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        var ext = Path.GetExtension(path.Trim());
+        var ext = SafeExtensionOrEmpty(path);
         if (string.IsNullOrEmpty(ext)) return false;
         for (var i = 0; i < AllowedVideoExtensions.Length; i++)
         {
@@ -94,7 +107,7 @@ internal static class OutroPolicy
 
     public static string ContentTypeForExtension(string path)
     {
-        var ext = string.IsNullOrWhiteSpace(path) ? "" : (Path.GetExtension(path.Trim()) ?? "").ToLowerInvariant();
+        var ext = SafeExtensionOrEmpty(path).ToLowerInvariant();
         switch (ext)
         {
             case ".png": return "image/png";
@@ -113,25 +126,25 @@ internal static class OutroPolicy
     public static bool ValidateBgFile(string path, out string error)
     {
         error = "";
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return true;
-        }
-        var trimmed = path.Trim();
-        var isImg = IsAllowedBgImageExtension(trimmed);
-        var isVid = IsAllowedBgVideoExtension(trimmed);
-        if (!isImg && !isVid)
-        {
-            error = "背景仅支持图片（PNG / JPG / WebP / BMP）或视频（MP4 / WebM / MOV / M4V）。";
-            return false;
-        }
-        if (!File.Exists(trimmed))
-        {
-            error = "找不到指定的背景文件。";
-            return false;
-        }
         try
         {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return true;
+            }
+            var trimmed = path.Trim();
+            var isImg = IsAllowedBgImageExtension(trimmed);
+            var isVid = IsAllowedBgVideoExtension(trimmed);
+            if (!isImg && !isVid)
+            {
+                error = "背景仅支持图片（PNG / JPG / WebP / BMP）或视频（MP4 / WebM / MOV / M4V）。";
+                return false;
+            }
+            if (!File.Exists(trimmed))
+            {
+                error = "找不到指定的背景文件。";
+                return false;
+            }
             var fi = new FileInfo(trimmed);
             if (fi.Length <= 0)
             {
@@ -185,4 +198,99 @@ internal static class OutroPolicy
             default: return "苹果液态玻璃";
         }
     }
+
+    /// <summary>
+    /// 纯布局计算（只依赖卡片当前 ClientSize 与 DPI、输入按钮尺寸，不读取已被缩放的子控件位置，完全幂等）。
+    /// 保证最小卡片尺寸下输入框不越界、不互相重叠、不压底部反馈文字或提示文字。
+    /// </summary>
+    public static OutroCardLayout ComputeCardLayout(int cardWidth, int cardHeight, int dpi, int clearBtnWidth, int pickBtnWidth)
+    {
+        var safeDpi = dpi <= 0 ? 96 : dpi;
+        var s = safeDpi / 96.0;
+        Func<double, int> r = v => (int)Math.Round(v * s);
+        var cw = Math.Max(1, cardWidth);
+        var ch = Math.Max(1, cardHeight);
+        var pad = r(14);
+        var gap = r(8);
+        var minX = r(220);
+
+        var l = new OutroCardLayout();
+        l.Status = new OutroRect(pad, r(30), Math.Max(40, cw - pad * 2), r(20));
+
+        var lblW = r(94);
+        l.StyleLbl = new OutroRect(pad, r(56), lblW, r(20));
+        var comboW = Math.Min(r(230), Math.Max(r(100), cw - pad - r(112)));
+        l.StyleCombo = new OutroRect(r(112), r(54), comboW, r(28));
+
+        l.BgLbl = new OutroRect(pad, r(88), Math.Max(40, cw - pad * 2), r(20));
+
+        l.BtnY = r(114);
+        l.ClearBtn = new OutroRect(Math.Max(pad, cw - pad - clearBtnWidth), l.BtnY, clearBtnWidth, r(28));
+        l.PickBtn = new OutroRect(Math.Max(pad, l.ClearBtn.X - gap - pickBtnWidth), l.BtnY, pickBtnWidth, r(28));
+        l.BgHost = new OutroRect(pad, l.BtnY, Math.Max(40, l.PickBtn.X - gap - pad), r(28));
+
+        l.Preview = new OutroRect(pad, r(150), r(192), r(108));
+        var fbH = r(22);
+        var fbTop = ch - pad - fbH;
+        l.Feedback = new OutroRect(pad, fbTop, Math.Max(40, cw - pad * 2), fbH);
+
+        var tipY = r(268);
+        var tipH = Math.Min(r(52), (l.Feedback.Y - gap) - tipY);
+        l.Tip = new OutroRect(pad, tipY, r(192), Math.Max(1, tipH));
+
+        var right = Math.Max(minX + 40, cw - pad);
+        l.TitleLbl = new OutroRect(minX, r(150), Math.Max(40, right - minX), r(20));
+        l.TitleHost = new OutroRect(minX, r(172), Math.Max(40, right - minX), r(28));
+        l.MsgLbl = new OutroRect(minX, r(208), Math.Max(40, right - minX), r(20));
+
+        var msgY = r(232);
+        var maxMsgBottom = l.Feedback.Y - gap;
+        var msgH = Math.Max(1, Math.Min(r(118), maxMsgBottom - msgY));
+        l.MsgHost = new OutroRect(minX, msgY, Math.Max(40, right - minX), msgH);
+        return l;
+    }
 }
+
+internal struct OutroRect
+{
+    public int X;
+    public int Y;
+    public int W;
+    public int H;
+
+    public OutroRect(int x, int y, int w, int h)
+    {
+        X = x;
+        Y = y;
+        W = w;
+        H = h;
+    }
+
+    public int Right => X + W;
+    public int Bottom => Y + H;
+
+    public bool Intersects(OutroRect other)
+    {
+        return X < other.Right && other.X < Right && Y < other.Bottom && other.Y < Bottom;
+    }
+}
+
+internal sealed class OutroCardLayout
+{
+    public OutroRect Status;
+    public OutroRect StyleLbl;
+    public OutroRect StyleCombo;
+    public OutroRect BgLbl;
+    public OutroRect BgHost;
+    public OutroRect PickBtn;
+    public OutroRect ClearBtn;
+    public int BtnY;
+    public OutroRect Preview;
+    public OutroRect Tip;
+    public OutroRect TitleLbl;
+    public OutroRect TitleHost;
+    public OutroRect MsgLbl;
+    public OutroRect MsgHost;
+    public OutroRect Feedback;
+}
+

@@ -962,6 +962,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private string _outroBgContentType = "";
     private string _outroBgKind = "";
     private int _outroBgNonce;
+    private readonly object _outroVideoWarnLock = new object();
+    private long _lastOutroVideoWarnTicks;
     private readonly List<OverlayDanmakuItem> _outroDanmaku = new List<OverlayDanmakuItem>();
     private OutroSettingsForm _outroSettingsForm;
     private ToolStripMenuItem _itemCopyOverlay;
@@ -5413,17 +5415,45 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         ShowToast("下播风格：" + OutroPolicy.OutroStyleLabel(clamped), 2200);
     }
 
+    private void AdvanceOutroBgNonce()
+    {
+        // 所有分支统一单调递增（不归 0）：避免清空后重载回 1 与旧背景 nonce 撞号导致前端漏换背景
+        _outroBgNonce++;
+        if (_outroBgNonce <= 0) _outroBgNonce = 1;
+    }
+
+    private void OnOutroBgVideoError(int code)
+    {
+        try
+        {
+            if (_outroBgKind != "video" || string.IsNullOrWhiteSpace(_outroBgFilePath)) return;
+            var now = DateTime.UtcNow.Ticks;
+            lock (_outroVideoWarnLock)
+            {
+                if (now - _lastOutroVideoWarnTicks < TimeSpan.FromSeconds(30).Ticks) return;
+                _lastOutroVideoWarnTicks = now;
+            }
+            Logger.Write("outro video decode error (MediaError " + code + "): " + _outroBgFilePath + " -> fallback gradient");
+            ShowToast("下播视频无法解码（已回落默认底色）。请转为 H.264 MP4 或 VP9 WebM 后重新保存", 5200, warn: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("outro video error notify: " + ex.Message);
+        }
+    }
+
     private void ReloadOutroBg()
     {
         var path = (_settings.OutroBgPath ?? "").Trim();
-        string err;
+        string err = "";
         if (path.Length == 0 || !OutroPolicy.ValidateBgFile(path, out err))
         {
+            if (path.Length > 0) Logger.Write("outro bg invalid: " + path + " | " + err);
             _outroBgBytes = null;
             _outroBgFilePath = "";
             _outroBgContentType = "";
             _outroBgKind = "";
-            _outroBgNonce = 0;
+            AdvanceOutroBgNonce();
             return;
         }
         if (OutroPolicy.IsVideoBg(path))
@@ -5432,7 +5462,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _outroBgFilePath = path;
             _outroBgContentType = OutroPolicy.ContentTypeForExtension(path);
             _outroBgKind = "video";
-            _outroBgNonce++;
+            AdvanceOutroBgNonce();
             return;
         }
         try
@@ -5445,7 +5475,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                     _outroBgFilePath = "";
                     _outroBgContentType = "";
                     _outroBgKind = "";
-                    _outroBgNonce = 0;
+                    AdvanceOutroBgNonce();
                     return;
                 }
                 var data = new byte[fs.Length];
@@ -5461,7 +5491,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 _outroBgFilePath = "";
                 _outroBgContentType = OutroPolicy.ContentTypeForExtension(path);
                 _outroBgKind = "image";
-                _outroBgNonce++;
+                AdvanceOutroBgNonce();
             }
         }
         catch (Exception ex)
@@ -5471,7 +5501,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _outroBgFilePath = "";
             _outroBgContentType = "";
             _outroBgKind = "";
-            _outroBgNonce = 0;
+            AdvanceOutroBgNonce();
         }
     }
 
@@ -5481,7 +5511,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             var dr = UiDialog.Show(
                 _hud,
-                "确定开启下播感谢模式吗？\n\n开启后：\n1. 立即停止接收新点歌（弹幕、SC、手机遥控）；\n2. OBS 浏览器源切换为液态玻璃下播感谢画面；\n3. 下次启动自动恢复为正常直播模式。",
+                "确定开启下播感谢模式吗？\n\n开启后：\n1. 立即停止接收新点歌（弹幕、SC、手机遥控）；\n2. OBS 浏览器源切换为当前所选下播画面（" + OutroPolicy.OutroStyleLabel(_settings.OutroStyle) + "）；\n3. 下次启动自动恢复为正常直播模式。",
                 "开启下播感谢模式",
                 MessageBoxButtons.OKCancel,
                 MessageBoxIcon.Warning,
@@ -7461,6 +7491,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _overlay.CoverProvider = () => _coverBytes;
             _overlay.OutroBgProvider = () => (_outroBgBytes, _outroBgContentType);
             _overlay.OutroBgFileProvider = () => (_outroBgFilePath, _outroBgContentType);
+            _overlay.OutroBgVideoError = OnOutroBgVideoError;
         }
 
         if (!_overlay.Start(_settings.OverlayPort))

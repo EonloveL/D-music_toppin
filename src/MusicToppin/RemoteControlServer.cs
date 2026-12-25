@@ -890,6 +890,7 @@ internal sealed class RemoteControlServer : IDisposable
   button.sm{min-height:44px;padding:0 10px;font-size:12px;}
   .grid4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
   .styles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  #outroStyleBtns button{min-height:44px;height:auto;padding:8px 10px;font-size:12px;line-height:1.25;white-space:normal;word-break:break-word;overflow-wrap:break-word;}
   .vol{display:flex;align-items:center;gap:10px;margin-top:10px;}
   .vol input[type=range]{flex:1;min-width:0;height:36px;accent-color:var(--acc);}
   .qitem{padding:9px 0;border-top:1px solid var(--line);}
@@ -977,6 +978,20 @@ internal sealed class RemoteControlServer : IDisposable
       <div id=""hudTip"" class=""muted"" style=""margin-top:4px;""></div>
     </div>
 
+    <div id=""outroCard"" class=""card hidden"">
+      <div class=""ctitle""><span>下播画面风格</span><span id=""outroStyleState"" style=""text-align:right;margin-left:8px;""></span></div>
+      <div class=""styles"" id=""outroStyleBtns"" style=""margin-bottom:8px;""></div>
+      <div class=""muted"" style=""margin-bottom:10px;"">风格点击立即生效并同步桌面下拉；下播背景图/视频请在电脑「下播设置」中选择。</div>
+      <details id=""outroGuard"" class=""guard-details"">
+        <summary>下播感谢与收尾控制（防误触保护，点击展开）</summary>
+        <div class=""guard-body"">
+          <div class=""muted"">开启后将停止接收新点歌，并把 OBS 叠层切换为下播感谢画面；下次启动自动恢复直播模式。</div>
+          <label class=""guard-chk""><input id=""outroUnlock"" type=""checkbox""><span>我确认要操作下播感谢模式</span></label>
+          <button id=""btnOutroHold"" class=""holdbtn dan"" type=""button"" disabled><i id=""outroHoldFill""></i><span id=""outroHoldLabel"">长按 1.5 秒开启下播感谢模式</span></button>
+        </div>
+      </details>
+    </div>
+
     <div class=""card"">
       <div class=""ctitle"">
         <span id=""queueTitle"">待播队列</span>
@@ -990,18 +1005,6 @@ internal sealed class RemoteControlServer : IDisposable
       <div id=""dmList"" class=""muted"">暂无弹幕</div>
     </div>
 
-    <div id=""outroCard"" class=""card hidden"">
-      <div class=""ctitle""><span>下播画面风格</span><span id=""outroStyleState""></span></div>
-      <div class=""styles"" id=""outroStyleBtns"" style=""margin-bottom:10px;""></div>
-      <details id=""outroGuard"" class=""guard-details"">
-        <summary>下播感谢与收尾控制（防误触保护，点击展开）</summary>
-        <div class=""guard-body"">
-          <div class=""muted"">开启后将停止接收新点歌，并把 OBS 叠层切换为下播感谢画面；下次启动自动恢复直播模式。</div>
-          <label class=""guard-chk""><input id=""outroUnlock"" type=""checkbox""><span>我确认要操作下播感谢模式</span></label>
-          <button id=""btnOutroHold"" class=""holdbtn dan"" type=""button"" disabled><i id=""outroHoldFill""></i><span id=""outroHoldLabel"">长按 1.5 秒开启下播感谢模式</span></button>
-        </div>
-      </details>
-    </div>
   </div>
   <div id=""confirmModal"" class=""modal hidden"" role=""dialog"" aria-modal=""true"" aria-labelledby=""confirmMsg"">
     <div class=""modalbox"">
@@ -1020,7 +1023,7 @@ internal sealed class RemoteControlServer : IDisposable
   var TOKEN_KEY = 'mt_remote_token';
   var STYLE_NAMES = ['击杀播报','极简','环状毛玻璃','守望先锋模式','黑胶卡片','液态玻璃封面卡','灵动岛音浪胶囊','极简电影字幕','日系杂志侧标','逐字流光歌词','无框 LED 点阵灯牌','经典 GameBoy LCD','Hi-Fi 荧光管功放屏'];
   var PL_MODES = ['顺序播放','随机洗牌','时间权重随机'];
-  var OUTRO_STYLES = ['液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片'];
+  var OUTRO_STYLES = ['苹果液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片 / 拍立得'];
   var outroHoldTimer = null;
   var outroHoldRaf = null;
   var outroHoldStart = 0;
@@ -1216,6 +1219,7 @@ internal sealed class RemoteControlServer : IDisposable
           var ob = document.createElement('button');
           ob.type = 'button';
           ob.textContent = idx + ' ' + OUTRO_STYLES[idx];
+          ob.title = OUTRO_STYLES[idx];
           ob.onclick = function(){ postAction('/api/action/outro/style', { value: idx }, 'outroStyle'); };
           osWrap.appendChild(ob);
         })(oi);
@@ -1466,7 +1470,7 @@ internal sealed class RemoteControlServer : IDisposable
       var currentlyOn = !!(curState && curState.controls && curState.controls.outroMode);
       var targetOn = !currentlyOn;
       var msg = targetOn
-        ? '确定开启「下播感谢模式」吗？开启后停止接收新点歌，OBS 叠层切为液态玻璃感谢画面，下次启动自动恢复直播模式。'
+        ? '确定开启「下播感谢模式」吗？开启后停止接收新点歌，OBS 叠层切为「' + ((curState && curState.controls && curState.controls.outroStyleName) || '当前所选下播画面') + '」感谢画面，下次启动自动恢复直播模式。'
         : '确定退出「下播感谢模式」并恢复正常直播点歌吗？';
       askConfirm(msg, function(){
         if (outroUnlockEl) outroUnlockEl.checked = false;
