@@ -79,21 +79,46 @@ namespace MusicToppin.Tests
 
         private static void RunPureHistoryAndPreviewRuleTests()
         {
-            // N-M1 历史栈顶连续超限项循环剔除，下面可播项正常取出且不会卡住导航
-            var stack = new List<string> { "底部可播歌", "超限历史1", "超限历史2" };
-            var picked = SongDurationLimit.TakeFirstAllowedFromTop(stack, s => s.StartsWith("超限"), out var skipped);
-            TestRun.Check(picked == "底部可播歌" && skipped == 2 && stack.Count == 0,
-                "history filter: 栈顶 2 首超限被弹出，底部可播项正常取出");
+            // N-M1 + F-01 两阶段「只读预选 + 确认后提交」：预检/重解析/早退绝不改栈，提交才弹出精确 popCount
+            var stack = new List<string> { "更早保留", "底部可播歌", "超限历史1", "超限历史2" };
+            var peeked = SongDurationLimit.PeekFirstAllowedFromTop(stack, s => s.StartsWith("超限"), out var popCount);
+            TestRun.Check(peeked == "底部可播歌" && popCount == 3 && stack.Count == 4 && stack[0] == "更早保留" && stack[3] == "超限历史2",
+                "history peek: 找到底部可播项并给出 popCount=3，但预选本身完全不修改列表");
+            // 模拟后台重解析窗口代次作废 / fresh 时长超限早退：不调用 CommitRemoveTop，栈保持原样
+            TestRun.Check(stack.Count == 4 && stack[1] == "底部可播歌",
+                "history abort: 预检后早退不提交时两栈内容零变化（不丢历史、不误压当前）");
+            SongDurationLimit.CommitRemoveTop(stack, popCount);
+            TestRun.Check(stack.Count == 1 && stack[0] == "更早保留",
+                "history commit: 全部通过后一次性移除栈顶 popCount 项并保留下方顺序");
 
             var stack2 = new List<string> { "更早保留A", "保留B", "超限顶" };
-            var picked2 = SongDurationLimit.TakeFirstAllowedFromTop(stack2, s => s == "超限顶", out var skipped2);
-            TestRun.Check(picked2 == "保留B" && skipped2 == 1 && stack2.Count == 1 && stack2[0] == "更早保留A",
-                "history filter: 仅弹栈顶不可用项，其余下方顺序保持不变");
+            var p2 = SongDurationLimit.PeekFirstAllowedFromTop(stack2, s => s == "超限顶", out var pc2);
+            TestRun.Check(p2 == "保留B" && pc2 == 2 && stack2.Count == 3, "history peek partial: 预选零副作用且 popCount=2");
+            SongDurationLimit.CommitRemoveTop(stack2, pc2);
+            TestRun.Check(stack2.Count == 1 && stack2[0] == "更早保留A", "history commit partial: 只弹超限顶和目标，不误删更早项");
 
             var stack3 = new List<string> { "超限A", "超限B" };
-            var picked3 = SongDurationLimit.TakeFirstAllowedFromTop(stack3, s => true, out var skipped3);
-            TestRun.Check(picked3 == null && skipped3 == 2 && stack3.Count == 0,
-                "history filter: 全部超限返回 null 并清空（外层走正常切歌/重播兜底，下一首不再失灵）");
+            var p3 = SongDurationLimit.PeekFirstAllowedFromTop(stack3, s => true, out var pc3);
+            TestRun.Check(p3 == null && pc3 == 2 && stack3.Count == 2, "history peek all-blocked: 全部超限时返回 null、popCount=2 且预选不改栈");
+            SongDurationLimit.CommitRemoveTop(stack3, pc3);
+            TestRun.Check(stack3.Count == 0, "history commit all-blocked: 确认清空不可用栈项后外层可正常兜底（下一首不失灵）");
+
+            // 模拟 _ownHistory / _forwardOwn 引用栈在「代次作废早退」与「正常提交」下的对象级不变量
+            var itemA = new SongRequest { Query = "A" };
+            var itemB = new SongRequest { Query = "B" };
+            var curC = new SongRequest { Query = "C" };
+            var histRef = new List<SongRequest> { itemA, itemB };
+            var fwdRef = new List<SongRequest>();
+            var peekB = SongDurationLimit.PeekFirstAllowedFromTop(histRef, r => false, out var pcB);
+            // 早退分支（代次失效 / 无 URL / fresh 超限）直接返回，不执行提交：
+            TestRun.Check(ReferenceEquals(peekB, itemB) && ReferenceEquals(histRef[1], itemB) && histRef.Count == 2 && fwdRef.Count == 0,
+                "two-phase refs abort: 历史项未丢失、当前 C 未进前进栈");
+            // 正常提交：先弹 popCount 再压当前到前进栈，避免两栈重叠
+            SongDurationLimit.CommitRemoveTop(histRef, pcB);
+            fwdRef.Add(curC);
+            TestRun.Check(histRef.Count == 1 && ReferenceEquals(histRef[0], itemA) && fwdRef.Count == 1 &&
+                          ReferenceEquals(fwdRef[0], curC) && !ReferenceEquals(histRef[0], fwdRef[0]),
+                "two-phase refs commit: 历史 B 出栈、当前 C 进前进栈且两栈零共享重叠");
 
             // N-L3 预览提前剔除的精确匹配条件（在线优先 Auto 本地兜底不得提前删，显式 local/纯本地/本地优先 Auto 可删）
             TestRun.Check(!SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, false, true, 0, true) &&

@@ -109,6 +109,12 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
 /// </summary>
 internal static class PlayerAudioRouting
 {
+    /// <summary>暂停/继续/重播/seek 等控制是否允许执行：准备新歌的过渡窗口内禁止把控制落到旧元素或写入错位的暂停标志。</summary>
+    public static bool CanControlPlayback(bool ready, bool playTransitioning, bool hasCurrent)
+    {
+        return ready && !playTransitioning && hasCurrent;
+    }
+
     /// <summary>重播是否需要全量重新起播换路：仅当期望的响度均衡开关与当前实际发声路由不同才需要；一致则直接 seek 回 0 秒。</summary>
     public static bool ShouldReloadForRewind(bool activeUseNorm, bool loudnessNormalize)
     {

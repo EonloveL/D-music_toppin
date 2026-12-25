@@ -779,6 +779,12 @@ namespace MusicToppin.Tests
                           js.Contains("var ids=['a','normA'];") && js.Contains("__ctx.suspend()"),
                 "player JS 结构: setSink 全分支返回 token 且只设真实出口；stopAudio 停两路并挂起 ctx");
 
+            TestRun.Check(PlayerAudioRouting.CanControlPlayback(true, false, true) &&
+                          !PlayerAudioRouting.CanControlPlayback(true, true, true) &&
+                          !PlayerAudioRouting.CanControlPlayback(true, false, false) &&
+                          !PlayerAudioRouting.CanControlPlayback(false, false, true),
+                "过渡期控制守卫 CanControlPlayback: 起播准备中即使保留 current 也拒绝暂停/继续/重播/seek");
+
             TestRun.Check(!PlayerAudioRouting.ShouldReloadForRewind(false, false) &&
                           !PlayerAudioRouting.ShouldReloadForRewind(true, true) &&
                           PlayerAudioRouting.ShouldReloadForRewind(false, true) &&

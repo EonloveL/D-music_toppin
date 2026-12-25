@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -108,8 +108,9 @@ internal sealed class WebView2Player : IDisposable
     public string OutputDeviceName { get; set; } = "";
 
     private bool _sinkWarned;
+    private volatile bool _playTransitioning;
+    private volatile bool _normSinkUnsupported;
     private string _lastSinkError = "";
-    private bool _suppressSinkFailed;
     private PlayerPageServer _pageServer;
     private string _playerOrigin = "";
     private volatile bool _disposed;
@@ -265,113 +266,117 @@ internal sealed class WebView2Player : IDisposable
     {
         var token = Interlocked.Increment(ref _playToken);
         Volatile.Write(ref _lastPlayToken, token);
-
-        // 等上一次 StopAsync 真正执行完 stopAudio，避免旧脚本把新歌停掉
-        var stopTask = _stopTask;
-        if (stopTask != null)
+        _playTransitioning = true;
+        try
         {
-            try { await stopTask; } catch { }
-        }
+            // 等上一次 StopAsync 真正执行完 stopAudio，避免旧脚本把新歌停掉
+            var stopTask = _stopTask;
+            if (stopTask != null)
+            {
+                try { await stopTask; } catch { }
+            }
 
-        if (token != Volatile.Read(ref _playToken)) return;
-
-        await EnsureReadyAsync();
-        if (token != Volatile.Read(ref _playToken)) return;
-
-        _poll.Stop();
-        // 起播准备期间保留旧 _current（_poll 已停），避免重播换路时 Current/CanReplay 短暂闪 false；StopAsync 仍立即清 _current
-        _backupTried = false;
-        _failureReported = false;
-        _userPaused = false;
-
-        var playUrl = song.AudioUrl;
-        var backupUrl = song.BackupUrl ?? "";
-        var useNorm = false;
-        if (LoudnessNormalize && _pageServer != null)
-        {
-            var graphOk = await EnsureLoudnessGraphAsync();
             if (token != Volatile.Read(ref _playToken)) return;
-            if (graphOk)
+
+            await EnsureReadyAsync();
+            if (token != Volatile.Read(ref _playToken)) return;
+
+            _poll.Stop();
+            // 准备新歌期间与基线一致令 Current=null：不在过渡期伪装旧歌为当前可暂停/可重播项；控制方法另有 _playTransitioning 双保险
+            _current = null;
+            _backupTried = false;
+            _failureReported = false;
+            // 注意：此处不提前改 _userPaused，留到 playAudio 完成且 token 校验通过后再置 false
+
+            var playUrl = song.AudioUrl;
+            var backupUrl = song.BackupUrl ?? "";
+            var useNorm = false;
+            if (LoudnessNormalize && _pageServer != null && !_normSinkUnsupported)
+            {
+                var graphOk = await EnsureLoudnessGraphAsync();
+                if (token != Volatile.Read(ref _playToken)) return;
+                if (graphOk)
+                {
+                    _pageServer.ClearAudioUrls();
+                    string proxied = null;
+                    if (!string.IsNullOrEmpty(song.LocalPath))
+                        proxied = _pageServer.RegisterLocalFile(song.LocalPath);
+                    if (string.IsNullOrEmpty(proxied))
+                        proxied = _pageServer.RegisterAudioUrl(song.AudioUrl);
+                    if (!string.IsNullOrEmpty(proxied))
+                    {
+                        playUrl = proxied;
+                        useNorm = true;
+                        if (!string.IsNullOrEmpty(backupUrl))
+                        {
+                            var proxiedBackup = _pageServer.RegisterAudioUrl(backupUrl);
+                            backupUrl = string.IsNullOrEmpty(proxiedBackup) ? "" : proxiedBackup;
+                        }
+                    }
+                }
+                if (!useNorm) _pageServer.ClearAudioUrls();
+            }
+            else if (_pageServer != null)
             {
                 _pageServer.ClearAudioUrls();
-                string proxied = null;
-                if (!string.IsNullOrEmpty(song.LocalPath))
-                    proxied = _pageServer.RegisterLocalFile(song.LocalPath);
-                if (string.IsNullOrEmpty(proxied))
-                    proxied = _pageServer.RegisterAudioUrl(song.AudioUrl);
-                if (!string.IsNullOrEmpty(proxied))
+            }
+            _activeBackupPlayUrl = backupUrl;
+            _activeUseNorm = useNorm;
+
+            await ApplyVolumeAsync();
+
+            // 均衡路径抑制标志通过参数在 _sinkGate 临界区内传递，绝不跨 await 读写共享字段（防并发 SetOutputDeviceAsync 交错卡死）
+            var sinkOk = await ApplySinkAsync(useNorm, suppressFailure: useNorm);
+            if (token != Volatile.Read(ref _playToken)) return;
+
+            if (PlayerAudioRouting.ShouldFallbackDirectOnNormSinkFailure(useNorm, sinkOk))
+            {
+                Logger.Write("loudness sink failed on AudioContext path; fallback to direct element keeping selected device");
+                playUrl = song.AudioUrl;
+                backupUrl = song.BackupUrl ?? "";
+                useNorm = false;
+                _pageServer.ClearAudioUrls();
+                _activeBackupPlayUrl = backupUrl;
+                _activeUseNorm = false;
+                // 用原生 a.setSinkId 播到原选设备；若物理设备本身也失效，原生失败会正常触发 SinkFailed 回退默认
+                var directSinkOk = await ApplySinkAsync(false);
+                if (token != Volatile.Read(ref _playToken)) return;
+                // 仅在原生 sink 确实成功（按原选设备播放）时才发该提示；原生也失败时由 SinkFailed 统一提示回退默认，避免矛盾文案
+                if (directSinkOk)
                 {
-                    playUrl = proxied;
-                    useNorm = true;
-                    if (!string.IsNullOrEmpty(backupUrl))
+                    var notice = Notice;
+                    if (notice != null)
                     {
-                        var proxiedBackup = _pageServer.RegisterAudioUrl(backupUrl);
-                        backupUrl = string.IsNullOrEmpty(proxiedBackup) ? "" : proxiedBackup;
+                        try { notice("响度均衡输出设备路由不可用，本首已回退原声并按原选设备播放"); } catch { }
                     }
                 }
             }
-            if (!useNorm) _pageServer.ClearAudioUrls();
-        }
-        else if (_pageServer != null)
-        {
-            _pageServer.ClearAudioUrls();
-        }
-        _activeBackupPlayUrl = backupUrl;
-        _activeUseNorm = useNorm;
 
-        await ApplyVolumeAsync();
+            var playRes = await _web.CoreWebView2.ExecuteScriptAsync(
+                "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + ")");
+            if (token != Volatile.Read(ref _playToken))
+            {
+                // 起播期间被停止/切歌：如果最后发生的是「停止」，补一次 stopAudio，
+                // 避免已经发出的 playAudio 在停止之后才真正开始出声。
+                if (Volatile.Read(ref _lastStopToken) > Volatile.Read(ref _lastPlayToken))
+                {
+                    try { await _web.CoreWebView2.ExecuteScriptAsync("stopAudio()"); } catch { }
+                }
+                return;
+            }
 
-        // 均衡路径走 AudioContext.setSinkId：失败（如旧运行时无此 API 或权限拒绝）时先抑制清配置的 SinkFailed 回调，改回退原生直连元素
-        var sinkOk = false;
-        var prevSuppress = _suppressSinkFailed;
-        if (useNorm) _suppressSinkFailed = true;
-        try
-        {
-            sinkOk = await ApplySinkAsync(useNorm);
+            // token 校验通过后再提交实际路由与播放状态：新歌已启动未暂停，与刚执行的 playAudio 保持一致
+            _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(playRes);
+            _userPaused = false;
+            _current = song;
+            _lastProgressUtc = DateTime.UtcNow;
+            _lastPosition = TimeSpan.Zero;
+            _poll.Start();
         }
         finally
         {
-            _suppressSinkFailed = prevSuppress;
+            _playTransitioning = false;
         }
-        if (token != Volatile.Read(ref _playToken)) return;
-
-        if (PlayerAudioRouting.ShouldFallbackDirectOnNormSinkFailure(useNorm, sinkOk))
-        {
-            Logger.Write("loudness sink failed on AudioContext path; fallback to direct element keeping selected device");
-            playUrl = song.AudioUrl;
-            backupUrl = song.BackupUrl ?? "";
-            useNorm = false;
-            _pageServer.ClearAudioUrls();
-            _activeBackupPlayUrl = backupUrl;
-            _activeUseNorm = false;
-            // 用原生 a.setSinkId 播到原选设备；若物理设备本身也失效，原生失败仍会正常触发 SinkFailed 回退默认
-            await ApplySinkAsync(false);
-            if (token != Volatile.Read(ref _playToken)) return;
-            var notice = Notice;
-            if (notice != null)
-            {
-                try { notice("响度均衡输出设备路由不可用，本首已回退原声并按原选设备播放"); } catch { }
-            }
-        }
-
-        var playRes = await _web.CoreWebView2.ExecuteScriptAsync(
-            "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + ")");
-        _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(playRes);
-        if (token != Volatile.Read(ref _playToken))
-        {
-            // 起播期间被停止/切歌：如果最后发生的是「停止」，补一次 stopAudio，
-            // 避免已经发出的 playAudio 在停止之后才真正开始出声。
-            if (Volatile.Read(ref _lastStopToken) > Volatile.Read(ref _lastPlayToken))
-            {
-                try { await _web.CoreWebView2.ExecuteScriptAsync("stopAudio()"); } catch { }
-            }
-            return;
-        }
-
-        _current = song;
-        _lastProgressUtc = DateTime.UtcNow;
-        _lastPosition = TimeSpan.Zero;
-        _poll.Start();
     }
 
     public Task StopAsync()
@@ -393,7 +398,7 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task<bool> PauseAsync()
     {
-        if (!_ready || _current == null) return false;
+        if (!PlayerAudioRouting.CanControlPlayback(_ready, _playTransitioning, _current != null)) return false;
         if (_userPaused) return true;
         var started = DateTime.UtcNow;
         _lastProgressUtc = started;
@@ -413,7 +418,7 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task<bool> ResumeAsync()
     {
-        if (!_ready || _current == null) return false;
+        if (!PlayerAudioRouting.CanControlPlayback(_ready, _playTransitioning, _current != null)) return false;
         if (!_userPaused) return true;
         try
         {
@@ -430,20 +435,31 @@ internal sealed class WebView2Player : IDisposable
     }
 
     /// <summary>重播/无历史上一首回到 0 秒；如处于用户暂停态则自动恢复播放（PRD 5.4）。</summary>
-    public async Task RewindAsync()
+    public async Task RewindAsync(Func<Task<ResolvedSong>> refreshForReload = null)
     {
-        if (!_ready || _current == null) return;
+        if (!PlayerAudioRouting.CanControlPlayback(_ready, _playTransitioning, _current != null)) return;
         try
         {
             var song = _current;
             if (PlayerAudioRouting.ShouldReloadForRewind(_activeUseNorm, LoudnessNormalize))
             {
-                // 响度模式已改变：重播走完整起播换路（兑现“重播起生效”），暂停态重播自动恢复播放
-                await PlayAsync(song);
+                // 响度模式已改变：重播走完整起播换路（兑现“重播起生效”），暂停态重播自动恢复播放；
+                // 换路需要重新拉流时先尝试后台重新解析最新直链，避免长播/久停后旧签名 URL 过期导致重播失败跳歌
+                ResolvedSong target = song;
+                if (refreshForReload != null)
+                {
+                    try
+                    {
+                        var fresh = await refreshForReload();
+                        if (fresh != null && !string.IsNullOrWhiteSpace(fresh.AudioUrl)) target = fresh;
+                    }
+                    catch (Exception ex) { Logger.Write("player rewind fresh resolve: " + ex.Message); }
+                }
+                await PlayAsync(target);
             }
             else
             {
-                // 响度模式未变：直接回 0 秒复用已缓冲媒体，避免 _current 短暂空窗、重拉流和签名过期风险
+                // 响度模式未变：直接回 0 秒复用已缓冲媒体，不重新解析也不重拉流
                 await SeekAsync(TimeSpan.Zero);
                 if (_userPaused) await ResumeAsync();
                 _lastPosition = TimeSpan.Zero;
@@ -584,24 +600,15 @@ internal sealed class WebView2Player : IDisposable
         if (string.IsNullOrEmpty(OutputDeviceId)) OutputDeviceName = "";
         _sinkWarned = false;
 
-        var previous = _suppressSinkFailed;
-        _suppressSinkFailed = !notifyFailure;
-        try
-        {
-            return await ApplySinkAsync();
-        }
-        finally
-        {
-            _suppressSinkFailed = previous;
-        }
+        return await ApplySinkAsync(null, suppressFailure: !notifyFailure);
     }
 
-    private async Task<bool> ApplySinkAsync(bool? preferNorm = null)
+    private async Task<bool> ApplySinkAsync(bool? preferNorm = null, bool suppressFailure = false)
     {
         await _sinkGate.WaitAsync();
         try
         {
-            return await ApplySinkCoreAsync(preferNorm);
+            return await ApplySinkCoreAsync(preferNorm, suppressFailure);
         }
         finally
         {
@@ -609,7 +616,7 @@ internal sealed class WebView2Player : IDisposable
         }
     }
 
-    private async Task<bool> ApplySinkCoreAsync(bool? preferNorm = null)
+    private async Task<bool> ApplySinkCoreAsync(bool? preferNorm = null, bool suppressFailure = false)
     {
         if (!_ready) return true;
         var useNormSink = preferNorm ?? _activeUseNorm;
@@ -624,7 +631,7 @@ internal sealed class WebView2Player : IDisposable
         var ok = await TryApplySinkAsync(OutputDeviceId, useNormSink);
 
         // 重启/端口变化后 Chromium 的 deviceId 可能变了：按保存的设备名重新匹配一次
-        if (!ok && !string.IsNullOrEmpty(OutputDeviceName))
+        if (!ok && !string.IsNullOrEmpty(OutputDeviceName) && !_normSinkUnsupported)
         {
             try
             {
@@ -643,7 +650,7 @@ internal sealed class WebView2Player : IDisposable
 
         if (!ok)
         {
-            if (!_suppressSinkFailed && !_sinkWarned)
+            if (!suppressFailure && !_sinkWarned)
             {
                 _sinkWarned = true;
                 var message = string.IsNullOrEmpty(_lastSinkError) ? OutputDeviceName : _lastSinkError;
@@ -692,6 +699,8 @@ internal sealed class WebView2Player : IDisposable
             if (err.Length > 0)
             {
                 _lastSinkError = err;
+                if (preferNorm && string.Equals(err, "AudioContext.setSinkId unsupported", StringComparison.Ordinal))
+                    _normSinkUnsupported = true; // 运行时永久不支持 AudioContext.setSinkId：后续歌曲直接走原生直连，不再每首探测/枚举设备
                 return false;
             }
             return true;
@@ -751,7 +760,7 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task SeekAsync(TimeSpan position)
     {
-        if (!_ready) return;
+        if (!PlayerAudioRouting.CanControlPlayback(_ready, _playTransitioning, true)) return;
         // 任意向前/向后 seek 都同步看门狗基线，避免旧 position 较大时误判卡住
         _lastPosition = position;
         _lastProgressUtc = DateTime.UtcNow;

@@ -1827,10 +1827,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         catch (Exception ex)
         {
             Logger.Write("play bv: " + ex.Message);
-            _tray.ShowBalloonTip(4000, "Music Toppin", ex.Message, ToolTipIcon.Warning);
-            _manualPlaybackPending = false;
             if (generation == _playGeneration)
             {
+                // 只有本次调用仍持有 pending 代次才清理标志并收尾，绝不清掉取代它的新一轮手动 BV 的 pending 标记
+                _tray.ShowBalloonTip(4000, "Music Toppin", ex.Message, ToolTipIcon.Warning);
+                _manualPlaybackPending = false;
                 StopOwnPlayback();
                 ContinuePlayback();
             }
@@ -8534,7 +8535,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 {
                     Logger.Write("skip: restart track (no history)");
                     _voteSkip.Reset();
-                    _ = _player.RewindAsync();
+                    _ = _player.RewindAsync(RefreshOwnAudioForRewindAsync);
                     return;
                 }
             }
@@ -8576,59 +8577,57 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private async Task<bool> PlayPreviousOwnAsync()
     {
-        // 栈顶连续的时长超限/失效历史项循环弹出（不卡死翻不到更早历史）；只在最后合并提示一次
-        var entry = SongDurationLimit.TakeFirstAllowedFromTop(
+        // 只读预选（不改栈）：找出跳过栈顶不可用历史项后的第一条可播项；只有后台终检通过才在提交点弹出
+        var peeked = SongDurationLimit.PeekFirstAllowedFromTop(
             _ownHistory,
             e => e == null || e.Song == null ||
                  ShouldBlockHistoryDuration(e, e.Song != null ? e.Song.Duration : TimeSpan.Zero, out _),
-            out var skippedCount);
+            out var popCount);
 
-        if (skippedCount > 0)
+        if (peeked == null)
         {
-            NotifyManualActionNotice("已跳过 " + skippedCount + " 首超过单曲时长上限（" +
-                SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的历史歌曲");
-        }
-        if (entry == null || entry.Song == null) return false;
-
-        // 当前这首留作「下一首」的前进目标
-        var current = _currentOwnEntry;
-        if (current != null && current.Started && !ReferenceEquals(current, entry))
-        {
-            if (_forwardOwn.Count == 0 || !ReferenceEquals(_forwardOwn[_forwardOwn.Count - 1], current))
-                _forwardOwn.Add(current);
-            while (_forwardOwn.Count > 12) _forwardOwn.RemoveAt(0);
+            // 剩余历史全部超限：这些栈项本身不可播，弹出它们并合并提示一次，再交回外层「重播当前 / 外部切歌」兜底
+            SongDurationLimit.CommitRemoveTop(_ownHistory, popCount);
+            if (popCount > 0)
+            {
+                NotifyManualActionNotice("已跳过 " + popCount + " 首超过单曲时长上限（" +
+                    SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的历史歌曲");
+            }
+            return false;
         }
 
-        return await PlayOwnHistoryEntryAsync(entry, goingBack: true);
+        return await PlayOwnHistoryEntryAsync(peeked, goingBack: true, popCount: popCount);
     }
 
     private async Task<bool> PlayForwardOwnAsync()
     {
-        var entry = SongDurationLimit.TakeFirstAllowedFromTop(
+        var peeked = SongDurationLimit.PeekFirstAllowedFromTop(
             _forwardOwn,
             e => e == null || e.Song == null ||
                  ShouldBlockHistoryDuration(e, e.Song != null ? e.Song.Duration : TimeSpan.Zero, out _),
-            out var skippedCount);
+            out var popCount);
 
-        if (skippedCount > 0)
+        if (peeked == null)
         {
-            NotifyManualActionNotice("已跳过 " + skippedCount + " 首超过单曲时长上限（" +
-                SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的前进记录");
+            // 前进栈全部超限：弹出这些不可用项后返回 false，外层「下一首」继续走正常切队列/默认歌单，不会卡住
+            SongDurationLimit.CommitRemoveTop(_forwardOwn, popCount);
+            if (popCount > 0)
+            {
+                NotifyManualActionNotice("已跳过 " + popCount + " 首超过单曲时长上限（" +
+                    SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的前进记录");
+            }
+            return false;
         }
-        if (entry == null || entry.Song == null) return false;
 
-        return await PlayOwnHistoryEntryAsync(entry, goingBack: false);
+        return await PlayOwnHistoryEntryAsync(peeked, goingBack: false, popCount: popCount);
     }
 
-    private async Task<bool> PlayOwnHistoryEntryAsync(OwnHistoryEntry entry, bool goingBack)
+    private async Task<bool> PlayOwnHistoryEntryAsync(OwnHistoryEntry entry, bool goingBack, int popCount)
     {
         if (entry == null || entry.Song == null) return false;
 
-        // 只有真正起播成功才重新计入历史；失败条目不会再次压回「上一首」
-        entry.Started = false;
-
-        // 先在后台重解析并做 fresh 时长终检（视频跟随与普通音频共用），通过之前不停旧曲、不动队列 Current；
-        // 期间若用户主动切歌/停止会使 resolveGen 失效并安全放弃。
+        // 阶段 1：后台重解析与 fresh 时长终检（期间不弹栈、不改 entry.Started、不停旧曲、不动队列 Current）；
+        // 用户连点/停止/切歌导致代次变化、或重解析后无流/超长时直接保留当前播放返回，两栈内容零变化。
         var resolveGen = ++_playGeneration;
         ResolvedSong fresh = null;
         try
@@ -8646,22 +8645,42 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         if (resolveGen != _playGeneration) return true;
-        if (fresh != null) entry.Song = fresh;
-        // 历史回退/前进重解析后同步 QueueItem（跨平台回退时当前行平台/歌名与实际播放保持一致）
-        if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
+        var targetSong = fresh ?? entry.Song;
 
-        if (entry.Song == null || string.IsNullOrWhiteSpace(entry.Song.AudioUrl))
+        if (targetSong == null || string.IsNullOrWhiteSpace(targetSong.AudioUrl))
         {
             NotifyManualActionNotice("这首歌暂时放不了，已保留当前播放");
             return true;
         }
 
-        if (ShouldBlockHistoryDuration(entry, entry.Song.Duration, out string freshDurMsg))
+        if (ShouldBlockHistoryDuration(entry, targetSong.Duration, out string freshDurMsg))
         {
-            // 重解析后才发现超长：不中断当前播放、不起播超长曲
             NotifyManualDurationBlocked(freshDurMsg);
             return true;
         }
+
+        // 阶段 2：所有检查全部通过，在同一个同步块内一次性提交栈变更与 Started 标记（此后不再有任何早退跳过提交）
+        SongDurationLimit.CommitRemoveTop(goingBack ? _ownHistory : _forwardOwn, popCount);
+        if (goingBack)
+        {
+            var current = _currentOwnEntry;
+            if (current != null && current.Started && !ReferenceEquals(current, entry))
+            {
+                if (_forwardOwn.Count == 0 || !ReferenceEquals(_forwardOwn[_forwardOwn.Count - 1], current))
+                    _forwardOwn.Add(current);
+                while (_forwardOwn.Count > 12) _forwardOwn.RemoveAt(0);
+            }
+        }
+        if (popCount > 1)
+        {
+            var skipped = popCount - 1;
+            NotifyManualActionNotice("已跳过 " + skipped + " 首超过单曲时长上限（" +
+                SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的" +
+                (goingBack ? "历史歌曲" : "前进记录"));
+        }
+        entry.Started = false;
+        if (fresh != null) entry.Song = fresh;
+        if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
 
         if (goingBack)
         {
@@ -8739,6 +8758,27 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return true;
     }
 
+    /// <summary>仅在重播需要换响度路由重拉流时，按当前条目来源后台重新解析最新直链（避免签名 URL 过期）；失败返回 null 由调用方回退旧对象。</summary>
+    private async Task<ResolvedSong> RefreshOwnAudioForRewindAsync()
+    {
+        var entry = _currentOwnEntry;
+        try
+        {
+            if (entry == null) return null;
+            if (entry.Kind == OwnKind.DefaultPlaylist && entry.Track != null)
+                return await Task.Run(() => DefaultPlaylist.Resolve(entry.Track));
+            if (entry.Kind == OwnKind.Bilibili && !string.IsNullOrWhiteSpace(entry.Bvid))
+                return await Task.Run(() => Bilibili.Resolve(entry.Bvid));
+            if (entry.Kind == OwnKind.Queue && entry.QueueItem != null && entry.QueueItem.Request != null)
+                return await Task.Run(() => SongResolvers.Resolve(entry.QueueItem.Request));
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("rewind fresh resolve: " + ex.Message);
+        }
+        return null;
+    }
+
     private void RestartOwnPlayback()
     {
         // 手动重播当前也开启新一轮投票，避免快满票的歌重播后一票即被切掉
@@ -8752,7 +8792,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (_player != null && _player.Current != null)
         {
-            _ = _player.RewindAsync();
+            _ = _player.RewindAsync(RefreshOwnAudioForRewindAsync);
             return;
         }
 

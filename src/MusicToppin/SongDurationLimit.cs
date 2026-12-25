@@ -72,24 +72,32 @@ internal static class SongDurationLimit
     }
 
     /// <summary>
-    /// 从历史/前进栈顶弹出第一条不被 isBlocked 判为不可用的项：不可用的栈顶项一并从列表移除（防栈顶卡死），
-    /// 保持其下方剩余顺序不变；全部不可用返回 default(T)（类为 null）并清空已弹出的不可用项。
+    /// 只读查看历史/前进栈中第一条允许播放的项，绝不修改列表：popCount 返回若日后确认提交时应从栈顶弹出的数量
+    /// （找到目标时为上方被跳过的不可用项数 + 1；全部不可用返回 default(T) 且 popCount = stack.Count）。
+    /// 用于「先只读预选 + 后台重解析/终检 + 全部通过后在同一同步块 CommitRemoveTop 提交」的两阶段状态机，早退/取消栈零变化。
     /// </summary>
-    public static T TakeFirstAllowedFromTop<T>(List<T> stack, Func<T, bool> isBlocked, out int skipped)
+    public static T PeekFirstAllowedFromTop<T>(IList<T> stack, Func<T, bool> isBlocked, out int popCount)
     {
-        skipped = 0;
+        popCount = 0;
         if (stack == null || isBlocked == null) return default(T);
-        while (stack.Count > 0)
+        for (var i = stack.Count - 1; i >= 0; i--)
         {
-            var item = stack[stack.Count - 1];
-            stack.RemoveAt(stack.Count - 1);
+            popCount++;
+            var item = stack[i];
             bool blocked;
             try { blocked = isBlocked(item); }
             catch { blocked = true; }
             if (!blocked) return item;
-            skipped++;
         }
         return default(T);
+    }
+
+    /// <summary>两阶段提交的栈变更步骤：仅在上层确认本次起播通过后调用，从列表尾部（栈顶）移除 popCount 项。</summary>
+    public static void CommitRemoveTop<T>(List<T> stack, int popCount)
+    {
+        if (stack == null || popCount <= 0) return;
+        for (var i = 0; i < popCount && stack.Count > 0; i++)
+            stack.RemoveAt(stack.Count - 1);
     }
 
     /// <summary>队列项是否应被时长上限整首拒播（热更新续播保护 SkipDurationCheck 优先豁免）。</summary>
