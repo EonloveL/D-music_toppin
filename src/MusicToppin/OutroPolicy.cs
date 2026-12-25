@@ -8,8 +8,10 @@ internal static class OutroPolicy
     public const int MaxTitleLength = 80;
     public const int MaxMessageLength = 320;
     public const long MaxBgImageBytes = 20L * 1024L * 1024L;
+    public const long MaxBgVideoBytes = 300L * 1024L * 1024L;
 
     private static readonly string[] AllowedExtensions = { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
+    private static readonly string[] AllowedVideoExtensions = { ".mp4", ".webm", ".mov", ".m4v" };
 
     public static string SanitizeTitle(string raw)
     {
@@ -68,6 +70,28 @@ internal static class OutroPolicy
         return false;
     }
 
+    public static bool IsAllowedBgVideoExtension(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var ext = Path.GetExtension(path.Trim());
+        if (string.IsNullOrEmpty(ext)) return false;
+        for (var i = 0; i < AllowedVideoExtensions.Length; i++)
+        {
+            if (string.Equals(ext, AllowedVideoExtensions[i], StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    public static bool IsAllowedBgMediaExtension(string path)
+    {
+        return IsAllowedBgImageExtension(path) || IsAllowedBgVideoExtension(path);
+    }
+
+    public static bool IsVideoBg(string path)
+    {
+        return IsAllowedBgVideoExtension(path);
+    }
+
     public static string ContentTypeForExtension(string path)
     {
         var ext = string.IsNullOrWhiteSpace(path) ? "" : (Path.GetExtension(path.Trim()) ?? "").ToLowerInvariant();
@@ -78,6 +102,10 @@ internal static class OutroPolicy
             case ".jpeg": return "image/jpeg";
             case ".webp": return "image/webp";
             case ".bmp": return "image/bmp";
+            case ".mp4":
+            case ".m4v": return "video/mp4";
+            case ".webm": return "video/webm";
+            case ".mov": return "video/quicktime";
             default: return "application/octet-stream";
         }
     }
@@ -90,14 +118,16 @@ internal static class OutroPolicy
             return true;
         }
         var trimmed = path.Trim();
-        if (!IsAllowedBgImageExtension(trimmed))
+        var isImg = IsAllowedBgImageExtension(trimmed);
+        var isVid = IsAllowedBgVideoExtension(trimmed);
+        if (!isImg && !isVid)
         {
-            error = "背景图片仅支持 PNG / JPG / WebP / BMP 格式。";
+            error = "背景仅支持图片（PNG / JPG / WebP / BMP）或视频（MP4 / WebM / MOV / M4V）。";
             return false;
         }
         if (!File.Exists(trimmed))
         {
-            error = "找不到指定的背景图片文件。";
+            error = "找不到指定的背景文件。";
             return false;
         }
         try
@@ -105,18 +135,23 @@ internal static class OutroPolicy
             var fi = new FileInfo(trimmed);
             if (fi.Length <= 0)
             {
-                error = "背景图片文件为空。";
+                error = "背景文件为空。";
                 return false;
             }
-            if (fi.Length > MaxBgImageBytes)
+            if (isImg && fi.Length > MaxBgImageBytes)
             {
                 error = "背景图片过大（请控制在 20 MB 以内）。";
+                return false;
+            }
+            if (isVid && fi.Length > MaxBgVideoBytes)
+            {
+                error = "背景视频过大（请控制在 300 MB 以内）。";
                 return false;
             }
         }
         catch (Exception ex)
         {
-            error = "读取背景图片失败：" + ex.Message;
+            error = "读取背景文件失败：" + ex.Message;
             return false;
         }
         return true;

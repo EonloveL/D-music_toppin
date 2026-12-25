@@ -87,10 +87,11 @@ internal sealed class OverlayState
     public string OutroTitle = "";
     public string OutroMessage = "";
     public int OutroBgNonce;
+    public string OutroBgKind = ""; // "" | "image" | "video"
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 17;
+    public const int PageVersion = 18;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -163,6 +164,7 @@ internal sealed class OverlayState
         AppendString(builder, "outroTitle", OutroTitle ?? "");
         AppendString(builder, "outroMessage", OutroMessage ?? "");
         builder.Append(",\"outroBgNonce\":").Append(OutroBgNonce);
+        AppendString(builder, "outroBgKind", OutroBgKind ?? "");
         builder.Append(",\"outroDanmaku\":[");
         if (OutroDanmaku != null)
         {
@@ -335,6 +337,7 @@ internal sealed class OverlayServer : IDisposable
     private readonly Func<OverlayState> _stateProvider;
     public Func<byte[]> CoverProvider;
     public Func<(byte[] Bytes, string ContentType)> OutroBgProvider;
+    public Func<(string FilePath, string ContentType)> OutroBgFileProvider;
     private long _lastVideoClientUtcTicks;
     private TcpListener _listener;
 
@@ -598,6 +601,91 @@ internal sealed class OverlayServer : IDisposable
                 }
                 else if (path == "/outro-bg")
                 {
+                    string videoPath = null;
+                    string videoCt = null;
+                    try
+                    {
+                        if (OutroBgFileProvider != null)
+                        {
+                            var fp = OutroBgFileProvider();
+                            if (!string.IsNullOrWhiteSpace(fp.FilePath) &&
+                                OutroPolicy.IsAllowedBgVideoExtension(fp.FilePath) &&
+                                File.Exists(fp.FilePath))
+                            {
+                                videoPath = fp.FilePath;
+                                videoCt = !string.IsNullOrWhiteSpace(fp.ContentType)
+                                    ? fp.ContentType
+                                    : OutroPolicy.ContentTypeForExtension(fp.FilePath);
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (!string.IsNullOrEmpty(videoPath))
+                    {
+                        if (!includeBody)
+                        {
+                            try { ServeLocalOutroVideo(stream, videoPath, videoCt, request.Range, false, null); } catch { }
+                            return;
+                        }
+
+                        int active = Interlocked.Increment(ref _activeVideoStreamWorkers);
+                        if (active > MaxConcurrentVideoStreamWorkers || !_running)
+                        {
+                            Interlocked.Decrement(ref _activeVideoStreamWorkers);
+                            WriteResponse(stream, "503 Service Unavailable", "text/plain; charset=utf-8", "too many video streams", includeBody);
+                            return;
+                        }
+
+                        var rangeHeader = request.Range;
+                        var sockStream = stream;
+                        var sockClient = client;
+                        var localPath = videoPath;
+                        var localCt = videoCt;
+                        var worker = new Thread(() =>
+                        {
+                            try
+                            {
+                                try { ServeLocalOutroVideo(sockStream, localPath, localCt, rangeHeader, true, sockClient.Client); } catch { }
+                            }
+                            finally
+                            {
+                                try { sockStream.Dispose(); } catch { }
+                                try { sockClient.Close(); } catch { }
+                                Interlocked.Decrement(ref _activeVideoStreamWorkers);
+                                lock (_videoStreamThreadsLock)
+                                {
+                                    _videoStreamThreads.Remove(Thread.CurrentThread);
+                                    _videoStreamClients.Remove(sockClient);
+                                }
+                            }
+                        });
+                        worker.IsBackground = true;
+                        worker.Name = "MusicToppinOutroVideoStream";
+                        try
+                        {
+                            lock (_videoStreamThreadsLock)
+                            {
+                                if (!_running) throw new ObjectDisposedException("OverlayServer");
+                                _videoStreamThreads.Add(worker);
+                                _videoStreamClients.Add(sockClient);
+                            }
+                            worker.Start();
+                            streamHandedOff = true;
+                        }
+                        catch
+                        {
+                            lock (_videoStreamThreadsLock)
+                            {
+                                _videoStreamThreads.Remove(worker);
+                                _videoStreamClients.Remove(sockClient);
+                            }
+                            Interlocked.Decrement(ref _activeVideoStreamWorkers);
+                            throw;
+                        }
+                        return;
+                    }
+
                     byte[] img = null;
                     string ct = "image/png";
                     try
@@ -967,6 +1055,84 @@ internal sealed class OverlayServer : IDisposable
         start = s;
         end = e;
         return true;
+    }
+
+    /// <summary>直接从本地磁盘按 HTTP Range 流式输出下播背景视频（零整文件内存缓冲，支持 loop seek 与 HEAD）。</summary>
+    private void ServeLocalOutroVideo(Stream client, string filePath, string contentType, string range, bool includeBody, Socket socket)
+    {
+        FileStream file = null;
+        try
+        {
+            file = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var total = file.Length;
+            if (total <= 0 || total > OutroPolicy.MaxBgVideoBytes)
+            {
+                WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "no outro video", includeBody);
+                return;
+            }
+
+            long rangeStart;
+            if (TryGetRangeStart(range, out rangeStart) && rangeStart >= total)
+            {
+                var rangeHeader = "HTTP/1.1 416 Requested Range Not Satisfiable\r\n" +
+                                  "Content-Range: bytes */" + total + "\r\n" +
+                                  "Content-Length: 0\r\n" +
+                                  "Connection: close\r\n\r\n";
+                var rangeBytes = Encoding.ASCII.GetBytes(rangeHeader);
+                client.Write(rangeBytes, 0, rangeBytes.Length);
+                client.Flush();
+                return;
+            }
+
+            long start;
+            long end;
+            var hasRange = TryParseRange(range, total, out start, out end);
+
+            var header = new StringBuilder();
+            header.Append(hasRange ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+            header.Append("Content-Type: ").Append(contentType).Append("\r\n");
+            header.Append("Content-Length: ").Append(end - start + 1).Append("\r\n");
+            if (hasRange)
+            {
+                header.Append("Content-Range: bytes ").Append(start).Append('-').Append(end).Append('/').Append(total).Append("\r\n");
+            }
+            header.Append("Accept-Ranges: bytes\r\n");
+            header.Append("Cache-Control: no-store\r\n");
+            header.Append("X-Content-Type-Options: nosniff\r\n");
+            header.Append("Connection: close\r\n\r\n");
+
+            var headerBytes = Encoding.ASCII.GetBytes(header.ToString());
+            client.Write(headerBytes, 0, headerBytes.Length);
+            if (!includeBody)
+            {
+                client.Flush();
+                return;
+            }
+
+            file.Seek(start, SeekOrigin.Begin);
+            var buffer = new byte[64 * 1024];
+            var position = start;
+            while (_running && position <= end)
+            {
+                if (socket != null && IsClientDisconnected(socket)) break;
+                var want = (int)Math.Min(buffer.Length, end - position + 1);
+                var read = file.Read(buffer, 0, want);
+                if (read <= 0) break;
+                client.Write(buffer, 0, read);
+                position += read;
+            }
+            client.Flush();
+        }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            Logger.Write("outro video serve: " + ex.Message);
+        }
+        finally
+        {
+            try { if (file != null) file.Dispose(); } catch { }
+        }
     }
 
     /// <summary>只接受 BV1 + 10 位字母数字，避免任意字符串拼进 B 站接口。</summary>
@@ -1639,8 +1805,8 @@ internal sealed class OverlayServer : IDisposable
   #outroOverlay{position:fixed;inset:0;display:none;overflow:hidden;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;color:#fff;z-index:100;background:radial-gradient(circle at 20% 25%,rgba(56,189,248,.30),transparent 45%),radial-gradient(circle at 80% 70%,rgba(167,139,250,.32),transparent 48%),linear-gradient(135deg,#0b1020 0%,#161c34 50%,#0e1629 100%);}
   #outroOverlay.on{display:block;}
   #outroBgWrap{position:absolute;inset:-24px;overflow:hidden;pointer-events:none;}
-  #outroBgImg{width:100%;height:100%;object-fit:cover;display:none;transform:scale(1.04);}
-  #outroBgImg.ok{display:block;}
+  #outroBgImg,#outroBgVid{width:100%;height:100%;object-fit:cover;display:none;transform:scale(1.04);}
+  #outroBgImg.ok,#outroBgVid.ok{display:block;}
   #outroBgScrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(10,14,26,.16),rgba(6,9,18,.48));pointer-events:none;}
   .outro-grid{position:relative;z-index:2;width:100%;height:100%;box-sizing:border-box;padding:38px 46px;display:grid;grid-template-columns:minmax(260px,26%) minmax(340px,1fr) minmax(290px,27%);gap:28px;align-items:center;}
   /* 苹果液态玻璃材质：真背景折射 (backdrop-filter + SVG displacement 反射层) + 边缘高光 */
@@ -1698,7 +1864,7 @@ internal sealed class OverlayServer : IDisposable
   </defs>
 </svg>
 <div id=""outroOverlay"">
-  <div id=""outroBgWrap""><img id=""outroBgImg"" alt="""" /></div>
+  <div id=""outroBgWrap""><img id=""outroBgImg"" alt="""" /><video id=""outroBgVid"" muted loop autoplay playsinline preload=""auto""></video></div>
   <div id=""outroBgScrim""></div>
   <div class=""outro-grid"">
     <div class=""outro-dm-persp"">
@@ -2425,7 +2591,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 17){
+      if(st.pageVersion !== 18){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -2455,25 +2621,67 @@ var lastGlLyricKey='', lastOwLyricKey='';
 
   var outroOverlay=document.getElementById('outroOverlay');
   var outroBgLastNonce=-1;
+  var outroBgLastKind='';
   var outroCovLastNonce=-1;
+  function clearOutroBgVideo(bgVid){
+    if(!bgVid) return;
+    try{ bgVid.pause(); }catch(e){}
+    bgVid.onloadeddata=null;
+    bgVid.oncanplay=null;
+    bgVid.onended=null;
+    bgVid.onerror=null;
+    bgVid.classList.remove('ok');
+    if(bgVid.getAttribute('src')){
+      bgVid.removeAttribute('src');
+      try{ bgVid.load(); }catch(e){}
+    }
+  }
   function applyOutro(st){
     if(!outroOverlay) return;
-    if(!st || !st.outroMode){ outroOverlay.className=''; return; }
+    if(!st || !st.outroMode){
+      outroOverlay.className='';
+      clearOutroBgVideo(document.getElementById('outroBgVid'));
+      outroBgLastNonce=-1;
+      outroBgLastKind='';
+      return;
+    }
     outroOverlay.className='on';
     var setT=function(id,val){ var e=document.getElementById(id); if(e) e.textContent=val; };
     setT('oTitle', st.outroTitle || '感谢今天的陪伴，晚安好梦');
     setT('oMsg', st.outroMessage || '');
     var bgNonce=Number(st.outroBgNonce)||0;
+    var bgKind=bgNonce>0?(st.outroBgKind||'image'):'';
     var bgImg=document.getElementById('outroBgImg');
-    if(bgImg && bgNonce!==outroBgLastNonce){
+    var bgVid=document.getElementById('outroBgVid');
+    if(bgNonce!==outroBgLastNonce || bgKind!==outroBgLastKind){
       outroBgLastNonce=bgNonce;
-      if(bgNonce>0){
-        bgImg.onload=function(){ bgImg.classList.add('ok'); };
-        bgImg.onerror=function(){ bgImg.classList.remove('ok'); };
-        bgImg.src='/outro-bg?n='+encodeURIComponent(String(bgNonce));
+      outroBgLastKind=bgKind;
+      var bgUrl='/outro-bg?n='+encodeURIComponent(String(bgNonce));
+      if(bgNonce>0 && bgKind==='video'){
+        if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); bgImg.removeAttribute('src'); }
+        if(bgVid){
+          bgVid.muted=true;
+          bgVid.loop=true;
+          bgVid.playsInline=true;
+          var showVid=function(){ bgVid.classList.add('ok'); try{ var p=bgVid.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} };
+          bgVid.onloadeddata=showVid;
+          bgVid.oncanplay=showVid;
+          bgVid.onended=function(){ try{ bgVid.currentTime=0; var p=bgVid.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} };
+          bgVid.onerror=function(){ bgVid.classList.remove('ok'); };
+          bgVid.src=bgUrl;
+          try{ bgVid.load(); }catch(e){}
+          try{ var p0=bgVid.play(); if(p0&&p0.catch) p0.catch(function(){}); }catch(e){}
+        }
+      } else if(bgNonce>0){
+        clearOutroBgVideo(bgVid);
+        if(bgImg){
+          bgImg.onload=function(){ bgImg.classList.add('ok'); };
+          bgImg.onerror=function(){ bgImg.classList.remove('ok'); };
+          bgImg.src=bgUrl;
+        }
       } else {
-        bgImg.classList.remove('ok');
-        bgImg.removeAttribute('src');
+        clearOutroBgVideo(bgVid);
+        if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); bgImg.removeAttribute('src'); }
       }
     }
     var cNonce=Number(st.coverNonce)||0;
@@ -2791,7 +2999,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=17' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=18' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

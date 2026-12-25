@@ -31,9 +31,40 @@ namespace MusicToppin.Tests
                           !OutroPolicy.IsAllowedBgImageExtension("bg.html") &&
                           !OutroPolicy.IsAllowedBgImageExtension("bg.exe"),
                 "outro: 背景图扩展名白名单正确（拒绝 svg/html/exe）");
+            TestRun.Check(OutroPolicy.IsAllowedBgVideoExtension("loop.mp4") &&
+                          OutroPolicy.IsAllowedBgVideoExtension("loop.WEBM") &&
+                          OutroPolicy.IsAllowedBgVideoExtension("loop.mov") &&
+                          OutroPolicy.IsAllowedBgVideoExtension("loop.m4v") &&
+                          OutroPolicy.IsAllowedBgMediaExtension("loop.mp4") &&
+                          OutroPolicy.IsAllowedBgMediaExtension("bg.png") &&
+                          OutroPolicy.IsVideoBg("loop.mp4") &&
+                          !OutroPolicy.IsVideoBg("bg.png") &&
+                          !OutroPolicy.IsAllowedBgVideoExtension("loop.avi") &&
+                          !OutroPolicy.IsAllowedBgVideoExtension("loop.mkv") &&
+                          !OutroPolicy.IsAllowedBgVideoExtension("loop.svg") &&
+                          !OutroPolicy.IsAllowedBgVideoExtension("loop.exe"),
+                "outro: 背景视频扩展名白名单正确（支持 mp4/webm/mov/m4v，拒绝 avi/mkv/svg/exe）");
             TestRun.Check(OutroPolicy.ContentTypeForExtension("a.jpg") == "image/jpeg" &&
-                          OutroPolicy.ContentTypeForExtension("a.webp") == "image/webp",
-                "outro: 背景图 MIME 映射正确");
+                          OutroPolicy.ContentTypeForExtension("a.webp") == "image/webp" &&
+                          OutroPolicy.ContentTypeForExtension("a.mp4") == "video/mp4" &&
+                          OutroPolicy.ContentTypeForExtension("a.webm") == "video/webm" &&
+                          OutroPolicy.ContentTypeForExtension("a.mov") == "video/quicktime",
+                "outro: 背景图片与视频 MIME 映射正确");
+            var tmpValidVid = Path.Combine(Path.GetTempPath(), "mt-outro-valid-" + Guid.NewGuid().ToString("N") + ".mp4");
+            var tmpEmptyVid = Path.Combine(Path.GetTempPath(), "mt-outro-empty-" + Guid.NewGuid().ToString("N") + ".mp4");
+            try
+            {
+                File.WriteAllBytes(tmpValidVid, new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 });
+                File.WriteAllBytes(tmpEmptyVid, new byte[0]);
+                string vErr;
+                TestRun.Check(OutroPolicy.ValidateBgFile(tmpValidVid, out vErr), "outro: 有效临时 MP4 通过校验");
+                TestRun.Check(!OutroPolicy.ValidateBgFile(tmpEmptyVid, out vErr), "outro: 空 MP4 文件被拒绝");
+            }
+            finally
+            {
+                try { if (File.Exists(tmpValidVid)) File.Delete(tmpValidVid); } catch { }
+                try { if (File.Exists(tmpEmptyVid)) File.Delete(tmpEmptyVid); } catch { }
+            }
             TestRun.Check(OutroPolicy.PlaylistModeLabel(0) == "顺序播放" &&
                           OutroPolicy.PlaylistModeLabel(1) == "随机洗牌" &&
                           OutroPolicy.PlaylistModeLabel(2) == "时间权重随机",
@@ -85,20 +116,24 @@ namespace MusicToppin.Tests
                 OutroMode = true,
                 OutroTitle = "晚安感谢",
                 OutroMessage = "明天见",
-                OutroBgNonce = 3
+                OutroBgNonce = 3,
+                OutroBgKind = "video"
             };
             st.OutroDanmaku.Add(new OverlayDanmakuItem { User = "小明", Text = "辛苦啦", Time = "22:30" });
             var oj = Json.Parse(st.ToJson());
             TestRun.Check(oj["outroMode"].AsBool && oj["outroTitle"].AsString == "晚安感谢" &&
                           oj["outroMessage"].AsString == "明天见" && oj["outroBgNonce"].AsInt == 3 &&
+                          oj["outroBgKind"].AsString == "video" &&
                           oj["outroDanmaku"].Count == 1 && oj["outroDanmaku"][0]["user"].AsString == "小明",
-                "overlay json: 输出完整下播感谢状态与弹幕墙数据");
+                "overlay json: 输出完整下播感谢状态、outroBgKind 与弹幕墙数据");
 
             var oh = OverlayServer.PageHtml;
             TestRun.Check(oh.Contains("id=\"outroOverlay\"") && oh.Contains("id=\"liquidRefract\"") &&
                           oh.Contains("rotateY(16deg)") && oh.Contains("/outro-bg?n=") &&
+                          oh.Contains("id=\"outroBgVid\"") && oh.Contains("muted loop autoplay playsinline") &&
+                          oh.Contains("clearOutroBgVideo") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
-                "overlay H5: 包含液态玻璃 SVG 折射、3D 折叠弹幕墙与 /outro-bg");
+                "overlay H5: 包含液态玻璃 SVG 折射、3D 折叠弹幕墙、循环视频背景与退出清理");
             TestRun.Check(oh.Contains("⚡ 已插队：") && oh.Contains("priorityTier > 0 ? '⚡ ' : ''") &&
                           oh.Contains("z-index:100"),
                 "overlay H5: 自动插队显示 ⚡ 已插队与显式置顶 📌 区分，下播层 z-index 盖过 toast");
@@ -129,6 +164,43 @@ namespace MusicToppin.Tests
                 provideBg = true;
                 var badHost = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n");
                 TestRun.Check(badHost.StartsWith("HTTP/1.1 403"), "overlay /outro-bg: 非本机 Host 返回 403");
+
+                // 7) Real loopback /outro-bg local video Range streaming tests
+                var vidFile = Path.Combine(Path.GetTempPath(), "mt-outro-stream-" + Guid.NewGuid().ToString("N") + ".mp4");
+                try
+                {
+                    var sample = Encoding.ASCII.GetBytes("0123456789ABCDEF");
+                    File.WriteAllBytes(vidFile, sample);
+                    ov.OutroBgFileProvider = () => (vidFile, "video/mp4");
+
+                    var vFull = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n");
+                    TestRun.Check(vFull.StartsWith("HTTP/1.1 200 OK") &&
+                                  vFull.IndexOf("video/mp4", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                  vFull.IndexOf("Accept-Ranges: bytes", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                  vFull.EndsWith("0123456789ABCDEF"),
+                        "overlay /outro-bg video: 全量 GET 返回 200 video/mp4 与 Accept-Ranges");
+
+                    var vPart = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=2-5\r\nConnection: close\r\n\r\n");
+                    TestRun.Check(vPart.StartsWith("HTTP/1.1 206 Partial Content") &&
+                                  vPart.IndexOf("Content-Range: bytes 2-5/16", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                  vPart.EndsWith("2345"),
+                        "overlay /outro-bg video: Range 2-5 返回 206 及精确 4 字节");
+
+                    var v416 = RawGet(port, "GET /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nRange: bytes=99999-\r\nConnection: close\r\n\r\n");
+                    TestRun.Check(v416.StartsWith("HTTP/1.1 416"),
+                        "overlay /outro-bg video: 越界 Range 返回 416");
+
+                    var vHead = RawGet(port, "HEAD /outro-bg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n");
+                    TestRun.Check(vHead.StartsWith("HTTP/1.1 200 OK") &&
+                                  vHead.IndexOf("Content-Length: 16", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                  vHead.EndsWith("\r\n\r\n"),
+                        "overlay /outro-bg video: HEAD 返回 200 + Content-Length 且无正文");
+                }
+                finally
+                {
+                    ov.OutroBgFileProvider = null;
+                    try { if (File.Exists(vidFile)) File.Delete(vidFile); } catch { }
+                }
             }
         }
 

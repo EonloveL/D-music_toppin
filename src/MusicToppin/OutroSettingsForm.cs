@@ -58,7 +58,7 @@ internal sealed class OutroSettingsForm : Form
 
         var bgLbl = new Label
         {
-            Text = "背景图片（可选，建议 16:9 横图）",
+            Text = "背景图片或循环视频（支持图片与 MP4/WebM/MOV 静音循环，建议 16:9）",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
             Location = new Point(14, 58),
@@ -78,7 +78,7 @@ internal sealed class OutroSettingsForm : Form
         };
         var bgHost = UiTheme.WrapInput(_bgPathBox, new Point(14, 80), 382, 28);
 
-        var pickBtn = UiTheme.MakeButton("选择图片…", UiButtonKind.Secondary, new Size(92, 28), new Point(404, 80));
+        var pickBtn = UiTheme.MakeButton("选择文件…", UiButtonKind.Secondary, new Size(92, 28), new Point(404, 80));
         var clearBtn = UiTheme.MakeButton("清除背景", UiButtonKind.Secondary, new Size(88, 28), new Point(504, 80));
 
         _previewBox = new PictureBox
@@ -131,7 +131,7 @@ internal sealed class OutroSettingsForm : Form
 
         var tipLbl = new Label
         {
-            Text = "不选图时使用夜空渐变底色；\nOBS 浏览器源 1920×1080 实时\n呈现液态玻璃折射与弹幕墙。\n下次启动默认回到直播模式。",
+            Text = "不选文件时使用夜空渐变底色；\n视频默认静音循环播放，\nOBS 实时呈现液态玻璃折射。\n下次启动默认回到直播模式。",
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
             Location = new Point(14, 236),
@@ -168,8 +168,8 @@ internal sealed class OutroSettingsForm : Form
         {
             using (var ofd = new OpenFileDialog())
             {
-                ofd.Title = "选择下播感谢背景图片";
-                ofd.Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp";
+                ofd.Title = "选择下播感谢背景图片或视频";
+                ofd.Filter = "图片或视频 (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.mp4;*.webm;*.mov;*.m4v)|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.mp4;*.webm;*.mov;*.m4v|图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|视频文件 (*.mp4;*.webm;*.mov;*.m4v)|*.mp4;*.webm;*.mov;*.m4v";
                 ofd.CheckFileExists = true;
                 if (ofd.ShowDialog(this) == DialogResult.OK)
                 {
@@ -181,7 +181,11 @@ internal sealed class OutroSettingsForm : Form
                     }
                     _bgPathBox.Text = ofd.FileName;
                     LoadPreview(ofd.FileName);
-                    SetFeedback("已选图片，请点击「保存设置」应用到叠加层。", UiTheme.TextSecondary);
+                    SetFeedback(
+                        OutroPolicy.IsVideoBg(ofd.FileName)
+                            ? "已选循环视频，请点击「保存设置」应用到叠加层。"
+                            : "已选背景图片，请点击「保存设置」应用到叠加层。",
+                        UiTheme.TextSecondary);
                 }
             }
         };
@@ -190,7 +194,7 @@ internal sealed class OutroSettingsForm : Form
         {
             _bgPathBox.Text = "";
             LoadPreview("");
-            SetFeedback("已清除背景图片，点击「保存设置」后回落渐变背景。", UiTheme.TextSecondary);
+            SetFeedback("已清除背景文件，点击「保存设置」后回落渐变背景。", UiTheme.TextSecondary);
         };
 
         card.Controls.AddRange(new Control[]
@@ -296,6 +300,62 @@ internal sealed class OutroSettingsForm : Form
         if (old != null) old.Dispose();
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+        if (OutroPolicy.IsVideoBg(path))
+        {
+            try
+            {
+                var fi = new FileInfo(path);
+                var sizeMb = fi.Length / (1024.0 * 1024.0);
+                var bmp = new Bitmap(192, 108);
+                using (var g = Graphics.FromImage(bmp))
+                using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    new Rectangle(0, 0, 192, 108),
+                    Color.FromArgb(24, 34, 62),
+                    Color.FromArgb(52, 28, 74),
+                    System.Drawing.Drawing2D.LinearGradientMode.ForwardDiagonal))
+                using (var circleBrush = new SolidBrush(Color.FromArgb(62, 255, 255, 255)))
+                using (var circlePen = new Pen(Color.FromArgb(145, 255, 255, 255), 1.5f))
+                using (var triBrush = new SolidBrush(Color.White))
+                using (var badgeFont = new Font("Microsoft YaHei UI", 8f, FontStyle.Bold))
+                using (var metaFont = new Font("Microsoft YaHei UI", 7.5f))
+                using (var whiteBrush = new SolidBrush(Color.FromArgb(240, 245, 255)))
+                using (var mutedBrush = new SolidBrush(Color.FromArgb(190, 204, 224)))
+                {
+                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    g.FillRectangle(bg, 0, 0, 192, 108);
+
+                    var cx = 96;
+                    var cy = 38;
+                    g.FillEllipse(circleBrush, cx - 18, cy - 18, 36, 36);
+                    g.DrawEllipse(circlePen, cx - 18, cy - 18, 36, 36);
+                    g.FillPolygon(triBrush, new[]
+                    {
+                        new Point(cx - 5, cy - 8),
+                        new Point(cx - 5, cy + 8),
+                        new Point(cx + 8, cy)
+                    });
+
+                    var sf = new StringFormat
+                    {
+                        Alignment = StringAlignment.Center,
+                        LineAlignment = StringAlignment.Center,
+                        Trimming = StringTrimming.EllipsisCharacter,
+                        FormatFlags = StringFormatFlags.NoWrap
+                    };
+                    g.DrawString("循环视频背景", badgeFont, whiteBrush, new RectangleF(6, 61, 180, 16), sf);
+                    var info = Path.GetFileName(path) + " · " + sizeMb.ToString("0.#") + " MB";
+                    g.DrawString(info, metaFont, mutedBrush, new RectangleF(8, 80, 176, 18), sf);
+                    sf.Dispose();
+                }
+                _previewBmp = bmp;
+                _previewBox.Image = _previewBmp;
+            }
+            catch
+            {
+                _previewBox.Image = null;
+            }
+            return;
+        }
         try
         {
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))

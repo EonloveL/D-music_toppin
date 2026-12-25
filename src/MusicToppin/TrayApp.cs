@@ -958,7 +958,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _itemOutroMode;
     private bool _outroMode; // 仅驻留内存，下次启动默认回到直播模式
     private byte[] _outroBgBytes;
+    private string _outroBgFilePath = "";
     private string _outroBgContentType = "";
+    private string _outroBgKind = "";
     private int _outroBgNonce;
     private readonly List<OverlayDanmakuItem> _outroDanmaku = new List<OverlayDanmakuItem>();
     private OutroSettingsForm _outroSettingsForm;
@@ -5401,8 +5403,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (path.Length == 0 || !OutroPolicy.ValidateBgFile(path, out err))
         {
             _outroBgBytes = null;
+            _outroBgFilePath = "";
             _outroBgContentType = "";
+            _outroBgKind = "";
             _outroBgNonce = 0;
+            return;
+        }
+        if (OutroPolicy.IsVideoBg(path))
+        {
+            _outroBgBytes = null;
+            _outroBgFilePath = path;
+            _outroBgContentType = OutroPolicy.ContentTypeForExtension(path);
+            _outroBgKind = "video";
+            _outroBgNonce++;
             return;
         }
         try
@@ -5412,7 +5425,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 if (fs.Length <= 0 || fs.Length > OutroPolicy.MaxBgImageBytes)
                 {
                     _outroBgBytes = null;
+                    _outroBgFilePath = "";
                     _outroBgContentType = "";
+                    _outroBgKind = "";
                     _outroBgNonce = 0;
                     return;
                 }
@@ -5426,7 +5441,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 }
                 if (read != data.Length) Array.Resize(ref data, read);
                 _outroBgBytes = data;
+                _outroBgFilePath = "";
                 _outroBgContentType = OutroPolicy.ContentTypeForExtension(path);
+                _outroBgKind = "image";
                 _outroBgNonce++;
             }
         }
@@ -5434,7 +5451,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             Logger.Write("outro bg load: " + ex.Message);
             _outroBgBytes = null;
+            _outroBgFilePath = "";
             _outroBgContentType = "";
+            _outroBgKind = "";
             _outroBgNonce = 0;
         }
     }
@@ -7365,6 +7384,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             OutroTitle = OutroPolicy.SanitizeTitle(_settings.OutroTitle),
             OutroMessage = OutroPolicy.SanitizeMessage(_settings.OutroMessage),
             OutroBgNonce = _outroBgNonce,
+            OutroBgKind = _outroBgKind,
             OutroDanmaku = new System.Collections.Generic.List<OverlayDanmakuItem>(_outroDanmaku),
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
         };
@@ -7422,6 +7442,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _overlay = new OverlayServer(BuildOverlayState);
             _overlay.CoverProvider = () => _coverBytes;
             _overlay.OutroBgProvider = () => (_outroBgBytes, _outroBgContentType);
+            _overlay.OutroBgFileProvider = () => (_outroBgFilePath, _outroBgContentType);
         }
 
         if (!_overlay.Start(_settings.OverlayPort))
