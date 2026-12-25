@@ -1,5 +1,39 @@
 ﻿# Changelog
 
+## v1.12.4（2026-12-25）
+
+### 新增与改进（Antigravity 开发 T-125～T-129，OpenCode 独立 review / 返修 / 实测与发版收口）
+
+- **视频点播（BV）独立音量与最高 200% 软件增益（T-125）**：
+  - 托盘「播放控制 → 视频点播音量」：跟随点歌音量（默认，`VideoVolume=-1`）/ 静音 0% / 40%~100% / 120%~200%（增益）/ 自由调节 0%–200%。仅作用于 B 站 BV 视频，独立保存不污染普通点歌音量（`PlayerVolume` 始终夹在 0–100）。
+  - 默认跟随语义保持旧版：应用播放器路径跟随点歌音量；「跟随视频」窗自出声缺省保持小窗 100%（不因升级变小）；显式 0–200% 两路生效。自由调节弹窗未改值直接关闭/Esc 不再把「跟随点歌音量」写死为固定值。
+  - 播放中跨 100% 阈值（直连 ↔ 纯增益 Web Audio）调音量防抖换路（`Task.Delay(180)`，非 Timer），**保留当前播放进度与暂停态**，无需重播；降回 ≤100% 切回原生直连并旁路软限幅；`PlayCoreAsync` 支持起始位置/暂停态并同步备用流重试；双 `<audio>` 隔离保持（原生 `a` 永不 `createMediaElementSource`）。
+  - 修复限幅曲线域错误：Web Audio `WaveShaper` 曲线输入域固定 [-1,1]（旧按 [-2,2] 生成导致小信号额外 ×2）；改为规范 [-1,1] 域、拐点 `T=0.75` / 上限 `C=0.95` / `oversample='2x'`，压缩路径 `trim.gain=1.6` 保持小声压补偿量级；真实 WebView2 实测 160% 增益 RMS=0.39584（理论 0.396）、换路 1.3s→2.4s 不重头、暂停态换路保持暂停、响度路径 RMS 0.521。
+  - `/video` 页仅当 AudioContext 真正 `running` 后才绑定 `MediaElementSource`；suspended/resume 被拒时保持原生 `<video>` 音量并缓存失败标志，避免整路静音且调低音量无法恢复（Node VM 仿真验证）。
+- **默认歌单时间指数权重随机（T-126）**：
+  - 新增第三档轮播模式「时间权重随机（越久越易抽中）」，托盘菜单、管理窗下拉与手机遥控主机页三处同步。**全新安装默认该模式；老用户升级保留原模式**（注册表已有 0/1/2 原样保留；旧配置缺该键按顺序播放兼容；`MultiPlaylistConfig` 构造默认顺序用于旧配置迁移）。
+  - 权重 `ell = -tau / max(|Δt|,1s)`（`tau=1800s`）经对数域 log-sum-exp 归一（无 NaN/下溢/全 0）；刚播曲短时间几乎抽不到、越久越易抽中、未播优先；`PeekNext` 预告锁定与 `excludeTrackKeys` 本轮失败排除一致。
+  - `RecordLastPlayed` 移出 `ConsumeNext`，只在 `StartNextDefaultSongAsync` 真正 `PlayAsync` 成功且 generation 未变后写入；历史重播与「重播当前」成功也刷新；失败/被跳过/被抢占候选不再污染；`ClearAllTracks` 刷新歌单缓存保留衰减记忆（新增 `ClearLastPlayedHistory` 显式清理）；`playlist-last-played.tsv` 改 `File.Replace` 原子落盘（≤1000 条）。
+- **SC 自动插队 + 本场付费礼物 / 上舰下一次点歌插队（T-129）**：
+  - 所有 SC「点歌」自动进入 SC 插队层（同级 FIFO，当前曲不打断）；「置顶」仅保留 📌 标记不再额外提前；`updateSuperChat` 改按 `id|pinned|priorityTier|song|color` 动态签名刷新（延迟解析歌名/层级变化实时更新）。层级：SC(2) ＞送礼(1) ＞普通(0)，同级 FIFO；`InsertByPriority(..., bool? pinned)` 仅显式传值才改 `Pinned`，自动插队不再误标置顶（⚡ vs 📌 在托盘队列/QueueManager/LiveConsole/Remote H5/Overlay 全端区分）。
+  - 本场送礼插队默认开启但仅**金币付费礼物与上舰**计资格（`DanmakuGift.IsPaidGift`：up 必计；gift 需 `price>0` 且 `coin_type!="silver"`；无价格信息的 V2 protobuf 包从严不计，免费礼物不可刷资格）；每位观众每场 1 次不叠加（UID 优先，无 UID 按昵称忽略大小写兜底）；不豁免权限/冷却/防重/每人上限/队列 20/黑名单/时长/离开跳过。
+  - 资格入队成功 `TryConsume` 才消耗并写 `QueueItem.UsedGiftPriority/Uid/Name/Epoch`；`GiftPriorityTracker` 增加场次 epoch 与 `Refund`（同 epoch 才恢复）；`_queue.Changed` + `UpdateQueueMenu` 扫描 `SweepGiftPriorityItems` 与各失败分支显式 `RefundGiftPriorityIfUsed` 幂等退还（解析失败/黑名单/时长预览与终检/本地文件丢失/离开跳过/播放异常/被抢占 stale/队列管理窗/直播台/遥控/撤回/切歌 N/清空队列等所有未播成移除路径）；起播成功 `ConfirmGiftPriorityItem` 核销；`DanmakuClient.LiveEnded`（LiveStatus 1→0，覆盖 PREPARING/STOP_LIVE_ROOM_LIST/状态刷新）与断开/换房/关开关触发 `Reset()` 并推进 epoch 防跨场残留；关闭开关同时清 pending 资格。
+  - 热更新快照升级为 11 段 item：新增 `ItemPriorityTiers` / `ItemPinnedFlags` 平行数组（旧 9 段按 SC ID 推导兼容），保存/恢复保留送礼/SC 插队层级与显式置顶；`RestoreQueueAfterUpdate` 对恢复的送礼项标记 `UsedGiftPriority`（当前场仍可退款）。
+- **点歌历史追溯与一键拉黑 / 移出（T-128）**：
+  - 新增「弹幕点歌 → 点歌历史追溯（快捷拉黑）…」窗口与 `RequestHistoryStore`（最多 300 条，UTF-8 TSV 原子替换保存，损坏行跳过且不清空现有内存；`Clear`/拉黑/移出/窗体刷新联动）。
+  - 改为**入队成功即记录**（占位查询串），预览/正式解析后原地回填真实歌名/歌手/平台/精确 ID 或 BV 号，无版权/时长拒播/离开跳过等入队后未播成请求也可追溯拉黑；不含未命中口令的聊天与默认歌单。
+  - 一键拉进优先精确 ID/BV（保留大小写，本地曲目不误判 QQ），无 ID 退回歌名关键字，不切断当前播放；移出命中歌名子串/歌手等宽规则先弹清单二次确认（默认取消）；支持多关键词筛选（歌名/歌手/BV/ID/点歌人）、仅看已拉黑、双击/右键快速切换、复制 ID/BV、清空历史确认（不影响黑名单）。`%LOCALAPPDATA%\MusicToppin\request-history.tsv`。
+- **下播感谢模式与液态玻璃叠层 + 手机遥控扩展（T-127）**：
+  - 托盘「播放控制 → 下播感谢模式（停接新单）」开启（确认默认取消）/退出；「样式 → 下播感谢模式设置…」设置可选背景图（PNG/JPG/JPEG/WebP/BMP ≤20 MB）、主标题（≤80 字）、正文（支持换行 ≤320 字）与启停；标题/正文留空保存恢复默认，截断不拆 emoji 代理对；退出下播不依赖背景图校验（背景图删除/改名也能退出）；下播开启状态仅内存永不落盘，重启自动回直播模式。
+  - 开启后停接新点歌（弹幕/SC/本地测试/手机遥控代点，`_outroMode` 前置拦截并提示即将下播）；当前曲与已入队待播继续播完，`ContinuePlayback` 增加下播收尾 guard：队列播完后不再自动续播新的默认歌单曲目，`PushOwnState` 不再预告默认歌单下一首；主播手动控制/历史回退/手动 BV 仍可用。
+  - OBS 浏览器源（建议 1920×1080）下播叠层：液态玻璃折射背景 + 左侧 3D 折叠弹幕墙（最近 24 条实时滚动）+ 中部感谢主标题/正文 + 右侧当前播放（封面/歌词/进度）与待播队列；`z-index:100` 盖过 toast；开启时隐藏普通卡片/OW/黑胶/样式 5–12/歌词/列表并自动带上队列，退出恢复；全部动态文本 `textContent` 防 XSS；`/outro-bg` 仅本机 Host（非本机 403），无图/失效 404 回退夜空渐变。
+  - 手机遥控：主机页新增默认歌单三档轮播切换（与电脑端同步）与「下播感谢与收尾控制」防误触卡片（默认折叠；展开 + 勾选确认 + 长按 1.5 秒 + 二次确认弹窗默认取消）；`/api/action/playlist/mode` 与 `/api/action/outro` 服务端 HostOnly（受限链接 403 零副作用）、`outro` 强制 `confirm==true`；下播期间手机代点拒绝并提示；状态快照/队列项新增 `playlistMode/outroMode/priorityTier` 且受限角色能力关闭。
+- **审查与验证（如实记录）**：
+  - 第 1 路独立（音频/歌单权重/送礼与 SC 插队）完成首轮审查：0 阻断 / 2 高 / 6 中 / 5 低，已全部对照返修（含审查中发现并修复的 `WaveShaper` 规范曲线域问题）；**第 2、3 路审查员与第 1 路增量复核因外部子代理 5 小时配额上限中断**，由 OpenCode 按同口径独立完成第 2/3 路源码/安全审查与修复（下播退出被背景图卡死、SC 横幅动态签名、`/video` 挂起静音、历史入队即记录、原子保存、下播后默认歌单续播、代理对截断等），并以单测 + 真实 WebView2 PCM + Node 仿真 + 真实 Edge CDP 实测验证。
+  - `run-tests.ps1`：**1298 → 1338 项通过 / 0 失败**（纯 C# 离线自包含）；`tests/run-player-js-tests.ps1` PASS；`build.ps1` **0 错误 0 编译警告**：`MusicToppin.exe` **1,712,640 字节（1672.5 KB，FileVersion 1.12.4.0）**、`payload.zip` **2,151,638 字节（2101.2 KB）**、`MusicToppin-Setup.exe` **2,342,400 字节（2287.5 KB）**。
+  - 实测：隔离 WebView2 PCM（1.6× 增益 RMS=0.39584、换路进度连续、暂停态保持、响度路径 RMS=0.521）；Node 路由/视频页仿真（曲线对称/零 DC/旁路 lim/无并联双路/`a` 永不绑定/suspended 不绑定保持原生音量）；真实 Edge CDP（下播叠层显隐、`/outro-bg` 200/403、XSS 纯文本、⚡/📌 区分、稳定轮询、零 JS 异常）。未实测：真实 B 站直播间礼物 `price/coin_type` 全形态抓包、OBS 实听 200% 音色与下播叠层最终观感、安装器 `/S`/卸载（保护用户运行实例）、VIP 曲 200% 实听。
+  - 兼容性：默认配置向后兼容（`VideoVolume=-1`、`GiftPriorityEnabled=true` 仅付费礼物计、老用户 `PlaylistPlayMode` 缺键保留顺序、下播不落盘、历史/衰减记忆缺失空初始化）；零新增第三方 DLL/NuGet、零新增常驻 Timer；`net48 + C# 12` 无 record/init/required；`PageVersion` 15 → 17，旧 OBS 源升级自动刷新一次。
+
 ## v1.12.3（2026-12-25）
 
 ### 新增与改进（昨晚三项新功能 OpenCode 三路独立 review / debug 返修与发版收口；另记录 T-116 真机验收）

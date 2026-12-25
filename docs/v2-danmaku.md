@@ -139,4 +139,5 @@ info[7]      大航海等级（数字，0 无 / 1 总督 / 2 提督 / 3 舰长�
 - 只处理 `SUPER_CHAT_MESSAGE`；`SUPER_CHAT_MESSAGE_JPN` 是翻译副本，忽略，否则同一条会显示两次。
 - `SUPER_CHAT_MESSAGE_DELETE` 的 `data.ids` 是撤回列表，前端按 id 移除。
 - 应用把留言放进 `OverlayState.SuperChats`，页面用 `start/until` 时间窗显示（重叠时后出现的优先）。
-- 留言正文里以「点歌」开头才会入队（后面可带 qq/wy/BV 等平台前缀；裸 `qq 歌名`、裸 BV 不触发）；含「置顶」时插到队列第一首。付费留言点歌跳过普通权限/冷却/去重与每人上限（普通弹幕点歌受每人上限约束），队列满时最多允许 +3 首溢出，仍受「视频点播」开关限制。
+- 留言正文里以「点歌」开头才会入队（后面可带 qq/wy/BV 等平台前缀；裸 `qq 歌名`、裸 BV 不触发）；**v1.12.4 起所有 SC 点歌自动进入 SC 插队层（同级 FIFO，当前曲不打断）**，原文「置顶」只保留 📌 标记不再额外提前；画面横幅按 `pinned`（📌 已置顶）与 `priorityTier`（⚡ 已插队）区分。付费留言点歌跳过普通权限/冷却/去重与每人上限（普通弹幕点歌受每人上限约束），队列满时最多允许 +3 首溢出，仍受「视频点播」开关、点歌黑名单（默认对 SC 生效，可关）、单曲时长上限（默认豁免 SC，可开）与下播感谢模式限制。
+- **礼物/上舰送礼插队资格（v1.12.4）**：明文 `SEND_GIFT` 解析 `price`/`coin_type`；仅金币付费礼物（`price > 0` 且 `coin_type != "silver"`）与 `GUARD_BUY` 上舰记入本场送礼插队资格（免费银瓜子/0 价/无价格信息的 `SEND_GIFT_V2` 从严不计；每人每场 1 次不叠加，UID 优先、无 UID 按昵称兜底）。`LiveStatus` 由 1（直播中）变为 0（`PREPARING` / `STOP_LIVE_ROOM_LIST` / 状态刷新）触发 `LiveEnded` 清空资格并推进场次 epoch；`DanmakuGift.IsPaidGift` 为纯判定入口。

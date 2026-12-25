@@ -14,8 +14,8 @@
 | 分支 | `main` 是唯一开发线（V2 + v1.1.1 已合并）；`fix/v1` 保留为 v1.1.1 发布点 |
 | 最新提交 | 见 `git log -1` |
 | 构建 | `powershell -ExecutionPolicy Bypass -File .\build.ps1`（**不需要 .NET SDK**，首次自动下载工具链到 `.cache\nuget`） |
-| 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（1148 项纯 C# 离线，退出码 0 = 全过；无需 Node。播放器 JS 行为测试另跑 `powershell -ExecutionPolicy Bypass -File .\tests\run-player-js-tests.ps1`，需 PATH 有 node） |
-| 产物 | `build\MusicToppin-Setup.exe`（约 2251.5 KB）、`build\app\`（主程序约 1518 KB） |
+| 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（1338 项纯 C# 离线，退出码 0 = 全过；无需 Node。播放器 JS 行为测试另跑 `powershell -ExecutionPolicy Bypass -File .\tests\run-player-js-tests.ps1`，需 PATH 有 node） |
+| 产物 | `build\MusicToppin-Setup.exe`（约 2287.5 KB）、`build\app\`（主程序约 1672.5 KB） |
 | 运行 | 装好后从托盘启动；调试直接跑 `build\app\MusicToppin.exe` |
 
 **重要**：项目是 `.NET Framework 4.8` + 直接调 Roslyn `csc`（**不是** `dotnet build`，仓库里的 `MusicToppin.csproj` 是历史遗留，不要用它构建）。
@@ -44,8 +44,8 @@
 | `src/MusicToppin/Json.cs` | 零依赖只读 JSON（对象→Dictionary / 数组→List） |
 | `src/MusicToppin/TrayApp.cs` | 「弹幕点歌」菜单：连接/断开、队列状态、自动播放、放不了就跳下一首 |
 | `src/MusicToppin/Settings.cs` | `LiveRoomId`、`LiveAutoConnect`（记住直播间，启动自动重连） |
-| `tests/` | 1148 项纯 C# 单元测试（含时长上限与本地文件头时长、队列拒绝冷却回滚、热更新快照兼容、响度代理 Range/302/慢头/生命周期与路由纯函数、13 款样式契约等）；另有可选 Node 测试 `player-js-harness.js` + `run-player-js-tests.ps1` |
-| `src/MusicToppin/{PlayerPageServer,PlayerAudioPage,LocalAudioDuration,SongDurationLimit,HudStyleInfo,HudStylesRenderer}.cs` | v1.12.3 新增/重构核心：同源令牌代理（手动 302 补 Referer、4.5s 首字节预算）、双 `<audio>` 隔离播放器 HTML/JS 常量与路由纯函数、本地头时长、时长规则与历史两阶段预选/提交、13 款样式元数据与 5–12 GDI 绘制 |
+| `tests/` | 1338 项纯 C# 单元测试（含时长上限与本地文件头时长、队列拒绝冷却回滚、热更新快照兼容、响度代理 Range/302/慢头/生命周期与路由纯函数、13 款样式契约等）；另有可选 Node 测试 `player-js-harness.js` + `run-player-js-tests.ps1` |
+| `src/MusicToppin/{PlayerPageServer,PlayerAudioPage,LocalAudioDuration,SongDurationLimit,HudStyleInfo,HudStylesRenderer}.cs` | v1.12.4 新增/重构核心：同源令牌代理（手动 302 补 Referer、4.5s 首字节预算）、双 `<audio>` 隔离播放器 HTML/JS 常量与路由纯函数、本地头时长、时长规则与历史两阶段预选/提交、13 款样式元数据与 5–12 GDI 绘制；v1.12.4 新增 GiftPriorityTracker（送礼资格场次 epoch/幂等退款）、VideoVolumePolicy（BV 独立音量/跟随语义）、OutroPolicy+OutroSettingsForm（下播感谢）、RequestHistory(Form)（点歌历史与一键黑名单）、WebView2Player 跨 100% 阈值换路保进度与 /video AudioContext 失活保护、QueuePersistence 11 段优先级快照 |
 
 行为要点：
 
@@ -167,7 +167,7 @@ NowPlaying.NextTitle / NextArtist / QueueCount
 
 | 决策 | 原因 | 代价 |
 |---|---|---|
-| 播放用 **WebView2** 而不是 mpv/ffmpeg | Chromium 原生支持 B 站 DASH(fMP4)，且能注入 Referer 绕过热链；mpv 要多 30–70 MB | 安装包 → **约 2251.5 KB**；播放时多 7 个 `msedgewebview2` 进程，约 **+160 MB** 内存 |
+| 播放用 **WebView2** 而不是 mpv/ffmpeg | Chromium 原生支持 B 站 DASH(fMP4)，且能注入 Referer 绕过热链；mpv 要多 30–70 MB | 安装包 → **约 2287.5 KB**；播放时多 7 个 `msedgewebview2` 进程，约 **+160 MB** 内存 |
 | **双模式**：纯显示 / 点歌 | 保住 V1「轻量」卖点 | 首次播放时才创建 WebView2（纯显示模式 25–33 MB） |
 | 弹幕优先 **getDanmuInfo（wbi）+ 2245**，旧 getConf 兜底 | 旧接口对部分房间只推人气包；新接口能正常订阅弹幕 | 需要 wbi 签名；旧接口随时可能下线 |
 | 鉴权 **protover=3**，支持 **brotli + zlib** | 部分房间只下发 brotli；只支持 zlib 会「鉴权成功但 0 条弹幕」 | 内置 BrotliSharpLib + Unsafe，安装包约 +1.3 MB |
@@ -235,15 +235,15 @@ MusicToppin.exe --login-test=netease      打开网易云登录窗口（netease|
 ```
 
 - 日志：`%TEMP%\musictoppin.log`（`sources:`、`netease client:`、`netease account:`、`danmaku:`、`song request:`、`resolved:`、`queue play:`、`queue skip:`、`qq:`、`notify:`、`player failed:`、`overlay server started at` 是排错关键词）
-- 设置：`HKCU\Software\MusicToppin`（`Hotkey`、`UpdateUrl`、`LiveRoomId`、`LiveAutoConnect`、`LiveToast`、`NeteaseCookie`、`QQMusicCookie`、`QQMusicUin`、`QQMusicClientDisabled`、`TaskbarLyricsEnabled`、`Overlay`、`CaptureOffscreen`、`CaptureOccluded`、`DefaultPlaylistSource`、`NeteasePlaylistId`、`QQPlaylistId` 等）
+- 设置：`HKCU\Software\MusicToppin`（`Hotkey`、`UpdateUrl`、`LiveRoomId`、`LiveAutoConnect`、`LiveToast`、`NeteaseCookie`、`QQMusicCookie`、`QQMusicUin`、`QQMusicClientDisabled`、`TaskbarLyricsEnabled`、`Overlay`、`CaptureOffscreen`、`CaptureOccluded`、`DefaultPlaylistSource`、`NeteasePlaylistId`、`QQPlaylistId`、`GiftPriorityEnabled`、`VideoVolume`、`PlaylistPlayMode`、`OutroBgPath/OutroTitle/OutroMessage`（下播开启状态不落盘）等）；`%LOCALAPPDATA%\MusicToppin` 下含 `blacklist.txt`、`local-library.tsv`、`request-history.tsv`、`playlist-last-played.tsv`、`pending-queue.txt`
 - 安装目录：默认 `%LocalAppData%\Programs\MusicToppin`，可自定义
-- 单元测试：`run-tests.ps1`（1148 项纯 C#，离线且无需 Node，可独立拷到任意目录运行；已引用 `src\MusicToppin\lib` 下的 brotli 依赖）；可选 JS 图行为测试：`tests\run-player-js-tests.ps1`（需 Node）
+- 单元测试：`run-tests.ps1`（1338 项纯 C#，离线且无需 Node，可独立拷到任意目录运行；已引用 `src\MusicToppin\lib` 下的 brotli 依赖）；可选 JS 图行为测试：`tests\run-player-js-tests.ps1`（需 Node）
 - 叠加层：托盘开启后日志里有 `overlay server started at http://127.0.0.1:<port>/`，浏览器可直接打开验证
 
 ## 7. 新会话建议的第一次动作
 
 1. `git checkout main && git pull`
-2. `run-tests.ps1` + `build.ps1` 确认环境（应全绿、安装包约 2251.5 KB）
+2. `run-tests.ps1` + `build.ps1` 确认环境（应全绿、安装包约 2287.5 KB）
 3. `MusicToppin.exe --room=5050` 跑 30 秒，看日志里有没有 `danmaku auth ok` 与 `song request`
 4. `MusicToppin.exe --fake-danmaku="点歌 起风了"` 验证网易云链路（日志应有 `resolved:` + `queue play:`）
 5. 接着做 **S3 剩余**：Apple Music（只有试听），或按用户要求再评估酷狗/酷我
@@ -253,5 +253,5 @@ MusicToppin.exe --login-test=netease      打开网易云登录窗口（netease|
 - `main`：唯一开发线，已用 merge 提交把 **v1.1.1**（叠加层 / 离屏采集 / 遮挡模式）合进来，冲突点都在
   `TrayApp.cs`（菜单项/字段）、`Settings.cs`（注册表项）、`CHANGELOG.md`，处理原则是**两边都保留**。
 - `fix/v1`：停在 v1.1.1 发布点，只做 V1 修复；不要在这里加 V2 功能。
-- **版本号 1.12.3**（`VersionInfo.cs` + `installer/Installer.cs` + `MusicToppin.csproj`）。
+- **版本号 1.12.4**（`VersionInfo.cs` + `installer/Installer.cs` + `MusicToppin.csproj`）。
   发版时确认 GitHub Release 的 tag 与之一致，否则更新器会比对失败。
