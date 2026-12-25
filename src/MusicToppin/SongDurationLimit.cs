@@ -1,4 +1,4 @@
-namespace MusicToppin;
+﻿namespace MusicToppin;
 
 /// <summary>单曲时长上限纯逻辑校验（默认 0 = 不限制，自定义范围 1–120 分钟）。</summary>
 internal static class SongDurationLimit
@@ -98,6 +98,22 @@ internal static class SongDurationLimit
         if (stack == null || popCount <= 0) return;
         for (var i = 0; i < popCount && stack.Count > 0; i++)
             stack.RemoveAt(stack.Count - 1);
+    }
+
+    /// <summary>
+    /// 带目标引用校验的栈提交：只有栈顶第 popCount 个元素仍引用相等（预选与提交间栈未被改动）才按 popCount 弹出尾部；
+    /// 否则只按引用移除 target 本身（找不到则一个也不删），保证任何外部清栈/改栈下都不会误弹其它历史项。
+    /// </summary>
+    public static void CommitRemoveTarget<T>(List<T> stack, T target, int popCount) where T : class
+    {
+        if (stack == null || target == null) return;
+        if (popCount > 0 && stack.Count >= popCount && ReferenceEquals(stack[stack.Count - popCount], target))
+        {
+            CommitRemoveTop(stack, popCount);
+            return;
+        }
+        var idx = stack.LastIndexOf(target);
+        if (idx >= 0) stack.RemoveAt(idx);
     }
 
     /// <summary>队列项是否应被时长上限整首拒播（热更新续播保护 SkipDurationCheck 优先豁免）。</summary>

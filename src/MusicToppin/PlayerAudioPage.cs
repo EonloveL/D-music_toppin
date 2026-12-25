@@ -115,6 +115,12 @@ internal static class PlayerAudioRouting
         return ready && !playTransitioning && hasCurrent;
     }
 
+    /// <summary>刷新直链后的延迟重播是否仍有资格执行：期望 token 必须非零且等于当前播放 token（期间无 Stop/新 Play 抢占）。</summary>
+    public static bool CanResumeRefreshRewind(int expectedToken, int currentToken)
+    {
+        return expectedToken != 0 && expectedToken == currentToken;
+    }
+
     /// <summary>重播是否需要全量重新起播换路：仅当期望的响度均衡开关与当前实际发声路由不同才需要；一致则直接 seek 回 0 秒。</summary>
     public static bool ShouldReloadForRewind(bool activeUseNorm, bool loudnessNormalize)
     {

@@ -8587,6 +8587,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (peeked == null)
         {
             // 剩余历史全部超限：这些栈项本身不可播，弹出它们并合并提示一次，再交回外层「重播当前 / 外部切歌」兜底
+            // 清栈时同步递增 _playGeneration，作废任何仍在途的历史重解析（防其随后按旧 popCount 二次弹栈）
+            ++_playGeneration;
             SongDurationLimit.CommitRemoveTop(_ownHistory, popCount);
             if (popCount > 0)
             {
@@ -8610,6 +8612,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (peeked == null)
         {
             // 前进栈全部超限：弹出这些不可用项后返回 false，外层「下一首」继续走正常切队列/默认歌单，不会卡住
+            ++_playGeneration;
             SongDurationLimit.CommitRemoveTop(_forwardOwn, popCount);
             if (popCount > 0)
             {
@@ -8660,7 +8663,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         // 阶段 2：所有检查全部通过，在同一个同步块内一次性提交栈变更与 Started 标记（此后不再有任何早退跳过提交）
-        SongDurationLimit.CommitRemoveTop(goingBack ? _ownHistory : _forwardOwn, popCount);
+        SongDurationLimit.CommitRemoveTarget(goingBack ? _ownHistory : _forwardOwn, entry, popCount);
         if (goingBack)
         {
             var current = _currentOwnEntry;

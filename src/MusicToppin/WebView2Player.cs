@@ -61,6 +61,7 @@ internal sealed class WebView2Player : IDisposable
     private int _lastPlayToken;
     private bool _polling;
     private readonly object _gate = new object();
+    private readonly object _tokenSync = new object();
     private readonly SemaphoreSlim _playGate = new SemaphoreSlim(1, 1);
     private readonly SemaphoreSlim _sinkGate = new SemaphoreSlim(1, 1);
 
@@ -248,13 +249,20 @@ internal sealed class WebView2Player : IDisposable
 
     public async Task PlayAsync(ResolvedSong song)
     {
-        if (song == null || string.IsNullOrWhiteSpace(song.AudioUrl)) return;
+        await PlayInternalAsync(song, null, null, 0);
+    }
+
+    /// <summary>内部起播：支持只覆盖流 URL（保持原 song 对象引用不变）与期望 token 原子守卫（防延迟刷新重播盖过停止/新曲）。</summary>
+    private async Task PlayInternalAsync(ResolvedSong song, string overridePlayUrl, string overrideBackupUrl, int expectedToken)
+    {
+        var primary = string.IsNullOrWhiteSpace(overridePlayUrl) ? (song != null ? song.AudioUrl : null) : overridePlayUrl;
+        if (song == null || string.IsNullOrWhiteSpace(primary)) return;
 
         // 串行化起播：避免两次 PlayAsync 的 playAudio 交错执行，后发的旧歌盖住新歌。
         await _playGate.WaitAsync();
         try
         {
-            await PlayCoreAsync(song);
+            await PlayCoreAsync(song, overridePlayUrl, overrideBackupUrl, expectedToken);
         }
         finally
         {
@@ -262,11 +270,18 @@ internal sealed class WebView2Player : IDisposable
         }
     }
 
-    private async Task PlayCoreAsync(ResolvedSong song)
+    private async Task PlayCoreAsync(ResolvedSong song, string overridePlayUrl = null, string overrideBackupUrl = null, int expectedToken = 0)
     {
-        var token = Interlocked.Increment(ref _playToken);
-        Volatile.Write(ref _lastPlayToken, token);
-        _playTransitioning = true;
+        int token;
+        lock (_tokenSync)
+        {
+            // 延迟刷新重播携带 expectedToken：与 StopAsync 的 token 递增在同一把锁内原子比较+递增，无时间窗
+            if (expectedToken != 0 && !PlayerAudioRouting.CanResumeRefreshRewind(expectedToken, Volatile.Read(ref _playToken)))
+                return;
+            token = Interlocked.Increment(ref _playToken);
+            Volatile.Write(ref _lastPlayToken, token);
+            _playTransitioning = true;
+        }
         try
         {
             // 等上一次 StopAsync 真正执行完 stopAudio，避免旧脚本把新歌停掉
@@ -288,8 +303,8 @@ internal sealed class WebView2Player : IDisposable
             _failureReported = false;
             // 注意：此处不提前改 _userPaused，留到 playAudio 完成且 token 校验通过后再置 false
 
-            var playUrl = song.AudioUrl;
-            var backupUrl = song.BackupUrl ?? "";
+            var playUrl = string.IsNullOrWhiteSpace(overridePlayUrl) ? song.AudioUrl : overridePlayUrl;
+            var backupUrl = overrideBackupUrl ?? (song.BackupUrl ?? "");
             var useNorm = false;
             if (LoudnessNormalize && _pageServer != null && !_normSinkUnsupported)
             {
@@ -302,7 +317,7 @@ internal sealed class WebView2Player : IDisposable
                     if (!string.IsNullOrEmpty(song.LocalPath))
                         proxied = _pageServer.RegisterLocalFile(song.LocalPath);
                     if (string.IsNullOrEmpty(proxied))
-                        proxied = _pageServer.RegisterAudioUrl(song.AudioUrl);
+                        proxied = _pageServer.RegisterAudioUrl(playUrl);
                     if (!string.IsNullOrEmpty(proxied))
                     {
                         playUrl = proxied;
@@ -332,8 +347,8 @@ internal sealed class WebView2Player : IDisposable
             if (PlayerAudioRouting.ShouldFallbackDirectOnNormSinkFailure(useNorm, sinkOk))
             {
                 Logger.Write("loudness sink failed on AudioContext path; fallback to direct element keeping selected device");
-                playUrl = song.AudioUrl;
-                backupUrl = song.BackupUrl ?? "";
+                playUrl = string.IsNullOrWhiteSpace(overridePlayUrl) ? song.AudioUrl : overridePlayUrl;
+                backupUrl = overrideBackupUrl ?? (song.BackupUrl ?? "");
                 useNorm = false;
                 _pageServer.ClearAudioUrls();
                 _activeBackupPlayUrl = backupUrl;
@@ -381,15 +396,18 @@ internal sealed class WebView2Player : IDisposable
 
     public Task StopAsync()
     {
-        var token = Interlocked.Increment(ref _playToken);
-        Volatile.Write(ref _lastStopToken, token);
+        lock (_tokenSync)
+        {
+            var token = Interlocked.Increment(ref _playToken);
+            Volatile.Write(ref _lastStopToken, token);
 
-        // 先清当前项，避免「停止」的异步收尾把下一首的 Current 抹掉
-        _current = null;
-        _failureReported = false;
-        _userPaused = false;
-        _activeUseNorm = false;
-        _activeBackupPlayUrl = "";
+            // 先清当前项，避免「停止」的异步收尾把下一首的 Current 抹掉
+            _current = null;
+            _failureReported = false;
+            _userPaused = false;
+            _activeUseNorm = false;
+            _activeBackupPlayUrl = "";
+        }
 
         var task = StopCoreAsync();
         _stopTask = task;
@@ -400,11 +418,13 @@ internal sealed class WebView2Player : IDisposable
     {
         if (!PlayerAudioRouting.CanControlPlayback(_ready, _playTransitioning, _current != null)) return false;
         if (_userPaused) return true;
+        var pauseToken = Volatile.Read(ref _playToken);
         var started = DateTime.UtcNow;
         _lastProgressUtc = started;
         try
         {
             await _web.CoreWebView2.ExecuteScriptAsync("pauseAudio()");
+            if (pauseToken != Volatile.Read(ref _playToken) || _playTransitioning) return false;
             _userPaused = true;
             _lastProgressUtc = DateTime.UtcNow;
             return true;
@@ -420,9 +440,11 @@ internal sealed class WebView2Player : IDisposable
     {
         if (!PlayerAudioRouting.CanControlPlayback(_ready, _playTransitioning, _current != null)) return false;
         if (!_userPaused) return true;
+        var resumeToken = Volatile.Read(ref _playToken);
         try
         {
             await _web.CoreWebView2.ExecuteScriptAsync("resumeAudio()");
+            if (resumeToken != Volatile.Read(ref _playToken) || _playTransitioning) return false;
             _userPaused = false;
             _lastProgressUtc = DateTime.UtcNow;
             return true;
@@ -443,19 +465,24 @@ internal sealed class WebView2Player : IDisposable
             var song = _current;
             if (PlayerAudioRouting.ShouldReloadForRewind(_activeUseNorm, LoudnessNormalize))
             {
-                // 响度模式已改变：重播走完整起播换路（兑现“重播起生效”），暂停态重播自动恢复播放；
-                // 换路需要重新拉流时先尝试后台重新解析最新直链，避免长播/久停后旧签名 URL 过期导致重播失败跳歌
-                ResolvedSong target = song;
+                // 换模式重播：后台刷新最新直链字符串（不换 ResolvedSong 对象引用！_current 始终等于 TrayApp._activeSong，
+                // 保住 OnOwnPlaybackState 中 song == _activeSong 的引用判断与自然播完自动连播）；同时用 expectedToken 防迟到重播盖过停止/新曲。
+                var expectedToken = Volatile.Read(ref _playToken);
+                string freshUrl = null, freshBackupUrl = null;
                 if (refreshForReload != null)
                 {
                     try
                     {
                         var fresh = await refreshForReload();
-                        if (fresh != null && !string.IsNullOrWhiteSpace(fresh.AudioUrl)) target = fresh;
+                        if (fresh != null && !string.IsNullOrWhiteSpace(fresh.AudioUrl))
+                        {
+                            freshUrl = fresh.AudioUrl;
+                            freshBackupUrl = fresh.BackupUrl ?? "";
+                        }
                     }
                     catch (Exception ex) { Logger.Write("player rewind fresh resolve: " + ex.Message); }
                 }
-                await PlayAsync(target);
+                await PlayInternalAsync(song, freshUrl, freshBackupUrl, expectedToken);
             }
             else
             {
@@ -631,7 +658,7 @@ internal sealed class WebView2Player : IDisposable
         var ok = await TryApplySinkAsync(OutputDeviceId, useNormSink);
 
         // 重启/端口变化后 Chromium 的 deviceId 可能变了：按保存的设备名重新匹配一次
-        if (!ok && !string.IsNullOrEmpty(OutputDeviceName) && !_normSinkUnsupported)
+        if (!ok && !string.IsNullOrEmpty(OutputDeviceName) && !(useNormSink && _normSinkUnsupported))
         {
             try
             {

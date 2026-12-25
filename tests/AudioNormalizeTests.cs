@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -779,6 +779,11 @@ namespace MusicToppin.Tests
                           js.Contains("var ids=['a','normA'];") && js.Contains("__ctx.suspend()"),
                 "player JS 结构: setSink 全分支返回 token 且只设真实出口；stopAudio 停两路并挂起 ctx");
 
+            TestRun.Check(PlayerAudioRouting.CanResumeRefreshRewind(10, 10) &&
+                          !PlayerAudioRouting.CanResumeRefreshRewind(10, 11) &&
+                          !PlayerAudioRouting.CanResumeRefreshRewind(10, 9) &&
+                          !PlayerAudioRouting.CanResumeRefreshRewind(0, 0),
+                "刷新重播 token 原子守卫决策: 期望 token 相等才允许延迟换路起播，期间 Stop/新 Play 改变 token 则丢弃");
             TestRun.Check(PlayerAudioRouting.CanControlPlayback(true, false, true) &&
                           !PlayerAudioRouting.CanControlPlayback(true, true, true) &&
                           !PlayerAudioRouting.CanControlPlayback(true, false, false) &&

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -119,6 +119,26 @@ namespace MusicToppin.Tests
             TestRun.Check(histRef.Count == 1 && ReferenceEquals(histRef[0], itemA) && fwdRef.Count == 1 &&
                           ReferenceEquals(fwdRef[0], curC) && !ReferenceEquals(histRef[0], fwdRef[0]),
                 "two-phase refs commit: 历史 B 出栈、当前 C 进前进栈且两栈零共享重叠");
+
+            // R3-L1 CommitRemoveTarget 引用校验：栈未变按 popCount 弹；栈被外部改短/清空时只弹 target 本身或一个不弹，绝不误删其他项
+            var itemX = new SongRequest { Query = "X" };
+            var itemY = new SongRequest { Query = "Y" };
+            var itemZ = new SongRequest { Query = "Z" };
+            var normalList = new List<SongRequest> { itemX, itemY, itemZ };
+            SongDurationLimit.CommitRemoveTarget(normalList, itemZ, 1);
+            TestRun.Check(normalList.Count == 2 && ReferenceEquals(normalList[0], itemX) && ReferenceEquals(normalList[1], itemY),
+                "CommitRemoveTarget: 预选后栈未变时按 popCount 精确弹出尾部");
+
+            // 模拟外部清栈后又塞入了别的项：按引用定位只移除 target，不动新项
+            var mutatedList = new List<SongRequest> { itemY, itemZ, itemX };
+            SongDurationLimit.CommitRemoveTarget(mutatedList, itemZ, 1); // 栈顶（末位）是 itemX != target(itemZ)，进入引用不匹配回退分支
+            TestRun.Check(mutatedList.Count == 2 && ReferenceEquals(mutatedList[0], itemY) && ReferenceEquals(mutatedList[1], itemX),
+                "CommitRemoveTarget: 预选后栈顶引用不匹配时只移除 target 本身，不误弹其它项");
+
+            var missingList = new List<SongRequest> { itemX, itemY };
+            SongDurationLimit.CommitRemoveTarget(missingList, itemZ, 3);
+            TestRun.Check(missingList.Count == 2 && ReferenceEquals(missingList[0], itemX) && ReferenceEquals(missingList[1], itemY),
+                "CommitRemoveTarget: target 已不在栈中时零移除（绝不按过期 popCount 乱删保留项）");
 
             // N-L3 预览提前剔除的精确匹配条件（在线优先 Auto 本地兜底不得提前删，显式 local/纯本地/本地优先 Auto 可删）
             TestRun.Check(!SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, false, true, 0, true) &&
