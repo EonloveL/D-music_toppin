@@ -1445,10 +1445,13 @@ internal sealed class OverlayServer : IDisposable
   #overlayToast{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:10px;max-width:90vw;z-index:80;padding:6px 12px;border-radius:999px;background:rgba(14,17,23,.95);border:1px solid rgba(255,255,255,.18);color:#F5F8FC;font-size:12.5px;line-height:1.35;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;}
   #overlayToast.on{display:block;}
   body.style-ext #overlayToast{top:10px;bottom:auto;}
+  body.style-ext.sc-top #overlayToast{top:auto;bottom:10px;}
   @media (max-height:340px){
     body.style-ext.has-sc:not(.sc-top) #extStyle{transform:translateY(-16px) scale(.78);}
     body.style-ext.has-sc.sc-top #extStyle{transform:translateY(16px) scale(.78);}
     body.style-ext.has-ext-toast #extStyle{transform:translateY(16px) scale(.76);}
+    body.style-ext.has-sc:not(.sc-top).has-ext-toast #extStyle,
+    body.style-ext.has-sc.sc-top.has-ext-toast #extStyle{transform:translateY(0) scale(.7);}
   }
   #extStyle.on{display:flex;}
   #extStyle .ext-card{display:none;}

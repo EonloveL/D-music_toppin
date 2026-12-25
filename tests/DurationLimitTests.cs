@@ -67,6 +67,7 @@ namespace MusicToppin.Tests
                 "format: 空标题兜底文案");
 
             RunQueueRollbackTests();
+            RunPureHistoryAndPreviewRuleTests();
             RunLocalAudioDurationTests();
             RunPreviewDurationTests();
         }
@@ -74,6 +75,37 @@ namespace MusicToppin.Tests
         private static SongRequest Req(string q, long uid = 1001, string user = "观众甲")
         {
             return new SongRequest { Raw = "点歌 " + q, Source = SongSource.Auto, Query = q, Requester = user, RequesterUid = uid };
+        }
+
+        private static void RunPureHistoryAndPreviewRuleTests()
+        {
+            // N-M1 历史栈顶连续超限项循环剔除，下面可播项正常取出且不会卡住导航
+            var stack = new List<string> { "底部可播歌", "超限历史1", "超限历史2" };
+            var picked = SongDurationLimit.TakeFirstAllowedFromTop(stack, s => s.StartsWith("超限"), out var skipped);
+            TestRun.Check(picked == "底部可播歌" && skipped == 2 && stack.Count == 0,
+                "history filter: 栈顶 2 首超限被弹出，底部可播项正常取出");
+
+            var stack2 = new List<string> { "更早保留A", "保留B", "超限顶" };
+            var picked2 = SongDurationLimit.TakeFirstAllowedFromTop(stack2, s => s == "超限顶", out var skipped2);
+            TestRun.Check(picked2 == "保留B" && skipped2 == 1 && stack2.Count == 1 && stack2[0] == "更早保留A",
+                "history filter: 仅弹栈顶不可用项，其余下方顺序保持不变");
+
+            var stack3 = new List<string> { "超限A", "超限B" };
+            var picked3 = SongDurationLimit.TakeFirstAllowedFromTop(stack3, s => true, out var skipped3);
+            TestRun.Check(picked3 == null && skipped3 == 2 && stack3.Count == 0,
+                "history filter: 全部超限返回 null 并清空（外层走正常切歌/重播兜底，下一首不再失灵）");
+
+            // N-L3 预览提前剔除的精确匹配条件（在线优先 Auto 本地兜底不得提前删，显式 local/纯本地/本地优先 Auto 可删）
+            TestRun.Check(!SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, false, true, 0, true) &&
+                          !SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, false, false, 1, true),
+                "preview exact rule: Auto 在线优先本地兜底与非 Auto 本地回退均不提前出队");
+            TestRun.Check(SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, true, false, 0, true) &&
+                          SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, false, true, 1, true) &&
+                          SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, false, false, 2, true) &&
+                          !SongDurationLimit.ShouldPreviewRemoveForDuration(false, false, true, false, 0, false) &&
+                          SongDurationLimit.ShouldPreviewRemoveForDuration(true, false, false, false, 0, false) &&
+                          SongDurationLimit.ShouldPreviewRemoveForDuration(false, true, false, false, 0, false),
+                "preview exact rule: 显式 local / 本地优先 Auto / 纯本地模式本地结果与 ID、BV 可精确提前剔除");
         }
 
         private static void RunQueueRollbackTests()
@@ -296,6 +328,29 @@ namespace MusicToppin.Tests
                               LocalAudioDuration.GetDuration(Path.Combine(dir, "missing.mp3")) == TimeSpan.Zero &&
                               LocalAudioDuration.GetDuration("") == TimeSpan.Zero,
                     "local dur: 损坏/不存在/空路径安全返回 Zero 不抛异常");
+
+                // RF64 ds64 精确 dataSize 优先于尾部 LIST 块（不把元数据尾块计入音频时长）
+                var rf64Path = Path.Combine(dir, "test.rf64");
+                using (var fs = new FileStream(rf64Path, FileMode.Create, FileAccess.Write))
+                {
+                    WriteAscii(fs, "RF64"); WriteU32Le(fs, 0xFFFFFFFFU); WriteAscii(fs, "WAVE");
+                    WriteAscii(fs, "ds64"); WriteU32Le(fs, 28);
+                    WriteU32Le(fs, 0); WriteU32Le(fs, 0); // riffSize64 低/高 32 位
+                    WriteU32Le(fs, 16000 * 120); WriteU32Le(fs, 0); // dataSize64 = 120s * 16000B/s（低 32 位+高 32 位）
+                    WriteU32Le(fs, 0); WriteU32Le(fs, 0); // sampleCount
+                    WriteU32Le(fs, 0); // tableLength
+                    WriteAscii(fs, "fmt "); WriteU32Le(fs, 16);
+                    fs.WriteByte(1); fs.WriteByte(0); fs.WriteByte(1); fs.WriteByte(0);
+                    WriteU32Le(fs, 8000); WriteU32Le(fs, 16000);
+                    fs.WriteByte(1); fs.WriteByte(0); fs.WriteByte(8); fs.WriteByte(0);
+                    WriteAscii(fs, "data"); WriteU32Le(fs, 0xFFFFFFFFU);
+                    for (var i = 0; i < 16000; i++) fs.WriteByte(0);
+                    WriteAscii(fs, "LIST"); WriteU32Le(fs, 2000);
+                    for (var i = 0; i < 2000; i++) fs.WriteByte(0x41);
+                }
+                var rf64d = LocalAudioDuration.GetDuration(rf64Path);
+                TestRun.Check(Math.Abs(rf64d.TotalSeconds - 120) < 0.01,
+                    "local dur RF64: 优先 ds64 声明的 dataSize（120s）不计入尾部 LIST 元数据（实际 " + rf64d.TotalSeconds.ToString("0.###") + "s）");
 
                 // 本地解析器 ResolveLocal / PreviewLocal 填 Duration
                 var lib = new LocalLibrary();

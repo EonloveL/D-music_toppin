@@ -571,11 +571,26 @@ internal sealed class PlayerPageServer : IDisposable
         if (initialUri == null || nextUri == null || !nextUri.IsAbsoluteUri) return false;
         if (nextUri.Scheme != Uri.UriSchemeHttp && nextUri.Scheme != Uri.UriSchemeHttps) return false;
         if (!string.IsNullOrEmpty(nextUri.UserInfo) || string.IsNullOrWhiteSpace(nextUri.Host)) return false;
+        var hostNorm = nextUri.Host.TrimEnd('.').Trim('[', ']').ToLowerInvariant();
+        if (hostNorm == "localhost" || hostNorm.EndsWith(".localhost", StringComparison.Ordinal) ||
+            hostNorm.EndsWith(".local", StringComparison.Ordinal))
+            return false;
 
         IPAddress nextIp;
         if (IPAddress.TryParse(nextUri.Host, out nextIp))
         {
             var nextBytes = nextIp.GetAddressBytes();
+            // IPv4-mapped IPv6（如 ::ffff:127.0.0.1）归一成 IPv4 再查环回/私网，防绕过
+            if (nextIp.AddressFamily == AddressFamily.InterNetworkV6 && nextBytes.Length == 16)
+            {
+                var mapped = true;
+                for (var i = 0; i < 10; i++) { if (nextBytes[i] != 0) { mapped = false; break; } }
+                if (mapped && nextBytes[10] == 0xFF && nextBytes[11] == 0xFF)
+                {
+                    nextIp = new IPAddress(new[] { nextBytes[12], nextBytes[13], nextBytes[14], nextBytes[15] });
+                    nextBytes = nextIp.GetAddressBytes();
+                }
+            }
             var loop = IPAddress.IsLoopback(nextIp);
             if (loop)
             {

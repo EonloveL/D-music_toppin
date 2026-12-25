@@ -56,7 +56,7 @@ internal static class LocalAudioDuration
             using (var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 var ext = (Path.GetExtension(full) ?? "").ToLowerInvariant();
-                if (ext == ".wav" || ext == ".wave") seconds = ReadWavSeconds(fs);
+                if (ext == ".wav" || ext == ".wave" || ext == ".rf64") seconds = ReadWavSeconds(fs);
                 else if (ext == ".flac") seconds = ReadFlacSeconds(fs);
                 else if (ext == ".m4a" || ext == ".mp4" || ext == ".m4b" || ext == ".aac") seconds = ReadMp4Seconds(fs);
                 else if (ext == ".mp3") seconds = ReadMp3Seconds(fs);
@@ -104,6 +104,7 @@ internal static class LocalAudioDuration
         if ((!isRiff && !isRf64) || !Ascii4(head, 8, "WAVE")) return 0;
 
         long byteRate = 0, sampleRate = 0, factSamples = 0;
+        ulong dataSize64 = 0;
         var pos = start + 12;
         for (var i = 0; i < 2048 && pos + 8 <= fs.Length; i++)
         {
@@ -125,6 +126,11 @@ internal static class LocalAudioDuration
                 var fact = ReadExact(fs, (int)Math.Min((ulong)size, 8UL));
                 if (fact != null && fact.Length >= 4) factSamples = ReadU32Le(fact, 0);
             }
+            else if (Ascii4(ch, 0, "ds64") && size >= 28)
+            {
+                var ds = ReadExact(fs, 28);
+                if (ds != null && ds.Length >= 28) dataSize64 = ReadU64Le(ds, 8); // ds64 中偏移 8 为 dataSize(64bit)
+            }
             else if (Ascii4(ch, 0, "data"))
             {
                 if (byteRate <= 0) return 0;
@@ -132,7 +138,10 @@ internal static class LocalAudioDuration
                 if (dataBytes == uint.MaxValue || dataBytes <= 0)
                 {
                     if (factSamples > 0 && sampleRate > 0) return (double)factSamples / sampleRate;
-                    dataBytes = Math.Max(0, fs.Length - (pos + 8));
+                    if (dataSize64 > 0 && dataSize64 <= (ulong)long.MaxValue)
+                        dataBytes = (long)dataSize64; // RF64 优先用 ds64 精确声明的 dataSize，不把尾部 LIST/bext 计入音频
+                    else
+                        dataBytes = Math.Max(0, fs.Length - (pos + 8));
                 }
                 var sec = (double)dataBytes / byteRate;
                 return sec > 0 ? sec : 0;
@@ -418,6 +427,9 @@ internal static class LocalAudioDuration
 
     private static uint ReadU32Be(byte[] b, int off) =>
         (uint)((b[off] << 24) | (b[off + 1] << 16) | (b[off + 2] << 8) | b[off + 3]);
+
+    private static ulong ReadU64Le(byte[] b, int off) =>
+        ((ulong)ReadU32Le(b, off + 4) << 32) | ReadU32Le(b, off);
 
     private static ulong ReadU64Be(byte[] b, int off) =>
         ((ulong)ReadU32Be(b, off) << 32) | ReadU32Be(b, off + 4);

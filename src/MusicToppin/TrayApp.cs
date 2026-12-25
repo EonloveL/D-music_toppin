@@ -1752,10 +1752,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         var generation = 0;
         try
         {
-            // 单播放：先解析并过时长上限，确认放行后再停掉旧曲（拒绝时当前播放不中断）
-            var hadOwnPlayback = HasOwnPlayback;
+            // 手动点播沿用基线语义：先停旧曲再解析，避免解析期间旧曲自然结束回调递增 _playGeneration 把本次手动 BV 静默作废
+            if (HasOwnPlayback) StopOwnPlayback();
             _manualPlaybackPending = true;
-            _forwardOwn.Clear();
             _ringReverseOnce = false;
             generation = ++_playGeneration;
 
@@ -1766,6 +1765,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (song == null)
             {
                 _tray.ShowBalloonTip(3000, "Music Toppin", "解析失败：视频不存在、需要登录或当前网络取不到直链", ToolTipIcon.Warning);
+                // 先释放 _manualPlaybackPending 再续播，避免 StartNextQueuedSong 因 HasOwnPlayback=true 直接 return 造成空场
+                _manualPlaybackPending = false;
+                ContinuePlayback();
                 return;
             }
 
@@ -1780,10 +1782,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 var manualDurMsg = SongDurationLimit.FormatRejectMessage(song.Title, song.Duration, _settings.MaxSongDurationMinutes);
                 NotifyManualDurationBlocked(manualDurMsg);
+                // 拒绝后立刻接着播队列/默认歌单，避免空场，也不误清前进栈
+                _manualPlaybackPending = false;
+                ContinuePlayback();
                 return;
             }
 
-            if (hadOwnPlayback) StopOwnPlayback();
+            // 放行后再清前进栈，拒绝场景保留前进历史
+            _forwardOwn.Clear();
             _activeSong = song;
             _videoBvid = bvid;
             var videoClientActive = HasActiveVideoClientNow();
@@ -1822,7 +1828,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             Logger.Write("play bv: " + ex.Message);
             _tray.ShowBalloonTip(4000, "Music Toppin", ex.Message, ToolTipIcon.Warning);
-            if (generation == _playGeneration) StopOwnPlayback();
+            _manualPlaybackPending = false;
+            if (generation == _playGeneration)
+            {
+                StopOwnPlayback();
+                ContinuePlayback();
+            }
         }
         finally
         {
@@ -2204,6 +2215,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _player.StateChanged += OnOwnPlaybackState;
             _player.Failed += OnPlayerFailed;
             _player.SinkFailed += OnPlayerSinkFailed;
+            _player.Notice += OnPlayerNotice;
         }
         return _player;
     }
@@ -3890,6 +3902,21 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         try { player.Dispose(); } catch { }
         if (ReferenceEquals(_player, player)) _player = null;
+    }
+
+    private void OnPlayerNotice(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        try
+        {
+            _ui.Post(_ =>
+            {
+                if (_exiting) return;
+                ShowToast(message, 3800, true);
+                Logger.Write("player notice: " + message);
+            }, null);
+        }
+        catch { }
     }
 
     private void OnPlayerSinkFailed(string error)
@@ -6402,6 +6429,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             ContinuePlayback();
             return;
         }
+        // 热更新一次性时长豁免在终检通过后立即消费（视频跟随与普通 PlayAsync 共用，后续历史重播恢复正常口径）
+        item.SkipDurationCheck = false;
 
         // 本地文件起播前再确认文件仍存在，避免播放中途删文件导致卡死
         if (!string.IsNullOrEmpty(song.LocalPath) && !File.Exists(song.LocalPath))
@@ -6472,7 +6501,6 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             await EnsurePlayer().PlayAsync(song);
             if (generation != _playGeneration) return;
             await ApplyResumeSeekAsync(song);
-            item.SkipDurationCheck = false; // 热更新续播保护只用一次，后续重播/回退恢复正常口径
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
             _ownPlayedCount++;
             PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
@@ -6524,7 +6552,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         string previewTitle = null, previewArtist = null, previewLabel = null, previewId = "";
         var previewDuration = TimeSpan.Zero;
-        var previewIsExactLocal = false;
+        var previewHasLocalPath = false;
         if (!item.Resolved)
         {
             try
@@ -6537,7 +6565,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                     previewLabel = preview.SourceLabel;
                     previewId = preview.TrackId ?? "";
                     previewDuration = preview.Duration;
-                    previewIsExactLocal = !string.IsNullOrEmpty(preview.LocalPath);
+                    previewHasLocalPath = !string.IsNullOrEmpty(preview.LocalPath);
                 }
             }
             catch (Exception ex)
@@ -6569,9 +6597,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 }
             }
 
-            // 预览阶段提前拦截精确匹配的时长超限（网易云精确 ID / BV 轻量预览 / 本地文件头时长；普通在线关键词候选可能漂移留给起播前终检）
+            // 预览阶段提前拦截精确匹配的时长超限（网易云精确 ID / BV 轻量预览 / 确定性本地匹配；普通关键词与在线优先回退本地留给起播前终检）
             if (!item.Resolved && item.Request != null &&
-                (item.Request.IsId || item.Request.IsVideo || previewIsExactLocal) &&
+                SongDurationLimit.ShouldPreviewRemoveForDuration(
+                    item.Request.IsId, item.Request.IsVideo,
+                    item.Request.Source == SongSource.Local,
+                    item.Request.Source == SongSource.Auto,
+                    SongResolvers.LocalMode,
+                    previewHasLocalPath) &&
                 previewDuration > TimeSpan.Zero && !ReferenceEquals(_queue.Current, item) &&
                 IsQueueItemDurationBlocked(item, previewDuration))
             {
@@ -6683,11 +6716,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void NotifyManualDurationBlocked(string msg)
     {
+        NotifyManualActionNotice(msg);
+    }
+
+    private void NotifyManualActionNotice(string msg)
+    {
+        if (string.IsNullOrWhiteSpace(msg)) return;
         ++_requestResultEpoch;
         _lastRequestResult = msg;
-        Logger.Write("duration reject manual/history: " + msg);
+        Logger.Write("manual/history notice: " + msg);
         ShowOverlayToast(msg);
-        ShowToast(msg, 4200, true);
+        ShowToast(msg, 3800, true);
     }
 
     private async Task<ResolvedSong> ResolveQueuedSongAsync(QueueItem item)
@@ -8145,7 +8184,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _extStyleTipShown = true;
             _tray.ShowBalloonTip(6000, "Music Toppin",
-                HudStyleInfo.GetName(style) + " 已切换（桌面直接显示）。浏览器源请开启「直播叠加层」：纯卡片源建议 480×240，需同屏 SC/点歌列表建议 1920×1080；本系列使用内置配色（配色/透明度菜单不改其底色），歌词开关/位置/锁定均有效。",
+                HudStyleInfo.GetName(style) + " 已切换（桌面直接显示）。浏览器源请开启「直播叠加层」：纯卡片源建议 480×240，需同屏 SC/点歌列表建议 1920×1080；本系列使用内置配色（配色/透明度菜单不改其底色），位置/锁定有效；「浏览器源显示歌词」开关控制浏览器源歌词（桌面歌词随样式显示）。",
                 ToolTipIcon.Info);
         }
 
@@ -8537,22 +8576,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private async Task<bool> PlayPreviousOwnAsync()
     {
-        while (_ownHistory.Count > 0 &&
-               (_ownHistory[_ownHistory.Count - 1] == null || _ownHistory[_ownHistory.Count - 1].Song == null))
-        {
-            _ownHistory.RemoveAt(_ownHistory.Count - 1);
-        }
-        if (_ownHistory.Count == 0) return false;
+        // 栈顶连续的时长超限/失效历史项循环弹出（不卡死翻不到更早历史）；只在最后合并提示一次
+        var entry = SongDurationLimit.TakeFirstAllowedFromTop(
+            _ownHistory,
+            e => e == null || e.Song == null ||
+                 ShouldBlockHistoryDuration(e, e.Song != null ? e.Song.Duration : TimeSpan.Zero, out _),
+            out var skippedCount);
 
-        var entry = _ownHistory[_ownHistory.Count - 1];
-        string historyDurMsg;
-        if (entry != null && ShouldBlockHistoryDuration(entry, entry.Song != null ? entry.Song.Duration : TimeSpan.Zero, out historyDurMsg))
+        if (skippedCount > 0)
         {
-            // 历史超长：保留当前正在播放的歌曲与历史位置，只提示不切换（返回 true 防止外层回退成重播当前曲）
-            NotifyManualDurationBlocked(historyDurMsg);
-            return true;
+            NotifyManualActionNotice("已跳过 " + skippedCount + " 首超过单曲时长上限（" +
+                SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的历史歌曲");
         }
-        _ownHistory.RemoveAt(_ownHistory.Count - 1);
+        if (entry == null || entry.Song == null) return false;
 
         // 当前这首留作「下一首」的前进目标
         var current = _currentOwnEntry;
@@ -8568,21 +8604,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private async Task<bool> PlayForwardOwnAsync()
     {
-        while (_forwardOwn.Count > 0 &&
-               (_forwardOwn[_forwardOwn.Count - 1] == null || _forwardOwn[_forwardOwn.Count - 1].Song == null))
-        {
-            _forwardOwn.RemoveAt(_forwardOwn.Count - 1);
-        }
-        if (_forwardOwn.Count == 0) return false;
+        var entry = SongDurationLimit.TakeFirstAllowedFromTop(
+            _forwardOwn,
+            e => e == null || e.Song == null ||
+                 ShouldBlockHistoryDuration(e, e.Song != null ? e.Song.Duration : TimeSpan.Zero, out _),
+            out var skippedCount);
 
-        var entry = _forwardOwn[_forwardOwn.Count - 1];
-        string forwardDurMsg;
-        if (entry != null && ShouldBlockHistoryDuration(entry, entry.Song != null ? entry.Song.Duration : TimeSpan.Zero, out forwardDurMsg))
+        if (skippedCount > 0)
         {
-            NotifyManualDurationBlocked(forwardDurMsg);
-            return true;
+            NotifyManualActionNotice("已跳过 " + skippedCount + " 首超过单曲时长上限（" +
+                SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes) + " 分钟）的前进记录");
         }
-        _forwardOwn.RemoveAt(_forwardOwn.Count - 1);
+        if (entry == null || entry.Song == null) return false;
+
         return await PlayOwnHistoryEntryAsync(entry, goingBack: false);
     }
 
@@ -8593,53 +8627,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         // 只有真正起播成功才重新计入历史；失败条目不会再次压回「上一首」
         entry.Started = false;
 
-        if (goingBack)
-        {
-            _suppressOwnHistory = true;
-            try { StopOwnPlayback(keepDisplayed: true); }
-            finally { _suppressOwnHistory = false; }
-        }
-        else
-        {
-            StopOwnPlayback(keepDisplayed: true);
-        }
-
-        // StopOwnPlayback 会清方向；在停止之后再设置本次起播方向
-        _ringReverseOnce = goingBack;
-
-        var generation = ++_playGeneration;
-        _activeSong = entry.Song;
-        _currentOwnEntry = entry;
-        _videoBvid = entry.Bvid ?? "";
-        _playingFromQueue = entry.Kind == OwnKind.Queue;
-        _playingDefaultPlaylist = entry.Kind == OwnKind.DefaultPlaylist;
-        StopVideoTimer();
-
-        if (entry.Kind == OwnKind.Queue && entry.QueueItem != null)
-            _queue.RestoreCurrent(entry.QueueItem);
-
-        // 历史回退到 BV 且存在活跃小窗源时同样预下载视频，避免懒加载慢半拍
-        var historyVideoClientActive = _videoBvid.Length > 0 && HasActiveVideoClientNow();
-        if (historyVideoClientActive)
-        {
-            VideoCache.Prefetch(_videoBvid);
-        }
-
-        // 视频跟随模式：有活跃小窗源时直接用原 bvid 让 overlay 出声；无源则回退应用播放器保证有声
-        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1 && historyVideoClientActive)
-        {
-            _videoFollowEffective = true;
-            if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
-            entry.Started = true;
-            _ownPlayedCount++;
-            StartVideoPlayback(entry.Song);
-            return true;
-        }
-        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
-        {
-            Logger.Write("video audio: follow requested but no active /video client, fallback to app player audio");
-        }
-
+        // 先在后台重解析并做 fresh 时长终检（视频跟随与普通音频共用），通过之前不停旧曲、不动队列 Current；
+        // 期间若用户主动切歌/停止会使 resolveGen 失效并安全放弃。
+        var resolveGen = ++_playGeneration;
         ResolvedSong fresh = null;
         try
         {
@@ -8655,29 +8645,49 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Logger.Write("history resolve: " + ex.Message);
         }
 
-        if (generation != _playGeneration) return true;
+        if (resolveGen != _playGeneration) return true;
         if (fresh != null) entry.Song = fresh;
         // 历史回退/前进重解析后同步 QueueItem（跨平台回退时当前行平台/歌名与实际播放保持一致）
         if (entry.Kind == OwnKind.Queue && entry.QueueItem != null) entry.QueueItem.ApplyResolved(entry.Song);
-        _activeSong = entry.Song;
 
         if (entry.Song == null || string.IsNullOrWhiteSpace(entry.Song.AudioUrl))
         {
-            _ringReverseOnce = false;
-            StopOwnPlayback();
-            LiveNotify("Music Toppin", "这首歌暂时放不了", ToolTipIcon.Warning);
+            NotifyManualActionNotice("这首歌暂时放不了，已保留当前播放");
             return true;
         }
 
         if (ShouldBlockHistoryDuration(entry, entry.Song.Duration, out string freshDurMsg))
         {
-            // 历史缓存时长原本未知、重解析后才发现超限时也不起播（安全收尾并尝试后续队列/默认歌单）
+            // 重解析后才发现超长：不中断当前播放、不起播超长曲
             NotifyManualDurationBlocked(freshDurMsg);
-            if (entry.Kind == OwnKind.Queue) _queue.ClearCurrent();
-            _playingFromQueue = false;
-            StopOwnPlayback(keepDisplayed: true);
-            ContinuePlayback();
             return true;
+        }
+
+        if (goingBack)
+        {
+            _suppressOwnHistory = true;
+            try { StopOwnPlayback(keepDisplayed: true); }
+            finally { _suppressOwnHistory = false; }
+        }
+        else
+        {
+            StopOwnPlayback(keepDisplayed: true);
+        }
+
+        // StopOwnPlayback 会递增 _playGeneration 并清方向；在停止之后再推进本次 generation 与起播方向
+        var generation = ++_playGeneration;
+        _ringReverseOnce = goingBack;
+        _activeSong = entry.Song;
+        _currentOwnEntry = entry;
+        _videoBvid = entry.Bvid ?? "";
+        _playingFromQueue = entry.Kind == OwnKind.Queue;
+        _playingDefaultPlaylist = entry.Kind == OwnKind.DefaultPlaylist;
+        StopVideoTimer();
+
+        if (entry.Kind == OwnKind.Queue && entry.QueueItem != null)
+        {
+            _queue.RestoreCurrent(entry.QueueItem);
+            entry.QueueItem.SkipDurationCheck = false;
         }
 
         if (entry.Kind == OwnKind.DefaultPlaylist && entry.Track != null &&
@@ -8686,6 +8696,22 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             string.Equals(_defaultPlaylistTracks[entry.TrackIndex].Id, entry.Track.Id, StringComparison.Ordinal))
         {
             _defaultPlaylistIndex = (entry.TrackIndex + 1) % _defaultPlaylistTracks.Count;
+        }
+
+        var historyVideoClientActive = _videoBvid.Length > 0 && HasActiveVideoClientNow();
+        if (historyVideoClientActive) VideoCache.Prefetch(_videoBvid);
+
+        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1 && historyVideoClientActive)
+        {
+            _videoFollowEffective = true;
+            entry.Started = true;
+            _ownPlayedCount++;
+            StartVideoPlayback(entry.Song);
+            return true;
+        }
+        if (_videoBvid.Length > 0 && _settings.VideoAudio == 1)
+        {
+            Logger.Write("video audio: follow requested but no active /video client, fallback to app player audio");
         }
 
         try

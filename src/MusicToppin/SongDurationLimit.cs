@@ -54,6 +54,44 @@ internal static class SongDurationLimit
         return true;
     }
 
+    /// <summary>
+    /// 预览阶段是否属于“时长精确、可安全提前出队”的请求：网易云精确 ID / BV / 显式本地 / 纯本地模式或本地优先 Auto。
+    /// 在线优先（LocalMode=0）的 Auto/平台关键词预览可能回退本地兜底、正式解析却优先在线，严禁按预览不可逆删除。
+    /// </summary>
+    public static bool ShouldPreviewRemoveForDuration(
+        bool isIdRequest,
+        bool isVideoRequest,
+        bool isExplicitLocalSource,
+        bool isAutoSource,
+        int localMode,
+        bool hasPreviewLocalPath)
+    {
+        if (isIdRequest || isVideoRequest) return true;
+        if (!hasPreviewLocalPath) return false;
+        return isExplicitLocalSource || localMode == 2 || (localMode == 1 && isAutoSource);
+    }
+
+    /// <summary>
+    /// 从历史/前进栈顶弹出第一条不被 isBlocked 判为不可用的项：不可用的栈顶项一并从列表移除（防栈顶卡死），
+    /// 保持其下方剩余顺序不变；全部不可用返回 default(T)（类为 null）并清空已弹出的不可用项。
+    /// </summary>
+    public static T TakeFirstAllowedFromTop<T>(List<T> stack, Func<T, bool> isBlocked, out int skipped)
+    {
+        skipped = 0;
+        if (stack == null || isBlocked == null) return default(T);
+        while (stack.Count > 0)
+        {
+            var item = stack[stack.Count - 1];
+            stack.RemoveAt(stack.Count - 1);
+            bool blocked;
+            try { blocked = isBlocked(item); }
+            catch { blocked = true; }
+            if (!blocked) return item;
+            skipped++;
+        }
+        return default(T);
+    }
+
     /// <summary>队列项是否应被时长上限整首拒播（热更新续播保护 SkipDurationCheck 优先豁免）。</summary>
     public static bool ShouldBlockQueueItem(
         int limitMinutes,

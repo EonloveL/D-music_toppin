@@ -36,102 +36,7 @@ internal sealed class AudioOutputDevice
 /// </summary>
 internal sealed class WebView2Player : IDisposable
 {
-    private const string Html = @"<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0;background:#000'>
-<audio id='a' preload='auto'></audio>
-<audio id='normA' preload='auto'></audio>
-<script>
-var __ctx=null,__src=null,__comp=null,__trim=null,__lim=null,__master=null,__normEl=null;
-var __activeId='a',__lastVol=0.6,__lastSink='',__sinkDone=true,__sinkErr='',__sinkToken=0,__playSeq=0,__playError=0;
-function __el(id){return document.getElementById(id);}
-function __active(){return __el(__activeId)||__el('a');}
-function __isSameOrigin(u){try{if(!u)return false;var p=new URL(u,location.href);return p.origin===location.origin;}catch(e){return false;}}
-function __newNormAudio(){
-  var old=__el('normA');
-  var n=document.createElement('audio'); n.id='normA'; n.preload='auto'; n.volume=1;
-  if(old&&old.parentNode){old.parentNode.replaceChild(n,old);}else{document.body.appendChild(n);}
-  try{if(old){old.pause();old.removeAttribute('src');old.load();}}catch(e){}
-  __normEl=n;
-  return n;
-}
-function __ensureGraph(){
-  if(__ctx&&__src&&__master)return true;
-  var n=__el('normA'); if(!n)n=__newNormAudio();
-  __normEl=n; __normEl.volume=1;
-  var ctx=null;
-  try{
-    var AC=window.AudioContext||window.webkitAudioContext; if(!AC)return false;
-    ctx=new AC();
-    var src=ctx.createMediaElementSource(n);
-    var comp=ctx.createDynamicsCompressor();
-    comp.threshold.value=-18; comp.knee.value=18; comp.ratio.value=4; comp.attack.value=0.006; comp.release.value=0.22;
-    var trim=ctx.createGain(); trim.gain.value=0.8;
-    var lim=ctx.createWaveShaper();
-    var curve=new Float32Array(2049), T=0.55, C=0.85;
-    for(var i=0;i<curve.length;i++){
-      var x=(i/(curve.length-1))*4-2, ax=Math.abs(x), sg=x<0?-1:1;
-      curve[i]=ax<=T?x:sg*(T+(C-T)*(1-Math.exp(-(ax-T)/(C-T))));
-    }
-    lim.curve=curve; lim.oversample='none';
-    var master=ctx.createGain(); master.gain.value=__lastVol;
-    src.connect(comp); comp.connect(trim); trim.connect(lim); lim.connect(master); master.connect(ctx.destination);
-    __ctx=ctx; __src=src; __comp=comp; __trim=trim; __lim=lim; __master=master;
-    return true;
-  }catch(e){
-    try{if(ctx)ctx.close();}catch(e2){}
-    __ctx=null;__src=null;__comp=null;__trim=null;__lim=null;__master=null;
-    __newNormAudio();
-    return false;
-  }
-}
-function setLoudnessNormalize(on){ /* 开关统一下一首/重播起生效，正在播放的曲目不改图 */ }
-function ensureLoudnessGraph(){ return __ensureGraph()?true:false; }
-function setSink(id, preferNorm){
-  window.__sinkErr=''; window.__sinkDone=false;
-  var tok=++__sinkToken; window.__lastSink=(id||'');
-  var p;
-  if(preferNorm){
-    if(!__ctx||!__ctx.setSinkId){window.__sinkDone=true;window.__sinkErr='AudioContext.setSinkId unsupported';return;}
-    try{p=__ctx.setSinkId(window.__lastSink||'');}catch(e){window.__sinkDone=true;window.__sinkErr=String(e);return;}
-    try{var a0=__el('a');if(a0&&a0.setSinkId)a0.setSinkId(window.__lastSink||'default').catch(function(){});}catch(e){}
-  }else{
-    var a=__el('a');
-    if(!a||!a.setSinkId){window.__sinkDone=true;window.__sinkErr='unsupported';return;}
-    try{p=a.setSinkId(window.__lastSink||'default');}catch(e){window.__sinkDone=true;window.__sinkErr=String(e);return;}
-    if(__ctx&&__ctx.setSinkId){try{__ctx.setSinkId(window.__lastSink||'').catch(function(){});}catch(e){}}
-  }
-  Promise.resolve(p).then(function(){
-    if(tok===__sinkToken){window.__sinkErr='';window.__sinkDone=true;}
-  }).catch(function(e){
-    if(tok===__sinkToken){window.__sinkErr=String(e||'sink failed');window.__sinkDone=true;}
-  });
-}
-function __playNow(el,seq){
-  if(seq!==__playSeq)return;
-  window.__playError=0;
-  var p=el.play();
-  if(p&&p.catch)p.catch(function(){if(seq===__playSeq&&el===__active())window.__playError=1;});
-}
-function playAudio(u,useNorm){
-  window.__playError=0;
-  var seq=++__playSeq, chosen=null, isNorm=false;
-  if(useNorm&&__isSameOrigin(u)&&__ensureGraph()){chosen=__normEl;__activeId='normA';isNorm=true;}
-  if(!chosen){chosen=__el('a');__activeId='a';isNorm=false;}
-  var other=isNorm?__el('a'):__el('normA');
-  if(other){try{other.pause();other.removeAttribute('src');other.load();}catch(e){}}
-  try{chosen.volume=isNorm?1:__lastVol;}catch(e){}
-  if(isNorm){if(__master)__master.gain.value=__lastVol;if(__ctx&&__ctx.state==='suspended')__ctx.resume().catch(function(){});}
-  else if(__ctx&&__ctx.state==='running'){try{__ctx.suspend().catch(function(){});}catch(e){}}
-  try{chosen.src=u;}catch(e){window.__playError=1;return;}
-  __playNow(chosen,seq);
-}
-function pauseAudio(){__playSeq++;window.__playError=0;var a=__active();try{a.pause();}catch(e){}}
-function resumeAudio(){window.__playError=0;var a=__active();var seq=++__playSeq;if(__activeId==='normA'&&__ctx&&__ctx.state==='suspended'){try{__ctx.resume().catch(function(){});}catch(e){}}try{var p=a.play();if(p&&p.catch)p.catch(function(){if(seq===__playSeq&&a===__active())window.__playError=1;});}catch(e){window.__playError=1;}}
-function stopAudio(){__playSeq++;window.__playError=0;var ids=['a','normA'];for(var i=0;i<ids.length;i++){var el=__el(ids[i]);if(el){try{el.pause();el.removeAttribute('src');el.load();}catch(e){}}}if(__ctx&&__ctx.state==='running'){try{__ctx.suspend().catch(function(){});}catch(e){}}}
-function seekTo(t){var a=__active();try{a.currentTime=t;}catch(e){}}
-function setVolume(v){__lastVol=Math.max(0,Math.min(1,v));var a=__el('a');if(a)a.volume=__lastVol;var n=__normEl||__el('normA');if(n)n.volume=1;if(__master)__master.gain.value=__lastVol;}
-function listSinks(){window.__sinkList='';if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){window.__sinkList='unsupported';return;}navigator.mediaDevices.enumerateDevices().then(function(ds){var out=[];for(var i=0;i<ds.length;i++){var d=ds[i];if(d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications')out.push({id:d.deviceId,name:d.label||('设备 '+(out.length+1))});}window.__sinkList=JSON.stringify(out);}).catch(function(e){window.__sinkList='ERR:'+e;});}
-function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d:a.duration||0,p:a.paused,e:(a.error?a.error.code:(window.__playError?1:0)),ended:a.ended});}
-</script></body></html>";
+    private const string Html = PlayerAudioPage.Html;
 
     internal static string HtmlForTests => Html;
 
@@ -157,11 +62,14 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
     private bool _polling;
     private readonly object _gate = new object();
     private readonly SemaphoreSlim _playGate = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _sinkGate = new SemaphoreSlim(1, 1);
 
     public event Action<PlaybackState> StateChanged;
     public event Action<string> Failed;
     /// <summary>输出设备切换失败（设备被拔掉/ID 失效/WebView2 不支持）。</summary>
     public event Action<string> SinkFailed;
+    /// <summary>非致命降级提示（如均衡输出设备路由不可用时本首回退原声），不触发设备配置清除。</summary>
+    public event Action<string> Notice;
 
     public ResolvedSong Current
     {
@@ -371,7 +279,7 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
         if (token != Volatile.Read(ref _playToken)) return;
 
         _poll.Stop();
-        _current = null;
+        // 起播准备期间保留旧 _current（_poll 已停），避免重播换路时 Current/CanReplay 短暂闪 false；StopAsync 仍立即清 _current
         _backupTried = false;
         _failureReported = false;
         _userPaused = false;
@@ -412,11 +320,43 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
         _activeUseNorm = useNorm;
 
         await ApplyVolumeAsync();
-        await ApplySinkAsync(useNorm);
+
+        // 均衡路径走 AudioContext.setSinkId：失败（如旧运行时无此 API 或权限拒绝）时先抑制清配置的 SinkFailed 回调，改回退原生直连元素
+        var sinkOk = false;
+        var prevSuppress = _suppressSinkFailed;
+        if (useNorm) _suppressSinkFailed = true;
+        try
+        {
+            sinkOk = await ApplySinkAsync(useNorm);
+        }
+        finally
+        {
+            _suppressSinkFailed = prevSuppress;
+        }
         if (token != Volatile.Read(ref _playToken)) return;
 
-        await _web.CoreWebView2.ExecuteScriptAsync(
+        if (PlayerAudioRouting.ShouldFallbackDirectOnNormSinkFailure(useNorm, sinkOk))
+        {
+            Logger.Write("loudness sink failed on AudioContext path; fallback to direct element keeping selected device");
+            playUrl = song.AudioUrl;
+            backupUrl = song.BackupUrl ?? "";
+            useNorm = false;
+            _pageServer.ClearAudioUrls();
+            _activeBackupPlayUrl = backupUrl;
+            _activeUseNorm = false;
+            // 用原生 a.setSinkId 播到原选设备；若物理设备本身也失效，原生失败仍会正常触发 SinkFailed 回退默认
+            await ApplySinkAsync(false);
+            if (token != Volatile.Read(ref _playToken)) return;
+            var notice = Notice;
+            if (notice != null)
+            {
+                try { notice("响度均衡输出设备路由不可用，本首已回退原声并按原选设备播放"); } catch { }
+            }
+        }
+
+        var playRes = await _web.CoreWebView2.ExecuteScriptAsync(
             "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + ")");
+        _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(playRes);
         if (token != Volatile.Read(ref _playToken))
         {
             // 起播期间被停止/切歌：如果最后发生的是「停止」，补一次 stopAudio，
@@ -493,11 +433,27 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
     public async Task RewindAsync()
     {
         if (!_ready || _current == null) return;
-        var song = _current;
-        // 重播走完整起播流程：既回到 0 秒，也让“下首/重播起生效”的响度均衡开关在重播时按最新设置选路
-        await PlayAsync(song);
-        _lastPosition = TimeSpan.Zero;
-        _lastProgressUtc = DateTime.UtcNow;
+        try
+        {
+            var song = _current;
+            if (PlayerAudioRouting.ShouldReloadForRewind(_activeUseNorm, LoudnessNormalize))
+            {
+                // 响度模式已改变：重播走完整起播换路（兑现“重播起生效”），暂停态重播自动恢复播放
+                await PlayAsync(song);
+            }
+            else
+            {
+                // 响度模式未变：直接回 0 秒复用已缓冲媒体，避免 _current 短暂空窗、重拉流和签名过期风险
+                await SeekAsync(TimeSpan.Zero);
+                if (_userPaused) await ResumeAsync();
+                _lastPosition = TimeSpan.Zero;
+                _lastProgressUtc = DateTime.UtcNow;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("player rewind: " + ex.Message);
+        }
     }
 
     private async Task StopCoreAsync()
@@ -642,6 +598,19 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
 
     private async Task<bool> ApplySinkAsync(bool? preferNorm = null)
     {
+        await _sinkGate.WaitAsync();
+        try
+        {
+            return await ApplySinkCoreAsync(preferNorm);
+        }
+        finally
+        {
+            try { _sinkGate.Release(); } catch { }
+        }
+    }
+
+    private async Task<bool> ApplySinkCoreAsync(bool? preferNorm = null)
+    {
         if (!_ready) return true;
         var useNormSink = preferNorm ?? _activeUseNorm;
 
@@ -694,23 +663,35 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
         _lastSinkError = "";
         try
         {
-            await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(deviceId) + "," + (preferNorm ? "true" : "false") + ")");
-            var settled = false;
+            var rawTok = await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(deviceId) + "," + (preferNorm ? "true" : "false") + ")");
+            var tokText = "0";
+            int parsedTok;
+            if (int.TryParse(Unquote(rawTok).Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out parsedTok) && parsedTok > 0)
+                tokText = parsedTok.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            // 单次脚本原子核对「本次 token 且 __sinkDone」，并一次带回本次错误文本，防止并发或错拍读到后一次操作的结果
+            var pollScript = "(function(){if(window.__sinkToken!==" + tokText + ")return 'WAIT';if(!window.__sinkDone)return 'WAIT';return 'DONE:'+(window.__sinkErr||'');})()";
+            string err = null;
+            var gotResult = false;
             for (var i = 0; i < 20; i++)
             {
-                var done = await _web.CoreWebView2.ExecuteScriptAsync("window.__sinkDone ? '1' : '0'");
-                if ((done != null && done.Trim() == "1") || Unquote(done) == "1") { settled = true; break; }
+                var text = Unquote(await _web.CoreWebView2.ExecuteScriptAsync(pollScript)) ?? "";
+                if (PlayerAudioRouting.TryParseSinkPoll(text, out var parsedErr))
+                {
+                    err = parsedErr ?? "";
+                    gotResult = true;
+                    break;
+                }
                 await Task.Delay(100);
             }
-            if (!settled)
+            if (!gotResult)
             {
                 _lastSinkError = "切换输出设备超时";
                 return false;
             }
-            var error = Unquote(await _web.CoreWebView2.ExecuteScriptAsync("window.__sinkErr||''"));
-            if (!string.IsNullOrEmpty(error))
+            if (err.Length > 0)
             {
-                _lastSinkError = error;
+                _lastSinkError = err;
                 return false;
             }
             return true;
@@ -816,8 +797,9 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
                 _backupTried = true;
                 _lastProgressUtc = DateTime.UtcNow;
                 _lastPosition = TimeSpan.Zero;
-                await _web.CoreWebView2.ExecuteScriptAsync(
+                var bRes = await _web.CoreWebView2.ExecuteScriptAsync(
                     "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + ")");
+                _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(bRes);
                 return;
             }
 
@@ -860,8 +842,9 @@ function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d
                     _backupTried = true;
                     _lastProgressUtc = now;
                     _lastPosition = TimeSpan.Zero;
-                    await _web.CoreWebView2.ExecuteScriptAsync(
+                    var bRes = await _web.CoreWebView2.ExecuteScriptAsync(
                         "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + ")");
+                    _activeUseNorm = PlayerAudioRouting.ParsePlayAudioIsNorm(bRes);
                     return;
                 }
 

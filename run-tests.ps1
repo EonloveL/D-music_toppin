@@ -41,6 +41,7 @@ $sources = @(
     'LocalLibrary.cs',
     'LocalAudioServer.cs',
     'PlayerPageServer.cs',
+    'PlayerAudioPage.cs',
     'VinylCover.cs',
     'Danmaku.cs',
     'SuperChatPolicy.cs',
