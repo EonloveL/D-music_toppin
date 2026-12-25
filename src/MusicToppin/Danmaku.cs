@@ -10,6 +10,7 @@ namespace MusicToppin;
 internal sealed class DanmakuGift
 {
     public string Kind = "";      // gift / up
+    public long Uid;
     public string UserName = "";
     public string GiftName = "";
     public int Count;
@@ -415,6 +416,7 @@ internal static class DanmakuProtocol
             return new DanmakuGift
             {
                 Kind = "up",
+                Uid = data["uid"] != null ? data["uid"].AsLong : 0,
                 UserName = data["username"] != null ? data["username"].AsString : "",
                 GuardLevel = data["guard_level"] != null ? data["guard_level"].AsInt : 0
             };
@@ -434,6 +436,7 @@ internal static class DanmakuProtocol
             return new DanmakuGift
             {
                 Kind = "gift",
+                Uid = uid,
                 UserName = userName,
                 GiftName = giftName,
                 Count = num > 0 ? num : 1
@@ -443,6 +446,7 @@ internal static class DanmakuProtocol
         return new DanmakuGift
         {
             Kind = "gift",
+            Uid = data["uid"] != null ? data["uid"].AsLong : 0,
             UserName = data["uname"] != null ? data["uname"].AsString : "",
             GiftName = data["giftName"] != null ? data["giftName"].AsString : "",
             Count = data["num"] != null ? data["num"].AsInt : 1

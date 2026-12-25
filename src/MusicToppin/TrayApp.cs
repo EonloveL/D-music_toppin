@@ -226,7 +226,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _itemQueueList.DropDownOpening += (_, _) => RebuildQueueList();
         _itemLiveToast = new ToolStripMenuItem("点歌/播放时弹气泡提示（默认关闭）", null, (_, _) => ToggleLiveToast()) { Checked = _settings.LiveToast };
         _itemSuperChat = new ToolStripMenuItem("直播画面显示付费留言（SC）", null, (_, _) => ToggleSuperChat()) { Checked = _settings.SuperChatEnabled };
-        _itemSuperChatRequest = new ToolStripMenuItem("付费留言可点歌（发「点歌 歌名」，加「置顶」插队）", null, (_, _) => ToggleSuperChatRequest()) { Checked = _settings.SuperChatRequest };
+        _itemSuperChatRequest = new ToolStripMenuItem("付费留言可点歌（自动插队优先播放）", null, (_, _) => ToggleSuperChatRequest()) { Checked = _settings.SuperChatRequest };
+        _itemGiftPriority = new ToolStripMenuItem("本场送礼观众下一次点歌自动插队", null, (_, _) => ToggleGiftPriority()) { Checked = _settings.GiftPriorityEnabled };
 
         var liveMenu = new ToolStripMenuItem("弹幕点歌");
         liveMenu.DropDownItems.AddRange(new ToolStripItem[]
@@ -253,6 +254,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             new ToolStripSeparator(),
             _itemSuperChat,
             _itemSuperChatRequest,
+            _itemGiftPriority,
             _itemLiveToast
         });
 
@@ -996,6 +998,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _itemLiveToast;
     private ToolStripMenuItem _itemSuperChat;
     private ToolStripMenuItem _itemSuperChatRequest;
+    private ToolStripMenuItem _itemGiftPriority;
+    private readonly GiftPriorityTracker _giftPriority = new GiftPriorityTracker();
     private ToolStripMenuItem _defaultPlaylistMenu;
     private ToolStripMenuItem _defaultPlaylistStatus;
     private ToolStripMenuItem _defaultPlaylistToggle;
@@ -1695,6 +1699,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             {
                 result.Item.SkipBlacklistCheck = true; // 升级恢复队列豁免黑名单
                 result.Item.SourceSuperChatId = i < snapshot.ItemSuperChatIds.Count ? snapshot.ItemSuperChatIds[i] : 0;
+                if (result.Item.SourceSuperChatId != 0)
+                {
+                    result.Item.PriorityTier = QueueItem.PrioritySuperChat;
+                    result.Item.Pinned = true;
+                }
                 result.Item.IsLocalTestRequest = i < snapshot.ItemLocalTestFlags.Count && snapshot.ItemLocalTestFlags[i];
                 restored++;
             }
@@ -4171,11 +4180,21 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _tray.ShowBalloonTip(3000, "Music Toppin",
                 _settings.SuperChatRequest
-                    ? "付费留言可点歌：发「点歌 歌名」，加「置顶」插到下一首"
+                    ? "付费留言可点歌：发「点歌 歌名」自动插队优先播放"
                     : "已关闭付费留言点歌",
                 ToolTipIcon.Info);
         }
         catch { }
+    }
+
+    private void ToggleGiftPriority()
+    {
+        _settings.GiftPriorityEnabled = !_settings.GiftPriorityEnabled;
+        _settings.Save();
+        if (_itemGiftPriority != null) _itemGiftPriority.Checked = _settings.GiftPriorityEnabled;
+        ShowToast(_settings.GiftPriorityEnabled
+            ? "已开启：本场送礼 / 上舰观众下一次点歌自动插队"
+            : "已关闭：送礼观众点歌按普通队列顺序播放");
     }
 
     /// <summary>给观众看的一次性提示（叠加层网页顶部弹 4.5 秒），不影响主播的画面和键鼠。</summary>
@@ -4604,6 +4623,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _presenceRoomId = roomId;
             _viewerPresence.Reset();
+            _giftPriority.Reset();
             _voteSkip.Reset();
             _voteSkipSongKey = "";
         }
@@ -4660,6 +4680,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private void DisconnectLive()
     {
         if (_danmaku != null) _danmaku.Stop();
+        _giftPriority.Reset();
 
         if (_superChats.Count > 0)
         {
@@ -5963,6 +5984,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private void OnDanmakuGift(DanmakuGift gift)
     {
         if (_exiting || gift == null) return;
+        _giftPriority.RecordGift(gift.Uid, gift.UserName);
 
         var text = gift.Kind == "up"
             ? (string.IsNullOrEmpty(gift.UserName) ? "有人上舰" : gift.UserName + " 上舰")
@@ -6073,7 +6095,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (hasCmdHint || (!string.IsNullOrEmpty(sc.Text) && (sc.Text.Contains("点歌") || sc.Text.Contains("點歌"))))
             {
                 var prim = scCmdCfg.EffectivePrimaryLabel();
-                ShowOverlayToast("付费留言点歌格式没认出来（发「" + prim + " 歌名」，可加「置顶」）");
+                ShowOverlayToast("付费留言点歌格式没认出来（发「" + prim + " 歌名」，自动插队）");
             }
             return;
         }
@@ -6117,18 +6139,18 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         result.Item.SourceSuperChatId = sc.Id;
-        if (pin) _queue.Promote(result.Item.Id, pinned: true);
+        var priorityPos = _queue.InsertByPriority(result.Item.Id, QueueItem.PrioritySuperChat, pinned: true);
 
-        item.Pinned = pin;
+        item.Pinned = true;
         item.Song = result.Item.DisplayName;
-        var position = pin ? 1 : result.Position;
-        var message = pin
-            ? "付费留言已置顶：" + item.Song
-            : "付费留言已加入队列（第 " + position + " 位）：" + item.Song;
+        var position = priorityPos > 0 ? priorityPos : result.Position;
+        var message = position == 1
+            ? "付费留言已插队置顶：" + item.Song
+            : "付费留言已插队（第 " + position + " 位）：" + item.Song;
 
         _lastRequestResult = message;
         Logger.Write("superchat request: " + sc.UserName + " -> " + request.SourceLabel + " " + request.Query +
-                     (pin ? " (pinned)" : " (#" + position + ")"));
+                     " (sc-priority #" + position + ")");
         ShowOverlayToast(message);
         LiveNotify("付费留言点歌", message, ToolTipIcon.Info);
         TriggerPetEvent("request", sc.UserName + " 付费点歌");
@@ -6267,14 +6289,23 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (result.Accepted)
         {
             result.Item.IsLocalTestRequest = message.IsLocalTest;
-            _lastRequestResult = "已入队（第 " + result.Position + " 位）：" + request.SourceLabel + " " + request.Query;
-            Logger.Write("song request: " + message.UserName + " -> " + request.SourceLabel + " " + request.Query + " (#" + result.Position + ")");
+            var giftJump = !message.IsLocalTest && _settings.GiftPriorityEnabled &&
+                           _giftPriority.TryConsume(message.Uid, message.UserName);
+            var position = result.Position;
+            if (giftJump)
+            {
+                var pos = _queue.InsertByPriority(result.Item.Id, QueueItem.PriorityGift, pinned: true);
+                if (pos > 0) position = pos;
+            }
+            _lastRequestResult = (giftJump ? "送礼插队（第 " : "已入队（第 ") + position + " 位）：" + request.SourceLabel + " " + request.Query;
+            Logger.Write("song request: " + message.UserName + " -> " + request.SourceLabel + " " + request.Query +
+                         (giftJump ? " (gift-priority #" + position + ")" : " (#" + position + ")"));
             var pendingPlatform = result.Item.Platform;
-            var pendingText = "已加入队列（第 " + result.Position + " 位）：正在解析歌名…" +
+            var pendingText = (giftJump ? "感谢送礼，已插队（第 " : "已加入队列（第 ") + position + " 位）：正在解析歌名…" +
                               (string.IsNullOrWhiteSpace(pendingPlatform) ? "" : "（" + pendingPlatform + "）");
             _lastRequestResult = pendingText;
             ShowOverlayToast(pendingText);
-            LiveNotify("已加入点歌队列（第 " + result.Position + " 位）", pendingText, ToolTipIcon.Info);
+            LiveNotify(giftJump ? "送礼观众插队点歌（第 " + position + " 位）" : "已加入点歌队列（第 " + position + " 位）", pendingText, ToolTipIcon.Info);
             TriggerPetEvent("request", message.UserName + " 点歌");
             UpdateQueueMenu();
             StartNextQueuedSong();

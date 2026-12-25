@@ -21,6 +21,7 @@ namespace MusicToppin.Tests
             OverlayTests.Run();
             VoteSkipTests.Run();
             ViewerPresenceTests.Run();
+            GiftPriorityTests.Run();
             QueueListSnapshotTests.Run();
             QueuePersistenceTests.Run();
             KillTests.Run();

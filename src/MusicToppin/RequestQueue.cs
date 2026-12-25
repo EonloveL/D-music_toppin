@@ -37,6 +37,13 @@ internal sealed class QueueItem
     public TimeSpan Duration = TimeSpan.Zero;
     public bool Resolved;
 
+    public const int PriorityNormal = 0;
+    public const int PriorityGift = 1;
+    public const int PrioritySuperChat = 2;
+
+    /// <summary>队列插队层级：2=SC 付费点歌，1=本场送礼优先点歌，0=普通点歌（同级按先来后到顺序播）。</summary>
+    public int PriorityTier;
+
     /// <summary>付费留言置顶进来的歌（列表里标出来，播完自动清掉）。</summary>
     public bool Pinned;
 
@@ -532,6 +539,43 @@ internal sealed class RequestQueue
     {
         _items.Clear();
         RaiseChanged();
+    }
+
+    /// <summary>
+    /// 分层先来后到插队（SC > 本场送礼 > 普通点歌，同级按到达顺序排在后方）。
+    /// 返回插队后的 1 起位置；未找到返回 -1。
+    /// </summary>
+    public int InsertByPriority(string id, int priorityTier, bool pinned = true)
+    {
+        QueueItem item = null;
+        var currentIndex = -1;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (string.Equals(_items[i].Id, id, StringComparison.OrdinalIgnoreCase))
+            {
+                item = _items[i];
+                currentIndex = i;
+                break;
+            }
+        }
+        if (item == null) return -1;
+
+        item.PriorityTier = Math.Max(0, priorityTier);
+        item.Pinned = pinned;
+        _items.RemoveAt(currentIndex);
+
+        var insertIdx = _items.Count;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (_items[i].PriorityTier < item.PriorityTier)
+            {
+                insertIdx = i;
+                break;
+            }
+        }
+        _items.Insert(insertIdx, item);
+        RaiseChanged();
+        return insertIdx + 1;
     }
 
     /// <summary>顶歌：把某一首挪到最前面。pinned 只在本调用显式传入时修改 📌 标记。</summary>

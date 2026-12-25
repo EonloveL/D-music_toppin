@@ -24,6 +24,7 @@ $sources = @(
     'QueuePersistence.cs',
     'VoteSkipTracker.cs',
     'ViewerPresenceTracker.cs',
+    'GiftPriorityTracker.cs',
     'ProtobufWire.cs',
     'Json.cs',
     'Sqlite.cs',

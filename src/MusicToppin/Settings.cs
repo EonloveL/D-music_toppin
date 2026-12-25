@@ -55,8 +55,11 @@ internal sealed class AppSettings
     /// <summary>在直播画面（浏览器源）顶部显示付费留言（醒目留言 / SC）。</summary>
     public bool SuperChatEnabled = true;
 
-    /// <summary>付费留言里的「点歌 歌名」也接受（加「置顶」插到下一首）。</summary>
+    /// <summary>付费留言里的「点歌 歌名」也接受（自动插队优先播放）。</summary>
     public bool SuperChatRequest = true;
+
+    /// <summary>本场送过礼物 / 上舰的观众，下一次成功点歌自动插队（单次消耗，默认开启）。</summary>
+    public bool GiftPriorityEnabled = true;
 
     /// <summary>内置播放器音量（0-100）。默认 60，避免直播时盖过游戏/人声。</summary>
     public int PlayerVolume = 60;
@@ -264,8 +267,8 @@ internal sealed class AppSettings
     public string MultiPlaylistRaw = "";
     /// <summary>是否已执行过多歌单初始化/旧单歌单迁移（用于区分「从未迁移」与「用户主动清空列表」，F-M2）。</summary>
     public bool MultiPlaylistInitialized;
-    /// <summary>默认歌单轮播模式：0=顺序播放（默认），1=随机洗牌，2=时间权重随机。</summary>
-    public int PlaylistPlayMode;
+    /// <summary>默认歌单轮播模式：0=顺序播放，1=随机洗牌，2=时间权重随机（默认）。</summary>
+    public int PlaylistPlayMode = (int)MusicToppin.PlaylistPlayMode.TimeWeightedRandom;
     /// <summary>是否启用定时换歌单（惰性判定，默认关闭）。</summary>
     public bool PlaylistScheduleEnabled;
     /// <summary>定时换歌单规则序列化（最多 4 条，分钟数|目标Key，换行分隔）。</summary>
@@ -353,6 +356,7 @@ internal sealed class AppSettings
                 s.LiveToast = ReadInt(key, "LiveToast", 0) == 1;
                 s.SuperChatEnabled = ReadInt(key, "SuperChatEnabled", 1) == 1;
                 s.SuperChatRequest = ReadInt(key, "SuperChatRequest", 1) == 1;
+                s.GiftPriorityEnabled = ReadInt(key, "GiftPriorityEnabled", 1) == 1;
                 s.PlayerVolume = ReadInt(key, "PlayerVolume", 60);
                 s.VideoVolume = VideoVolumePolicy.ClampSetting(ReadInt(key, "VideoVolume", VideoVolumePolicy.FollowPlayerVolume));
                 s.LoudnessNormalize = ReadInt(key, "LoudnessNormalize", 0) == 1;
@@ -427,7 +431,7 @@ internal sealed class AppSettings
                 s.QQPlaylistName = ReadString(key, "QQPlaylistName", "");
                 s.MultiPlaylistRaw = ReadString(key, "MultiPlaylistRaw", "");
                 s.MultiPlaylistInitialized = ReadInt(key, "MultiPlaylistInitialized", 0) == 1;
-                s.PlaylistPlayMode = Math.Max(0, Math.Min(2, ReadInt(key, "PlaylistPlayMode", 0)));
+                s.PlaylistPlayMode = Math.Max(0, Math.Min(2, ReadInt(key, "PlaylistPlayMode", (int)MusicToppin.PlaylistPlayMode.TimeWeightedRandom)));
                 s.PlaylistScheduleEnabled = ReadInt(key, "PlaylistScheduleEnabled", 0) == 1;
                 s.PlaylistScheduleRaw = ReadString(key, "PlaylistScheduleRaw", "");
                 s.OutroBgPath = ReadString(key, "OutroBgPath", "");
@@ -624,6 +628,7 @@ internal sealed class AppSettings
                 WriteInt(key, "LiveToast", LiveToast ? 1 : 0);
                 WriteInt(key, "SuperChatEnabled", SuperChatEnabled ? 1 : 0);
                 WriteInt(key, "SuperChatRequest", SuperChatRequest ? 1 : 0);
+                WriteInt(key, "GiftPriorityEnabled", GiftPriorityEnabled ? 1 : 0);
                 WriteInt(key, "PlayerVolume", PlayerVolume);
                 WriteInt(key, "VideoVolume", VideoVolumePolicy.ClampSetting(VideoVolume));
                 WriteInt(key, "LoudnessNormalize", LoudnessNormalize ? 1 : 0);
