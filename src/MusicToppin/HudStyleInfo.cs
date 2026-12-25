@@ -57,6 +57,26 @@ internal static class HudStyleInfo
         return style >= 5 && style <= MaxStyle;
     }
 
+    /// <summary>样式到 HudForm 兼容标志的唯一映射，保证启动初始化与热切换一致。</summary>
+    public static void GetFlags(int style, out bool compact, out bool ring, out bool vinyl)
+    {
+        var s = Clamp(style);
+        compact = s == 1;
+        ring = s == 2;
+        vinyl = s == 4;
+    }
+
+    public static bool HasMotionBars(int style)
+    {
+        return style == 6 || style == 10 || style == 12;
+    }
+
+    public static bool ShouldLoadLocalLyrics(int style, bool overlayEnabled, bool lyricsEnabled, bool taskbarLyricsEnabled)
+    {
+        if (style == 3 || HasBuiltInLyrics(style) || taskbarLyricsEnabled) return true;
+        return lyricsEnabled && overlayEnabled && style != 1;
+    }
+
     public static bool IsExtended(int style)
     {
         return style >= 5 && style <= MaxStyle;

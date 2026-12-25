@@ -54,6 +54,22 @@ internal static class SongDurationLimit
         return true;
     }
 
+    /// <summary>队列项是否应被时长上限整首拒播（热更新续播保护 SkipDurationCheck 优先豁免）。</summary>
+    public static bool ShouldBlockQueueItem(
+        int limitMinutes,
+        bool skipDurationCheck,
+        bool isDefaultPlaylist,
+        bool isSuperChat,
+        bool isLocalTest,
+        bool applyToSuperChat,
+        bool applyToLocalTest,
+        TimeSpan duration)
+    {
+        if (skipDurationCheck) return false;
+        return ShouldEnforce(limitMinutes, isDefaultPlaylist, isSuperChat, isLocalTest, applyToSuperChat, applyToLocalTest) &&
+               IsExceeded(duration, limitMinutes);
+    }
+
     /// <summary>未知时长（&lt;= 0）不拦截，避免误杀未返回时长的曲目。</summary>
     public static bool IsExceeded(TimeSpan songDuration, int limitMinutes)
     {
@@ -66,7 +82,8 @@ internal static class SongDurationLimit
     public static string FormatDuration(TimeSpan d)
     {
         if (d < TimeSpan.Zero) d = TimeSpan.Zero;
-        var totalSeconds = (int)Math.Round(d.TotalSeconds);
+        // 向上取整：8:00.5 超过 8 分钟上限时显示 8:01，绝不出现“8:00 超过 8 分钟”的歧义
+        var totalSeconds = (int)Math.Ceiling(d.TotalSeconds);
         var h = totalSeconds / 3600;
         var m = (totalSeconds % 3600) / 60;
         var s = totalSeconds % 60;
@@ -77,7 +94,11 @@ internal static class SongDurationLimit
 
     public static string FormatRejectMessage(string title, TimeSpan songDuration, int limitMinutes)
     {
-        var name = string.IsNullOrWhiteSpace(title) ? "该曲目" : ("《" + title.Trim() + "》");
-        return name + "时长 " + FormatDuration(songDuration) + "，超过上限 " + ClampMinutes(limitMinutes) + " 分钟，已跳过";
+        var clean = (title ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        while (clean.Contains("  ")) clean = clean.Replace("  ", " ");
+        if (clean.Length == 0) clean = "该曲目";
+        if (clean.Length > 36) clean = clean.Substring(0, 36) + "…";
+        var limit = ClampMinutes(limitMinutes);
+        return "超过单曲时长上限 " + limit + " 分钟（本曲 " + FormatDuration(songDuration) + "，整首不播，自动下一首）：「" + clean + "」";
     }
 }

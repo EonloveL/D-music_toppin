@@ -64,6 +64,7 @@ internal sealed class QuickControlPanel : Form
     private readonly QuickToggleTile _tileLive;
     private readonly UiButton _copyBtn;
     private readonly StylePreviewCard[] _styleCards = new StylePreviewCard[5];
+    private readonly Label _styleLabel;
     private readonly ColorSwatch[] _swatches = new ColorSwatch[5];
 
     private readonly List<Font> _ownedFonts = new List<Font>();
@@ -271,14 +272,16 @@ internal sealed class QuickControlPanel : Form
         };
 
         // 3. 所见即所得样式快选
-        var styleLabel = new Label
+        _styleLabel = new Label
         {
             Text = "外观样式",
             ForeColor = UiTheme.TextSecondary,
             Font = OwnedFont(8.8f, FontStyle.Bold),
             Location = new Point(16, 316),
-            Size = new Size(120, 18)
+            Size = new Size(332, 18),
+            AutoEllipsis = true
         };
+        _tip.SetToolTip(_styleLabel, "下方快选前 5 款；全部 13 款样式可在托盘「样式」菜单、切换样式热键或手机遥控中选择。");
 
         for (var i = 0; i < 5; i++)
         {
@@ -409,7 +412,7 @@ internal sealed class QuickControlPanel : Form
             _tileShow, _tileLock, _tileOverlay,
             _tileLyrics, _tileGreen, _tileLive,
             _copyBtn,
-            styleLabel,
+            _styleLabel,
             colorCard,
             liveConsoleBtn, wizardBtn, moreBtn
         });
@@ -608,6 +611,11 @@ internal sealed class QuickControlPanel : Form
         for (var i = 0; i < _styleCards.Length; i++)
         {
             _styleCards[i].Selected = i == curStyle;
+        }
+        if (_styleLabel != null)
+        {
+            _styleLabel.Text = "外观样式 · 当前：" + HudStyleInfo.GetName(curStyle);
+            _styleLabel.ForeColor = HudStyleInfo.IsExtended(curStyle) ? UiTheme.Accent : UiTheme.TextSecondary;
         }
 
         var curAccent = _ctx.GetAccentArgb != null ? _ctx.GetAccentArgb() : unchecked((int)0xFFFF3B30);

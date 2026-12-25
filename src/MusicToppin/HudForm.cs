@@ -147,14 +147,19 @@ internal sealed class HudForm : Form
         {
             _lastTitle = np.Title;
             _ringReverse = np.RingReverse;
-            if (animate && np.HasSession && np.Title.Length > 0)
+            if (animate && !HudStyleInfo.IsExtended(_style) && np.HasSession && np.Title.Length > 0)
             {
                 _anim = 0f;
                 _animTimer.Start();
             }
+            else if (HudStyleInfo.IsExtended(_style) && _animTimer.Enabled)
+            {
+                _animTimer.Stop();
+                _anim = 1f;
+            }
         }
 
-        var sig = BuildSignature(np);
+        var sig = BuildSignature(np, HudStyleInfo.HasMotionBars(_style) && np.Playing);
         if (sig == _signature && _bmp != null) return;
         _signature = sig;
 
@@ -162,9 +167,10 @@ internal sealed class HudForm : Form
     }
 
     /// <summary>内容签名：包含 HasTimeline 与历史内容，避免「该重绘却没重绘」。</summary>
-    private static string BuildSignature(NowPlaying np)
+    private static string BuildSignature(NowPlaying np, bool motionBars)
     {
         var builder = new System.Text.StringBuilder();
+        builder.Append(motionBars ? ((int)(np.Position.TotalSeconds * 10)).ToString() : "0").Append('\u0001');
         builder.Append(np.HasSession ? "1" : "0").Append('\u0001')
             .Append(np.Title).Append('\u0001').Append(np.Artist)
             .Append('\u0001').Append(np.Playing ? "1" : "0")
@@ -220,11 +226,18 @@ internal sealed class HudForm : Form
     public void SetStyle(int style)
     {
         style = HudStyleInfo.Clamp(style);
-        var changed = _style != style || _compact != (style == 1) || _ring != (style == 2) || _vinyl != (style == 4);
+        bool compact, ring, vinyl;
+        HudStyleInfo.GetFlags(style, out compact, out ring, out vinyl);
+        var changed = _style != style || _compact != compact || _ring != ring || _vinyl != vinyl;
         _style = style;
-        _compact = style == 1;
-        _ring = style == 2;
-        _vinyl = style == 4;
+        _compact = compact;
+        _ring = ring;
+        _vinyl = vinyl;
+        if (HudStyleInfo.IsExtended(_style) && _animTimer.Enabled)
+        {
+            _animTimer.Stop();
+            _anim = 1f;
+        }
         if (changed) Render();
     }
 
@@ -759,6 +772,7 @@ internal sealed class HudForm : Form
         if (disposing)
         {
             _animTimer.Dispose();
+            HudStylesRenderer.ReleaseResources();
             _measureG.Dispose();
             _measureBmp.Dispose();
             if (_bmp != null) _bmp.Dispose();

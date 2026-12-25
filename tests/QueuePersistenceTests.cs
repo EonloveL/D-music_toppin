@@ -77,6 +77,38 @@ namespace MusicToppin.Tests
             TestRun.Check(withCurrent.CurrentRequest != null && withCurrent.CurrentRequest.Query == "0039MnYb0qxYhV", "队列：当前歌曲往返");
             TestRun.Check(Math.Abs(withCurrent.CurrentPositionSeconds - 42.5) < 0.01, "队列：当前播放秒数往返");
             TestRun.Check(withCurrent.Requests.Count == 3, "队列：当前歌曲不影响待播队列");
+
+            // v1.12.3 新增来源标记向后兼容：旧 7 段 item / 10 段 current 可读且默认 0/false
+            TestRun.Check(snapshot.ItemSuperChatIds.Count == 3 && snapshot.ItemSuperChatIds[0] == 0 &&
+                          snapshot.ItemLocalTestFlags.Count == 3 && !snapshot.ItemLocalTestFlags[0] &&
+                          snapshot.CurrentSuperChatId == 0 && !snapshot.CurrentIsLocalTest,
+                "队列兼容：旧格式 item/current 缺省 scId=0、localTest=false 且平行列表对齐");
+
+            var scIds = new List<long> { 900001, 0, 900003 };
+            var localFlags = new List<bool> { false, true, false };
+            var rich = QueuePersistence.Encode(requests, savedAt, current, 33.25,
+                scIds, localFlags, 900099, true);
+            var richSnap = QueuePersistence.Decode(rich);
+            TestRun.Check(richSnap != null && richSnap.ItemSuperChatIds.Count == 3 && richSnap.ItemLocalTestFlags.Count == 3 &&
+                          richSnap.ItemSuperChatIds[0] == 900001 && richSnap.ItemSuperChatIds[2] == 900003 &&
+                          richSnap.ItemLocalTestFlags[1] && !richSnap.ItemLocalTestFlags[0] &&
+                          richSnap.CurrentSuperChatId == 900099 && richSnap.CurrentIsLocalTest &&
+                          Math.Abs(richSnap.CurrentPositionSeconds - 33.25) < 0.01,
+                "队列往返：新 9 段 item（含 scId/localTest）与 12 段 current 完整还原且保留原字段");
+
+            // 混合旧行与新行、非法 scId 降级 0
+            var b64q = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("旧行"));
+            var mixed = "# MusicToppin pending queue v1\nsaved=" + savedAt.Ticks +
+                        "\nitem=" + b64q + "|0|" + b64q + "|" + b64q + "|7|0|0" +
+                        "\nitem=" + b64q + "|0|" + b64q + "|" + b64q + "|8|0|0|abc|1" +
+                        "\nitem=" + b64q + "|0|" + b64q + "|" + b64q + "|9|0|0|123|1\n";
+            var mixedSnap = QueuePersistence.Decode(mixed);
+            TestRun.Check(mixedSnap != null && mixedSnap.Requests.Count == 3 &&
+                          mixedSnap.ItemSuperChatIds.Count == 3 && mixedSnap.ItemLocalTestFlags.Count == 3 &&
+                          mixedSnap.ItemSuperChatIds[0] == 0 && !mixedSnap.ItemLocalTestFlags[0] &&
+                          mixedSnap.ItemSuperChatIds[1] == 0 && mixedSnap.ItemLocalTestFlags[1] &&
+                          mixedSnap.ItemSuperChatIds[2] == 123 && mixedSnap.ItemLocalTestFlags[2],
+                "队列兼容：同一文件混合旧 7 段/新 9 段及非法 scId 均正确解析不误删整行");
         }
     }
 }

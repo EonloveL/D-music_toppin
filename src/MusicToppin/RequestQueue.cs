@@ -46,6 +46,10 @@ internal sealed class QueueItem
     public bool IsLocalTestRequest;
     /// <summary>是否豁免黑名单检查（热更新升级恢复队列专用）。</summary>
     public bool SkipBlacklistCheck;
+    /// <summary>是否豁免时长上限检查（热更新恢复升级瞬间正在播的歌曲专用，保证断点续播不被新设上限打断）。</summary>
+    public bool SkipDurationCheck;
+    /// <summary>本次入队是否写入了冷却时间戳（内部用于拒绝时精确回滚）。</summary>
+    internal bool CountsCooldown;
 
     /// <summary>队列列表显示的平台：已解析用实际平台，未解析按请求前缀推断。</summary>
     public string Platform
@@ -253,7 +257,7 @@ internal sealed class RequestQueue
             return Reject(QueueRejectReason.Full, "队列已满（" + limit + " 首）");
         }
 
-        var item = new QueueItem { Request = request };
+        var item = new QueueItem { Request = request, AddedAtUtc = now, CountsCooldown = !ignoreLimits };
         _items.Add(item);
 
         if (!ignoreLimits)
@@ -309,6 +313,55 @@ internal sealed class RequestQueue
         CurrentSinceUtc = DateTime.UtcNow;
         RaiseChanged();
         return true;
+    }
+
+    /// <summary>
+    /// 时长上限等原因拒绝一个已入队（可能正在 Current 或仍在待播列表）的项：
+    /// 移出队列并仅在冷却时间戳仍属于本次入队时回滚冷却，避免误清后续新点歌的冷却；不占黑名单/历史/每人配额。
+    /// </summary>
+    public bool ReleaseRejectedItem(QueueItem item)
+    {
+        if (item == null) return false;
+        var changed = false;
+
+        for (var i = _items.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(_items[i], item))
+            {
+                _items.RemoveAt(i);
+                changed = true;
+            }
+        }
+
+        if (ReferenceEquals(Current, item))
+        {
+            Current = null;
+            CurrentSinceUtc = null;
+            changed = true;
+        }
+
+        if (item.CountsCooldown && item.Request != null)
+        {
+            var key = item.Request.DedupeKey;
+            DateTime seen;
+            if (!string.IsNullOrEmpty(key) && _songSeenUtc.TryGetValue(key, out seen) && seen == item.AddedAtUtc)
+            {
+                _songSeenUtc.Remove(key);
+                changed = true;
+            }
+
+            var userKey = UserKey(item.Request);
+            DateTime ulast;
+            if (userKey.Length > 0 && _userLastUtc.TryGetValue(userKey, out ulast) && ulast == item.AddedAtUtc)
+            {
+                _userLastUtc.Remove(userKey);
+                changed = true;
+            }
+        }
+
+        item.CountsCooldown = false;
+        if (changed) RaiseChanged();
+        return changed;
     }
 
     /// <summary>按队列序号（1 起，和托盘列表一致）移除还没轮到的歌；成功返回被移除的项。</summary>

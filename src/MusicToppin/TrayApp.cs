@@ -71,6 +71,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private readonly ToolStripMenuItem _itemOverwatch;
     private readonly ToolStripMenuItem _itemVinyl;
     private readonly ToolStripMenuItem[] _extStyleItems = new ToolStripMenuItem[HudStyleInfo.StyleCount];
+    private bool _extStyleTipShown;
     private ToolStripMenuItem _itemSafeMedia;
     private ToolStripMenuItem _itemTaskbarLyrics;
     private ToolStripMenuItem _taskbarLyricsMenu;
@@ -149,9 +150,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _hud = new HudForm();
         UiToast.InvokeTarget = _hud;
         _themeBroadcastWindow = new ThemeBroadcastWindow(OnSystemThemeBroadcast);
-        _hud.SetCompact(_settings.Compact && _settings.Style == 1);
-        _hud.SetRing(_settings.Ring || _settings.Style == 2);
-        _hud.SetVinyl(_settings.Style == 4);
+        // 0–12 统一样式初始化：保证重启后桌面浮窗、菜单勾选与浏览器源一致
+        _hud.SetStyle(_settings.Style);
         if (_settings.Style == 4 && string.IsNullOrEmpty(_settings.Anchor) && _settings.X < 0 && _settings.Y < 0)
         {
             _settings.Anchor = "top";
@@ -374,7 +374,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         controlsMenu.DropDownItems.Add(new ToolStripSeparator());
         _volumeMenu = BuildVolumeMenu();
         controlsMenu.DropDownItems.Add(_volumeMenu);
-        _itemLoudnessNormalize = new ToolStripMenuItem("响度均衡（自动平衡音量）", null, (_, _) => ToggleLoudnessNormalize()) { Checked = _settings.LoudnessNormalize };
+        _itemLoudnessNormalize = new ToolStripMenuItem("响度均衡（动态压限平滑音量）", null, (_, _) => ToggleLoudnessNormalize()) { Checked = _settings.LoudnessNormalize };
         controlsMenu.DropDownItems.Add(_itemLoudnessNormalize);
         controlsMenu.DropDownItems.Add(BuildVideoAudioMenu());
         controlsMenu.DropDownItems.Add(BuildVideoQualityMenu());
@@ -1604,15 +1604,26 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         var requests = new System.Collections.Generic.List<SongRequest>();
-        // 只保存还没播的待播队列：队列满 20 首时不会丢掉任何一首；
-        // 正在播的那首已经播了一部分，不跨重启恢复
+        var itemScIds = new System.Collections.Generic.List<long>();
+        var itemLocalFlags = new System.Collections.Generic.List<bool>();
+        // 只保存还没播的待播队列：队列满 20 首时不会丢掉任何一首
         foreach (var item in _queue.Items)
         {
-            if (item != null && item.Request != null) requests.Add(item.Request);
+            if (item != null && item.Request != null)
+            {
+                requests.Add(item.Request);
+                itemScIds.Add(item.SourceSuperChatId);
+                itemLocalFlags.Add(item.IsLocalTestRequest);
+            }
         }
         var current = BuildResumeRequest();
+        var currentQueueItem = _currentOwnEntry != null && _currentOwnEntry.Kind == OwnKind.Queue
+            ? _currentOwnEntry.QueueItem
+            : null;
+        var currentScId = currentQueueItem != null ? currentQueueItem.SourceSuperChatId : 0;
+        var currentLocalFlag = currentQueueItem != null && currentQueueItem.IsLocalTestRequest;
         var position = HasOwnPlayback && _latest.HasSession ? Math.Max(0, _latest.Position.TotalSeconds) : 0;
-        var saved = QueuePersistence.Save(requests, current, position);
+        var saved = QueuePersistence.Save(requests, current, position, itemScIds, itemLocalFlags, currentScId, currentLocalFlag);
         Logger.Write("update queue " + (saved ? "saved: " : "save failed: ") + requests.Count + " pending" +
                      (current == null ? "" : " + current " + current.Query + " @" + position.ToString("0.0") + "s"));
         if (!saved) ShowOverlayToast("点歌队列保存失败，更新后可能无法恢复待播歌曲");
@@ -1650,18 +1661,24 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (currentResult.Accepted)
             {
                 currentResult.Item.SkipBlacklistCheck = true; // 升级恢复队列按需求 4.3 不受黑名单拦截
+                currentResult.Item.SkipDurationCheck = true; // 保住升级瞬间正在播的歌续播，不被时长上限中途打断
+                currentResult.Item.SourceSuperChatId = snapshot.CurrentSuperChatId;
+                currentResult.Item.IsLocalTestRequest = snapshot.CurrentIsLocalTest;
                 restored++;
                 _resumeSeekSeconds = Math.Max(0, snapshot.CurrentPositionSeconds);
             }
         }
 
-        foreach (var request in snapshot.Requests)
+        for (var i = 0; i < snapshot.Requests.Count; i++)
         {
+            var request = snapshot.Requests[i];
             if (request == null || string.IsNullOrWhiteSpace(request.Query)) continue;
             var result = _queue.Enqueue(request, ignoreLimits: true, ignoreRequesterLimit: true);
             if (result.Accepted)
             {
                 result.Item.SkipBlacklistCheck = true; // 升级恢复队列豁免黑名单
+                result.Item.SourceSuperChatId = i < snapshot.ItemSuperChatIds.Count ? snapshot.ItemSuperChatIds[i] : 0;
+                result.Item.IsLocalTestRequest = i < snapshot.ItemLocalTestFlags.Count && snapshot.ItemLocalTestFlags[i];
                 restored++;
             }
         }
@@ -1735,8 +1752,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         var generation = 0;
         try
         {
-            // 单播放：手动点播前先停掉队列/默认歌单/视频里正在放的那首
-            if (HasOwnPlayback) StopOwnPlayback();
+            // 单播放：先解析并过时长上限，确认放行后再停掉旧曲（拒绝时当前播放不中断）
+            var hadOwnPlayback = HasOwnPlayback;
             _manualPlaybackPending = true;
             _forwardOwn.Clear();
             _ringReverseOnce = false;
@@ -1752,6 +1769,21 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 return;
             }
 
+            if (SongDurationLimit.ShouldEnforce(
+                    _settings.MaxSongDurationMinutes,
+                    isDefaultPlaylist: false,
+                    isSuperChat: false,
+                    isLocalTest: true, // 主播手动 BV / --play-bv 按「本地测试/遥控」开关口径
+                    applyToSuperChat: _settings.MaxDurationApplyToSuperChat,
+                    applyToLocalTest: _settings.MaxDurationApplyToLocalTest) &&
+                SongDurationLimit.IsExceeded(song.Duration, _settings.MaxSongDurationMinutes))
+            {
+                var manualDurMsg = SongDurationLimit.FormatRejectMessage(song.Title, song.Duration, _settings.MaxSongDurationMinutes);
+                NotifyManualDurationBlocked(manualDurMsg);
+                return;
+            }
+
+            if (hadOwnPlayback) StopOwnPlayback();
             _activeSong = song;
             _videoBvid = bvid;
             var videoClientActive = HasActiveVideoClientNow();
@@ -2104,8 +2136,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (string.Equals(song.SourceLabel, "本地", StringComparison.Ordinal) || !string.IsNullOrEmpty(song.LocalPath))
         {
-            var localWanted = _settings.Style == 3 || _settings.TaskbarLyricsEnabled ||
-                              (_settings.LyricsEnabled && _settings.Overlay && _settings.Style != 1);
+            var localWanted = HudStyleInfo.ShouldLoadLocalLyrics(
+                _settings.Style, _settings.Overlay, _settings.LyricsEnabled, _settings.TaskbarLyricsEnabled);
             if (!localWanted)
             {
                 LyricsService.Clear();
@@ -3694,13 +3726,23 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void ToggleLoudnessNormalize()
     {
-        _settings.LoudnessNormalize = !_settings.LoudnessNormalize;
+        var next = !_settings.LoudnessNormalize;
+        _settings.LoudnessNormalize = next;
         _settings.Save();
+        if (!_settings.VerifyLoudnessNormalizeSettingSaved())
+        {
+            _settings.LoudnessNormalize = !next;
+            if (_itemLoudnessNormalize != null) _itemLoudnessNormalize.Checked = _settings.LoudnessNormalize;
+            if (_player != null) _ = _player.SetLoudnessNormalizeAsync(_settings.LoudnessNormalize);
+            ShowToast("响度均衡设置保存失败（未写入注册表），已恢复原状态", 3400, true);
+            return;
+        }
+
         if (_itemLoudnessNormalize != null) _itemLoudnessNormalize.Checked = _settings.LoudnessNormalize;
         if (_player != null) _ = _player.SetLoudnessNormalizeAsync(_settings.LoudnessNormalize);
         ShowToast(_settings.LoudnessNormalize
-            ? "已开启响度均衡（下首起生效动态压限）"
-            : "已关闭响度均衡");
+            ? "已开启响度均衡（下首/重播起动态压限平滑音量）"
+            : "已关闭响度均衡（下首/重播起恢复原始音量）", 3000);
     }
 
     private void ToggleVideoRequest()
@@ -4549,18 +4591,26 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             presetItems.Add((minutes, item));
         }
 
-        var customItem = new ToolStripMenuItem("自定义上限（1–" + SongDurationLimit.MaxCustomMinutes + " 分钟）…", null, (_, _) => ShowCustomDurationDialog());
+        var customItem = new ToolStripMenuItem("自定义上限（0=不限，1–" + SongDurationLimit.MaxCustomMinutes + " 分钟）…", null, (_, _) => ShowCustomDurationDialog());
         var scItem = new ToolStripMenuItem("付费留言（SC）也受时长上限限制", null);
         scItem.Click += (_, _) =>
         {
             _settings.MaxDurationApplyToSuperChat = !_settings.MaxDurationApplyToSuperChat;
             _settings.Save();
+            scItem.Checked = _settings.MaxDurationApplyToSuperChat;
+            ShowToast(_settings.MaxDurationApplyToSuperChat
+                ? "付费留言（SC）点歌将按上限拦截（整首不播）"
+                : "付费留言（SC）点歌已豁免时长上限", 2600);
         };
-        var localTestItem = new ToolStripMenuItem("本地测试/遥控点歌也受时长上限限制", null);
+        var localTestItem = new ToolStripMenuItem("本地测试/遥控/手动 BV 也受时长上限限制", null);
         localTestItem.Click += (_, _) =>
         {
             _settings.MaxDurationApplyToLocalTest = !_settings.MaxDurationApplyToLocalTest;
             _settings.Save();
+            localTestItem.Checked = _settings.MaxDurationApplyToLocalTest;
+            ShowToast(_settings.MaxDurationApplyToLocalTest
+                ? "本地测试/遥控/手动 BV 将按上限拦截（整首不播）"
+                : "本地测试/遥控/手动 BV 已豁免时长上限", 2600);
         };
 
         menu.DropDownItems.Add(customItem);
@@ -4568,7 +4618,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         menu.DropDownItems.Add(scItem);
         menu.DropDownItems.Add(localTestItem);
 
-        menu.DropDownOpening += (_, _) =>
+        Action syncMenuState = () =>
         {
             var cur = SongDurationLimit.ClampMinutes(_settings.MaxSongDurationMinutes);
             var matchedPreset = false;
@@ -4581,10 +4631,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             customItem.Checked = cur > 0 && !matchedPreset;
             customItem.Text = cur > 0 && !matchedPreset
                 ? "自定义上限（当前 " + cur + " 分钟）…"
-                : "自定义上限（1–" + SongDurationLimit.MaxCustomMinutes + " 分钟）…";
+                : "自定义上限（0=不限，1–" + SongDurationLimit.MaxCustomMinutes + " 分钟）…";
             scItem.Checked = _settings.MaxDurationApplyToSuperChat;
             localTestItem.Checked = _settings.MaxDurationApplyToLocalTest;
+            menu.Text = cur <= 0 ? "单曲时长上限：不限制" : ("单曲时长上限：" + cur + " 分钟");
         };
+        syncMenuState();
+        menu.DropDownOpening += (_, _) => syncMenuState();
         return menu;
     }
 
@@ -4602,7 +4655,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         UpdateDurationLimitMenuText();
         ShowToast(_settings.MaxSongDurationMinutes <= 0
             ? "单曲时长上限已关闭（不限制）"
-            : "单曲时长上限已设为 " + _settings.MaxSongDurationMinutes + " 分钟");
+            : "单曲时长上限已设为 " + _settings.MaxSongDurationMinutes + " 分钟（超过整首不播，在播不追溯）", 3200);
     }
 
     private void ShowCustomDurationDialog()
@@ -4610,22 +4663,25 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         using var form = new Form
         {
             Text = "自定义单曲时长上限",
-            StartPosition = FormStartPosition.CenterScreen,
+            StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
             ShowInTaskbar = false,
-            ClientSize = new Size(360, 176)
+            AutoScaleMode = AutoScaleMode.Dpi,
+            AutoScaleDimensions = new SizeF(96F, 96F),
+            ClientSize = new Size(420, 238)
         };
         UiTheme.ApplyForm(form);
 
         var hint = new Label
         {
-            Text = "输入允许点歌的最大单曲时长（分钟）：\n0 = 不限制，自定义范围 1–" + SongDurationLimit.MaxCustomMinutes + " 分钟（未知时长不拦截）。",
+            Text = "允许点歌的最大单曲时长（分钟）：超过上限整首不播、自动跳下一条；\n正在播放的歌曲不追溯，已在队列中的歌曲轮到起播前终检。\n0 = 不限制，自定义 1–" + SongDurationLimit.MaxCustomMinutes + " 分钟（未知时长不拦截）。",
             ForeColor = UiTheme.TextSecondary,
             BackColor = Color.Transparent,
-            Location = new Point(16, 16),
-            Size = new Size(328, 38)
+            Location = new Point(18, 16),
+            Size = new Size(384, 58),
+            AutoSize = false
         };
 
         var input = new TextBox
@@ -4635,20 +4691,21 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             BackColor = UiTheme.SurfaceAlt,
             ForeColor = UiTheme.TextPrimary
         };
-        var inputWrap = UiTheme.WrapInput(input, new Point(16, 62), 328, 30);
+        var inputWrap = UiTheme.WrapInput(input, new Point(18, 82), 384, 30);
 
         var errLbl = new Label
         {
             Text = "",
             ForeColor = UiTheme.Danger,
             BackColor = Color.Transparent,
-            Location = new Point(16, 98),
-            Size = new Size(328, 22),
-            AutoEllipsis = true
+            Location = new Point(18, 120),
+            Size = new Size(384, 44),
+            AutoSize = false,
+            AutoEllipsis = false
         };
 
-        var okBtn = UiTheme.MakeButton("保存", UiButtonKind.Primary, new Size(88, 30), new Point(160, 128));
-        var cancelBtn = UiTheme.MakeButton("取消", UiButtonKind.Secondary, new Size(88, 30), new Point(256, 128));
+        var okBtn = UiTheme.MakeButton("保存", UiButtonKind.Primary, new Size(92, 32), new Point(218, 188));
+        var cancelBtn = UiTheme.MakeButton("取消", UiButtonKind.Secondary, new Size(92, 32), new Point(310, 188));
         okBtn.Click += (_, _) =>
         {
             int mins;
@@ -4669,7 +4726,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         form.AcceptButton = okBtn;
         form.CancelButton = cancelBtn;
         form.Controls.AddRange(new Control[] { hint, inputWrap, errLbl, okBtn, cancelBtn });
-        form.ShowDialog();
+        var owner = _hud != null && !_hud.IsDisposed ? _hud : null;
+        form.ShowDialog(owner);
     }
 
     private string CurrentBlacklistCandidateTitle()
@@ -6333,22 +6391,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             return;
         }
 
-        // 单曲时长上限校验（默认歌单永不拦截；SC / 本地测试与遥控按开关控制）
-        if (SongDurationLimit.ShouldEnforce(
-                _settings.MaxSongDurationMinutes,
-                isDefaultPlaylist: false,
-                isSuperChat: item.SourceSuperChatId != 0,
-                isLocalTest: item.IsLocalTestRequest,
-                applyToSuperChat: _settings.MaxDurationApplyToSuperChat,
-                applyToLocalTest: _settings.MaxDurationApplyToLocalTest) &&
-            SongDurationLimit.IsExceeded(song.Duration, _settings.MaxSongDurationMinutes))
+        // 单曲时长上限起播前终检（默认歌单不走队列；SC / 本地测试与遥控按开关控制，整首不播不追溯在播）
+        if (IsQueueItemDurationBlocked(item, song.Duration))
         {
-            var msg = SongDurationLimit.FormatRejectMessage(song.Title, song.Duration, _settings.MaxSongDurationMinutes);
-            _lastRequestResult = msg;
-            Logger.Write("queue skip duration: " + msg);
-            ShowOverlayToast(msg);
+            HandleDurationRejectedQueueItem(item, song.Duration, "preplay");
             _resumeSeekSeconds = 0;
-            _queue.ClearCurrent();
+            _queue.ReleaseRejectedItem(item);
             _playingFromQueue = false;
             UpdateQueueMenu();
             ContinuePlayback();
@@ -6424,6 +6472,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             await EnsurePlayer().PlayAsync(song);
             if (generation != _playGeneration) return;
             await ApplyResumeSeekAsync(song);
+            item.SkipDurationCheck = false; // 热更新续播保护只用一次，后续重播/回退恢复正常口径
             if (_currentOwnEntry != null) _currentOwnEntry.Started = true;
             _ownPlayedCount++;
             PushOwnState(song, new PlaybackState { Playing = true, Duration = song.Duration });
@@ -6475,6 +6524,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         string previewTitle = null, previewArtist = null, previewLabel = null, previewId = "";
         var previewDuration = TimeSpan.Zero;
+        var previewIsExactLocal = false;
         if (!item.Resolved)
         {
             try
@@ -6487,6 +6537,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                     previewLabel = preview.SourceLabel;
                     previewId = preview.TrackId ?? "";
                     previewDuration = preview.Duration;
+                    previewIsExactLocal = !string.IsNullOrEmpty(preview.LocalPath);
                 }
             }
             catch (Exception ex)
@@ -6518,31 +6569,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 }
             }
 
-            // 预览阶段提前拦截精确匹配（ID / BV）的超长曲目，避免观众排队干等
-            if (!item.Resolved && item.Request != null && (item.Request.IsId || item.Request.IsVideo) &&
+            // 预览阶段提前拦截精确匹配的时长超限（网易云精确 ID / BV 轻量预览 / 本地文件头时长；普通在线关键词候选可能漂移留给起播前终检）
+            if (!item.Resolved && item.Request != null &&
+                (item.Request.IsId || item.Request.IsVideo || previewIsExactLocal) &&
                 previewDuration > TimeSpan.Zero && !ReferenceEquals(_queue.Current, item) &&
-                SongDurationLimit.ShouldEnforce(
-                    _settings.MaxSongDurationMinutes,
-                    isDefaultPlaylist: false,
-                    isSuperChat: item.SourceSuperChatId != 0,
-                    isLocalTest: item.IsLocalTestRequest,
-                    applyToSuperChat: _settings.MaxDurationApplyToSuperChat,
-                    applyToLocalTest: _settings.MaxDurationApplyToLocalTest) &&
-                SongDurationLimit.IsExceeded(previewDuration, _settings.MaxSongDurationMinutes))
+                IsQueueItemDurationBlocked(item, previewDuration))
             {
                 var pos = FindPendingPosition(item);
                 if (pos > 0)
                 {
-                    _queue.RemoveAt(pos);
-                    var msg = SongDurationLimit.FormatRejectMessage(
-                        string.IsNullOrWhiteSpace(previewTitle) ? item.DisplayName : previewTitle,
-                        previewDuration,
-                        _settings.MaxSongDurationMinutes);
-                    _requestResultEpoch++;
-                    _lastRequestResult = msg;
-                    Logger.Write("queue skip duration preview: " + msg);
-                    ShowOverlayToast(msg);
-                    UpdateQueueMenu();
+                    if (!string.IsNullOrWhiteSpace(previewTitle)) item.Title = previewTitle;
+                    _queue.ReleaseRejectedItem(item);
+                    HandleDurationRejectedQueueItem(item, previewDuration, "preview");
+                    if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Reload();
                     return;
                 }
             }
@@ -6575,6 +6614,80 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _lastRequestResult = text;
             ShowOverlayToast(text);
         }, null);
+    }
+
+    private bool IsQueueItemDurationBlocked(QueueItem item, TimeSpan duration)
+    {
+        if (item == null) return false;
+        return SongDurationLimit.ShouldBlockQueueItem(
+            _settings.MaxSongDurationMinutes,
+            item.SkipDurationCheck,
+            isDefaultPlaylist: false,
+            isSuperChat: item.SourceSuperChatId != 0,
+            isLocalTest: item.IsLocalTestRequest,
+            applyToSuperChat: _settings.MaxDurationApplyToSuperChat,
+            applyToLocalTest: _settings.MaxDurationApplyToLocalTest,
+            duration: duration);
+    }
+
+    private void HandleDurationRejectedQueueItem(QueueItem item, TimeSpan duration, string sourceTag)
+    {
+        var title = item != null && !string.IsNullOrWhiteSpace(item.Title)
+            ? item.Title
+            : (item != null ? item.DisplayName : "");
+        var msg = SongDurationLimit.FormatRejectMessage(title, duration, _settings.MaxSongDurationMinutes);
+
+        if (item != null && item.SourceSuperChatId != 0)
+        {
+            foreach (var sc in _superChats)
+            {
+                if (sc != null && sc.RemoteId == item.SourceSuperChatId)
+                {
+                    sc.Pinned = false;
+                    sc.Song = "";
+                }
+            }
+        }
+
+        ++_requestResultEpoch;
+        _lastRequestResult = msg;
+        Logger.Write("duration reject " + sourceTag + ": " + msg);
+        ShowOverlayToast(msg);
+        RefreshOverlaySnapshot();
+        UpdateQueueMenu();
+    }
+
+    private bool ShouldBlockHistoryDuration(OwnHistoryEntry entry, TimeSpan duration, out string msg)
+    {
+        msg = "";
+        if (entry == null || entry.Song == null) return false;
+        var qi = entry.QueueItem;
+        if (qi != null && qi.SkipDurationCheck) return false;
+        var isDefault = entry.Kind == OwnKind.DefaultPlaylist;
+        var isSc = qi != null && qi.SourceSuperChatId != 0;
+        var isLocalTest = qi != null ? qi.IsLocalTestRequest : entry.Kind == OwnKind.Bilibili;
+        if (!SongDurationLimit.ShouldEnforce(
+                _settings.MaxSongDurationMinutes,
+                isDefault,
+                isSc,
+                isLocalTest,
+                _settings.MaxDurationApplyToSuperChat,
+                _settings.MaxDurationApplyToLocalTest))
+        {
+            return false;
+        }
+        if (!SongDurationLimit.IsExceeded(duration, _settings.MaxSongDurationMinutes)) return false;
+        msg = SongDurationLimit.FormatRejectMessage(entry.Song.Title, duration, _settings.MaxSongDurationMinutes);
+        return true;
+    }
+
+    private void NotifyManualDurationBlocked(string msg)
+    {
+        ++_requestResultEpoch;
+        _lastRequestResult = msg;
+        Logger.Write("duration reject manual/history: " + msg);
+        ShowOverlayToast(msg);
+        ShowToast(msg, 4200, true);
     }
 
     private async Task<ResolvedSong> ResolveQueuedSongAsync(QueueItem item)
@@ -6621,6 +6734,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             Position = np.Position.TotalSeconds,
             Duration = np.Duration.TotalSeconds,
             HasTimeline = np.HasTimeline && np.Duration > TimeSpan.Zero,
+            TimelineEstimated = np.TimelineEstimated,
             PrevTitle = np.PrevTitles != null && np.PrevTitles.Length > 0 ? (np.PrevTitles[0] ?? "") : "",
             PrevArtist = np.PrevArtists != null && np.PrevArtists.Length > 0 ? (np.PrevArtists[0] ?? "") : "",
             Accent = ToHex(theme.Accent),
@@ -6630,6 +6744,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             NextTitle = np.NextTitle ?? "",
             NextArtist = np.NextArtist ?? "",
             QueueCount = np.QueueCount,
+            PlayedCount = np.PlayedCount,
             PendingQueueCount = _queue.Count,
             QueueListEnabled = _settings.QueueListEnabled,
             QueueListCorner = _settings.QueueListCorner ?? "tr",
@@ -6753,8 +6868,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         try { Clipboard.SetText(url); } catch { }
 
         var sizeHint = _settings.Style == 3
-            ? "守望先锋模式：全屏源宽 1920 高 1080；紧凑源宽 900 高 320（调过圆环对位用 900×390）"
-            : "宽 400 高 320";
+            ? "守望先锋模式：全屏源宽 1920 高 1080；紧凑源宽 900 高 320（默认居中偏位宽 900 高 390）"
+            : (HudStyleInfo.IsExtended(_settings.Style)
+                ? "纯卡片建议宽 480 高 240；需同屏 SC/点歌列表建议宽 1920 高 1080（避免小源遮挡）"
+                : "宽 400 高 320");
         var tail = _settings.Style == 3
             ? "守望先锋模式：桌面浮窗已自动隐藏，用这个浏览器源显示即可。"
             : "现在可以关掉桌面浮窗，观众仍能看到。";
@@ -8024,6 +8141,14 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             UpdateOwnCover(_activeSong);
         }
 
+        if (HudStyleInfo.IsExtended(style) && !_extStyleTipShown)
+        {
+            _extStyleTipShown = true;
+            _tray.ShowBalloonTip(6000, "Music Toppin",
+                HudStyleInfo.GetName(style) + " 已切换（桌面直接显示）。浏览器源请开启「直播叠加层」：纯卡片源建议 480×240，需同屏 SC/点歌列表建议 1920×1080；本系列使用内置配色（配色/透明度菜单不改其底色），歌词开关/位置/锁定均有效。",
+                ToolTipIcon.Info);
+        }
+
         if (style == 4)
         {
             // 黑胶卡片是桌面浮窗样式：默认放在屏幕上方，可拖动；同时叠加层页面也能显示同一个卡片
@@ -8420,6 +8545,13 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (_ownHistory.Count == 0) return false;
 
         var entry = _ownHistory[_ownHistory.Count - 1];
+        string historyDurMsg;
+        if (entry != null && ShouldBlockHistoryDuration(entry, entry.Song != null ? entry.Song.Duration : TimeSpan.Zero, out historyDurMsg))
+        {
+            // 历史超长：保留当前正在播放的歌曲与历史位置，只提示不切换（返回 true 防止外层回退成重播当前曲）
+            NotifyManualDurationBlocked(historyDurMsg);
+            return true;
+        }
         _ownHistory.RemoveAt(_ownHistory.Count - 1);
 
         // 当前这首留作「下一首」的前进目标
@@ -8444,6 +8576,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         if (_forwardOwn.Count == 0) return false;
 
         var entry = _forwardOwn[_forwardOwn.Count - 1];
+        string forwardDurMsg;
+        if (entry != null && ShouldBlockHistoryDuration(entry, entry.Song != null ? entry.Song.Duration : TimeSpan.Zero, out forwardDurMsg))
+        {
+            NotifyManualDurationBlocked(forwardDurMsg);
+            return true;
+        }
         _forwardOwn.RemoveAt(_forwardOwn.Count - 1);
         return await PlayOwnHistoryEntryAsync(entry, goingBack: false);
     }
@@ -8528,6 +8666,17 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _ringReverseOnce = false;
             StopOwnPlayback();
             LiveNotify("Music Toppin", "这首歌暂时放不了", ToolTipIcon.Warning);
+            return true;
+        }
+
+        if (ShouldBlockHistoryDuration(entry, entry.Song.Duration, out string freshDurMsg))
+        {
+            // 历史缓存时长原本未知、重解析后才发现超限时也不起播（安全收尾并尝试后续队列/默认歌单）
+            NotifyManualDurationBlocked(freshDurMsg);
+            if (entry.Kind == OwnKind.Queue) _queue.ClearCurrent();
+            _playingFromQueue = false;
+            StopOwnPlayback(keepDisplayed: true);
+            ContinuePlayback();
             return true;
         }
 
@@ -8792,6 +8941,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _settings.Y = _hud.Top;
             _settings.Save();
             _hud.Dispose();
+            HudStylesRenderer.ReleaseResources();
         }
         catch (Exception ex)
         {

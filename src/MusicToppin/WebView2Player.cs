@@ -36,54 +36,104 @@ internal sealed class AudioOutputDevice
 /// </summary>
 internal sealed class WebView2Player : IDisposable
 {
-    private const string Html =
-        "<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0;background:#000'>" +
-        "<audio id='a' preload='auto'></audio>" +
-        "<script>" +
-        "var __normOn=false,__ctx=null,__src=null,__comp=null,__gain=null,__graphMode='';" +
-        "function __isSameOrigin(u){try{if(!u)return false;var p=new URL(u,location.href);return p.origin===location.origin;}catch(e){return false;}}" +
-        "function __ensureGraph(a){" +
-        "if(__ctx)return true;" +
-        "try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;" +
-        "__ctx=new AC();__src=__ctx.createMediaElementSource(a);" +
-        "__comp=__ctx.createDynamicsCompressor();" +
-        "__comp.threshold.value=-22;__comp.knee.value=24;__comp.ratio.value=6;__comp.attack.value=0.005;__comp.release.value=0.20;" +
-        "__gain=__ctx.createGain();__gain.gain.value=1.35;" +
-        "if(window.__lastSink&&__ctx.setSinkId){__ctx.setSinkId(window.__lastSink).catch(function(){});}" +
-        "return true;}catch(e){__ctx=null;__src=null;__comp=null;__gain=null;return false;}}" +
-        "function __routeGraph(on){" +
-        "if(!__src||!__ctx)return;" +
-        "try{__src.disconnect();}catch(e){}" +
-        "try{__comp.disconnect();}catch(e){}" +
-        "try{__gain.disconnect();}catch(e){}" +
-        "if(on){__src.connect(__comp);__comp.connect(__gain);__gain.connect(__ctx.destination);__graphMode='norm';}" +
-        "else{__src.connect(__ctx.destination);__graphMode='bypass';}" +
-        "try{if(__ctx.state==='suspended')__ctx.resume().catch(function(){});}catch(e){}}" +
-        "function setLoudnessNormalize(on){" +
-        "__normOn=!!on;var a=document.getElementById('a');" +
-        "if(__ctx){__routeGraph(__normOn);return;}" +
-        "if(__normOn&&a&&__isSameOrigin(a.src)){if(__ensureGraph(a))__routeGraph(true);}}" +
-        "function playAudio(u,useNorm){" +
-        "window.__playError=0;var a=document.getElementById('a');" +
-        "if(typeof useNorm==='boolean')__normOn=useNorm;" +
-        "if(__ctx){__routeGraph(__normOn&&__isSameOrigin(u));}" +
-        "else if(__normOn&&__isSameOrigin(u)){if(__ensureGraph(a))__routeGraph(true);}" +
-        "a.src=u;var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}" +
-        "function pauseAudio(){var a=document.getElementById('a');try{a.pause();}catch(e){}}" +
-        "function resumeAudio(){window.__playError=0;var a=document.getElementById('a');try{if(__ctx&&__ctx.state==='suspended')__ctx.resume().catch(function(){});var p=a.play();if(p&&p.catch)p.catch(function(){window.__playError=1;});}catch(e){}}" +
-        "function stopAudio(){var a=document.getElementById('a');a.pause();a.removeAttribute('src');a.load();}" +
-        "function seekTo(t){var a=document.getElementById('a');try{a.currentTime=t;}catch(e){}}" +
-        "function setVolume(v){var a=document.getElementById('a');try{a.volume=Math.max(0,Math.min(1,v));}catch(e){}}" +
-        "function setSink(id){window.__sinkErr='';window.__lastSink=id||'default';var a=document.getElementById('a');if(!a.setSinkId){window.__sinkErr='unsupported';return;}" +
-        "a.setSinkId(window.__lastSink).then(function(){window.__sinkErr='';}).catch(function(e){window.__sinkErr=String(e);});" +
-        "if(__ctx&&__ctx.setSinkId){__ctx.setSinkId(window.__lastSink).catch(function(){});}}" +
-        "function listSinks(){window.__sinkList='';if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){window.__sinkList='unsupported';return;}" +
-        "navigator.mediaDevices.enumerateDevices().then(function(ds){var out=[];for(var i=0;i<ds.length;i++){var d=ds[i];" +
-        "if(d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications')" +
-        "out.push({id:d.deviceId,name:d.label||('设备 '+(out.length+1))});}window.__sinkList=JSON.stringify(out);})" +
-        ".catch(function(e){window.__sinkList='ERR:'+e;});}" +
-        "function getState(){var a=document.getElementById('a');return JSON.stringify({t:a.currentTime||0,d:a.duration||0,p:a.paused,e:(a.error?a.error.code:(window.__playError?1:0)),ended:a.ended});}" +
-        "</script></body></html>";
+    private const string Html = @"<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0;background:#000'>
+<audio id='a' preload='auto'></audio>
+<audio id='normA' preload='auto'></audio>
+<script>
+var __ctx=null,__src=null,__comp=null,__trim=null,__lim=null,__master=null,__normEl=null;
+var __activeId='a',__lastVol=0.6,__lastSink='',__sinkDone=true,__sinkErr='',__sinkToken=0,__playSeq=0,__playError=0;
+function __el(id){return document.getElementById(id);}
+function __active(){return __el(__activeId)||__el('a');}
+function __isSameOrigin(u){try{if(!u)return false;var p=new URL(u,location.href);return p.origin===location.origin;}catch(e){return false;}}
+function __newNormAudio(){
+  var old=__el('normA');
+  var n=document.createElement('audio'); n.id='normA'; n.preload='auto'; n.volume=1;
+  if(old&&old.parentNode){old.parentNode.replaceChild(n,old);}else{document.body.appendChild(n);}
+  try{if(old){old.pause();old.removeAttribute('src');old.load();}}catch(e){}
+  __normEl=n;
+  return n;
+}
+function __ensureGraph(){
+  if(__ctx&&__src&&__master)return true;
+  var n=__el('normA'); if(!n)n=__newNormAudio();
+  __normEl=n; __normEl.volume=1;
+  var ctx=null;
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext; if(!AC)return false;
+    ctx=new AC();
+    var src=ctx.createMediaElementSource(n);
+    var comp=ctx.createDynamicsCompressor();
+    comp.threshold.value=-18; comp.knee.value=18; comp.ratio.value=4; comp.attack.value=0.006; comp.release.value=0.22;
+    var trim=ctx.createGain(); trim.gain.value=0.8;
+    var lim=ctx.createWaveShaper();
+    var curve=new Float32Array(2049), T=0.55, C=0.85;
+    for(var i=0;i<curve.length;i++){
+      var x=(i/(curve.length-1))*4-2, ax=Math.abs(x), sg=x<0?-1:1;
+      curve[i]=ax<=T?x:sg*(T+(C-T)*(1-Math.exp(-(ax-T)/(C-T))));
+    }
+    lim.curve=curve; lim.oversample='none';
+    var master=ctx.createGain(); master.gain.value=__lastVol;
+    src.connect(comp); comp.connect(trim); trim.connect(lim); lim.connect(master); master.connect(ctx.destination);
+    __ctx=ctx; __src=src; __comp=comp; __trim=trim; __lim=lim; __master=master;
+    return true;
+  }catch(e){
+    try{if(ctx)ctx.close();}catch(e2){}
+    __ctx=null;__src=null;__comp=null;__trim=null;__lim=null;__master=null;
+    __newNormAudio();
+    return false;
+  }
+}
+function setLoudnessNormalize(on){ /* 开关统一下一首/重播起生效，正在播放的曲目不改图 */ }
+function ensureLoudnessGraph(){ return __ensureGraph()?true:false; }
+function setSink(id, preferNorm){
+  window.__sinkErr=''; window.__sinkDone=false;
+  var tok=++__sinkToken; window.__lastSink=(id||'');
+  var p;
+  if(preferNorm){
+    if(!__ctx||!__ctx.setSinkId){window.__sinkDone=true;window.__sinkErr='AudioContext.setSinkId unsupported';return;}
+    try{p=__ctx.setSinkId(window.__lastSink||'');}catch(e){window.__sinkDone=true;window.__sinkErr=String(e);return;}
+    try{var a0=__el('a');if(a0&&a0.setSinkId)a0.setSinkId(window.__lastSink||'default').catch(function(){});}catch(e){}
+  }else{
+    var a=__el('a');
+    if(!a||!a.setSinkId){window.__sinkDone=true;window.__sinkErr='unsupported';return;}
+    try{p=a.setSinkId(window.__lastSink||'default');}catch(e){window.__sinkDone=true;window.__sinkErr=String(e);return;}
+    if(__ctx&&__ctx.setSinkId){try{__ctx.setSinkId(window.__lastSink||'').catch(function(){});}catch(e){}}
+  }
+  Promise.resolve(p).then(function(){
+    if(tok===__sinkToken){window.__sinkErr='';window.__sinkDone=true;}
+  }).catch(function(e){
+    if(tok===__sinkToken){window.__sinkErr=String(e||'sink failed');window.__sinkDone=true;}
+  });
+}
+function __playNow(el,seq){
+  if(seq!==__playSeq)return;
+  window.__playError=0;
+  var p=el.play();
+  if(p&&p.catch)p.catch(function(){if(seq===__playSeq&&el===__active())window.__playError=1;});
+}
+function playAudio(u,useNorm){
+  window.__playError=0;
+  var seq=++__playSeq, chosen=null, isNorm=false;
+  if(useNorm&&__isSameOrigin(u)&&__ensureGraph()){chosen=__normEl;__activeId='normA';isNorm=true;}
+  if(!chosen){chosen=__el('a');__activeId='a';isNorm=false;}
+  var other=isNorm?__el('a'):__el('normA');
+  if(other){try{other.pause();other.removeAttribute('src');other.load();}catch(e){}}
+  try{chosen.volume=isNorm?1:__lastVol;}catch(e){}
+  if(isNorm){if(__master)__master.gain.value=__lastVol;if(__ctx&&__ctx.state==='suspended')__ctx.resume().catch(function(){});}
+  else if(__ctx&&__ctx.state==='running'){try{__ctx.suspend().catch(function(){});}catch(e){}}
+  try{chosen.src=u;}catch(e){window.__playError=1;return;}
+  __playNow(chosen,seq);
+}
+function pauseAudio(){__playSeq++;window.__playError=0;var a=__active();try{a.pause();}catch(e){}}
+function resumeAudio(){window.__playError=0;var a=__active();var seq=++__playSeq;if(__activeId==='normA'&&__ctx&&__ctx.state==='suspended'){try{__ctx.resume().catch(function(){});}catch(e){}}try{var p=a.play();if(p&&p.catch)p.catch(function(){if(seq===__playSeq&&a===__active())window.__playError=1;});}catch(e){window.__playError=1;}}
+function stopAudio(){__playSeq++;window.__playError=0;var ids=['a','normA'];for(var i=0;i<ids.length;i++){var el=__el(ids[i]);if(el){try{el.pause();el.removeAttribute('src');el.load();}catch(e){}}}if(__ctx&&__ctx.state==='running'){try{__ctx.suspend().catch(function(){});}catch(e){}}}
+function seekTo(t){var a=__active();try{a.currentTime=t;}catch(e){}}
+function setVolume(v){__lastVol=Math.max(0,Math.min(1,v));var a=__el('a');if(a)a.volume=__lastVol;var n=__normEl||__el('normA');if(n)n.volume=1;if(__master)__master.gain.value=__lastVol;}
+function listSinks(){window.__sinkList='';if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){window.__sinkList='unsupported';return;}navigator.mediaDevices.enumerateDevices().then(function(ds){var out=[];for(var i=0;i<ds.length;i++){var d=ds[i];if(d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications')out.push({id:d.deviceId,name:d.label||('设备 '+(out.length+1))});}window.__sinkList=JSON.stringify(out);}).catch(function(e){window.__sinkList='ERR:'+e;});}
+function getState(){var a=__active();return JSON.stringify({t:a.currentTime||0,d:a.duration||0,p:a.paused,e:(a.error?a.error.code:(window.__playError?1:0)),ended:a.ended});}
+</script></body></html>";
+
+    internal static string HtmlForTests => Html;
 
     private static readonly Regex StateRegex = new Regex(
         "\"t\":([0-9.]+).*?\"d\":([0-9.]+).*?\"p\":(true|false).*?\"e\":(-?\\d+).*?\"ended\":(true|false)",
@@ -326,27 +376,33 @@ internal sealed class WebView2Player : IDisposable
         _failureReported = false;
         _userPaused = false;
 
-        await ApplyVolumeAsync();
-        await ApplySinkAsync();
-        if (token != Volatile.Read(ref _playToken)) return;
-
         var playUrl = song.AudioUrl;
         var backupUrl = song.BackupUrl ?? "";
         var useNorm = false;
         if (LoudnessNormalize && _pageServer != null)
         {
-            _pageServer.ClearAudioUrls();
-            var proxied = _pageServer.RegisterAudioUrl(song.AudioUrl);
-            if (!string.IsNullOrEmpty(proxied))
+            var graphOk = await EnsureLoudnessGraphAsync();
+            if (token != Volatile.Read(ref _playToken)) return;
+            if (graphOk)
             {
-                playUrl = proxied;
-                useNorm = true;
-                if (!string.IsNullOrEmpty(backupUrl))
+                _pageServer.ClearAudioUrls();
+                string proxied = null;
+                if (!string.IsNullOrEmpty(song.LocalPath))
+                    proxied = _pageServer.RegisterLocalFile(song.LocalPath);
+                if (string.IsNullOrEmpty(proxied))
+                    proxied = _pageServer.RegisterAudioUrl(song.AudioUrl);
+                if (!string.IsNullOrEmpty(proxied))
                 {
-                    var proxiedBackup = _pageServer.RegisterAudioUrl(backupUrl);
-                    backupUrl = string.IsNullOrEmpty(proxiedBackup) ? "" : proxiedBackup;
+                    playUrl = proxied;
+                    useNorm = true;
+                    if (!string.IsNullOrEmpty(backupUrl))
+                    {
+                        var proxiedBackup = _pageServer.RegisterAudioUrl(backupUrl);
+                        backupUrl = string.IsNullOrEmpty(proxiedBackup) ? "" : proxiedBackup;
+                    }
                 }
             }
+            if (!useNorm) _pageServer.ClearAudioUrls();
         }
         else if (_pageServer != null)
         {
@@ -354,6 +410,10 @@ internal sealed class WebView2Player : IDisposable
         }
         _activeBackupPlayUrl = backupUrl;
         _activeUseNorm = useNorm;
+
+        await ApplyVolumeAsync();
+        await ApplySinkAsync(useNorm);
+        if (token != Volatile.Read(ref _playToken)) return;
 
         await _web.CoreWebView2.ExecuteScriptAsync(
             "playAudio(" + ToJsString(playUrl) + "," + (useNorm ? "true" : "false") + ")");
@@ -383,6 +443,8 @@ internal sealed class WebView2Player : IDisposable
         _current = null;
         _failureReported = false;
         _userPaused = false;
+        _activeUseNorm = false;
+        _activeBackupPlayUrl = "";
 
         var task = StopCoreAsync();
         _stopTask = task;
@@ -431,9 +493,9 @@ internal sealed class WebView2Player : IDisposable
     public async Task RewindAsync()
     {
         if (!_ready || _current == null) return;
-        await SeekAsync(TimeSpan.Zero);
-        if (_userPaused) await ResumeAsync();
-        // 重置看门狗进度基线：旧位置可能远大于 0，否则 20 秒后会被误判卡住自动切歌
+        var song = _current;
+        // 重播走完整起播流程：既回到 0 秒，也让“下首/重播起生效”的响度均衡开关在重播时按最新设置选路
+        await PlayAsync(song);
         _lastPosition = TimeSpan.Zero;
         _lastProgressUtc = DateTime.UtcNow;
     }
@@ -454,17 +516,24 @@ internal sealed class WebView2Player : IDisposable
         await ApplyVolumeAsync();
     }
 
-    public async Task SetLoudnessNormalizeAsync(bool enabled)
+    public Task SetLoudnessNormalizeAsync(bool enabled)
     {
+        // 下首起生效：当前曲保持起播时的路径，避免主/备切换或 CORS 中途切图
         LoudnessNormalize = enabled;
-        if (!_ready) return;
+        return Task.CompletedTask;
+    }
+
+    private async Task<bool> EnsureLoudnessGraphAsync()
+    {
         try
         {
-            await _web.CoreWebView2.ExecuteScriptAsync("setLoudnessNormalize(" + (enabled ? "true" : "false") + ")");
+            var r = await _web.CoreWebView2.ExecuteScriptAsync("ensureLoudnessGraph()");
+            return string.Equals((r ?? "").Trim().Trim('"'), "true", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex)
         {
-            Logger.Write("player loudness: " + ex.Message);
+            Logger.Write("player loudness graph: " + ex.Message);
+            return false;
         }
     }
 
@@ -571,18 +640,19 @@ internal sealed class WebView2Player : IDisposable
         }
     }
 
-    private async Task<bool> ApplySinkAsync()
+    private async Task<bool> ApplySinkAsync(bool? preferNorm = null)
     {
         if (!_ready) return true;
+        var useNormSink = preferNorm ?? _activeUseNorm;
 
         // 空 id = 跟随系统默认；也要显式 setSink('default')，否则会停在上一台虚拟声卡上
         if (string.IsNullOrEmpty(OutputDeviceId))
         {
-            await TryApplySinkAsync("");
+            await TryApplySinkAsync("", useNormSink);
             return true;
         }
 
-        var ok = await TryApplySinkAsync(OutputDeviceId);
+        var ok = await TryApplySinkAsync(OutputDeviceId, useNormSink);
 
         // 重启/端口变化后 Chromium 的 deviceId 可能变了：按保存的设备名重新匹配一次
         if (!ok && !string.IsNullOrEmpty(OutputDeviceName))
@@ -593,7 +663,7 @@ internal sealed class WebView2Player : IDisposable
                 if (!string.IsNullOrEmpty(resolved))
                 {
                     OutputDeviceId = resolved;
-                    ok = await TryApplySinkAsync(resolved);
+                    ok = await TryApplySinkAsync(resolved, useNormSink);
                 }
             }
             catch (Exception ex)
@@ -619,14 +689,24 @@ internal sealed class WebView2Player : IDisposable
         return true;
     }
 
-    private async Task<bool> TryApplySinkAsync(string deviceId)
+    private async Task<bool> TryApplySinkAsync(string deviceId, bool preferNorm)
     {
         _lastSinkError = "";
         try
         {
-            await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(deviceId) + ")");
-            // setSinkId 是异步 Promise：等一小拍读 __sinkErr，失败时明确回退并通知 UI
-            await Task.Delay(120);
+            await _web.CoreWebView2.ExecuteScriptAsync("setSink(" + ToJsString(deviceId) + "," + (preferNorm ? "true" : "false") + ")");
+            var settled = false;
+            for (var i = 0; i < 20; i++)
+            {
+                var done = await _web.CoreWebView2.ExecuteScriptAsync("window.__sinkDone ? '1' : '0'");
+                if ((done != null && done.Trim() == "1") || Unquote(done) == "1") { settled = true; break; }
+                await Task.Delay(100);
+            }
+            if (!settled)
+            {
+                _lastSinkError = "切换输出设备超时";
+                return false;
+            }
             var error = Unquote(await _web.CoreWebView2.ExecuteScriptAsync("window.__sinkErr||''"));
             if (!string.IsNullOrEmpty(error))
             {
@@ -774,6 +854,17 @@ internal sealed class WebView2Player : IDisposable
             if (!_userPaused && _current != null && error == 0 && !ended &&
                 (now - _lastProgressUtc).TotalSeconds > stuckSeconds)
             {
+                if (!_backupTried && !string.IsNullOrEmpty(_activeBackupPlayUrl))
+                {
+                    // 起播/流中长时间无进展（如上游慢首字节后卡住）先尝试备用直链，不直接按自动播放拦截切歌
+                    _backupTried = true;
+                    _lastProgressUtc = now;
+                    _lastPosition = TimeSpan.Zero;
+                    await _web.CoreWebView2.ExecuteScriptAsync(
+                        "playAudio(" + ToJsString(_activeBackupPlayUrl) + "," + (_activeUseNorm ? "true" : "false") + ")");
+                    return;
+                }
+
                 _failureReported = true;
                 var failed = Failed;
                 if (failed != null)

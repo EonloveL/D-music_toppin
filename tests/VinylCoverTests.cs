@@ -108,7 +108,7 @@ namespace MusicToppin.Tests
                           parsedJson["pageVersion"].AsInt == OverlayState.PageVersion &&
                           parsedJson["coverNonce"].AsInt == 7 &&
                           parsedJson["vinylDir"].AsString == "tl",
-                "overlay json: pageVersion=14, coverNonce, vinylDir valid");
+                "overlay json: pageVersion/coverNonce/vinylDir valid");
 
             // 9) 封面单调序号回归：反复「清空(0) → 有封面」绝不复用非零序号（防浏览器 400ms 轮询漏拉新图）
             var seq = new CoverNonceSequence();

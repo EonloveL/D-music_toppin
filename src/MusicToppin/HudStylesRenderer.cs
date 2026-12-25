@@ -26,6 +26,19 @@ internal static class HudStylesRenderer
         }
     }
 
+    /// <summary>释放静态缓存的 GDI+ 字体句柄（退出或 HUD 销毁时调用，幂等）。</summary>
+    public static void ReleaseResources()
+    {
+        lock (FontLock)
+        {
+            foreach (var kv in FontCache)
+            {
+                try { kv.Value?.Dispose(); } catch { }
+            }
+            FontCache.Clear();
+        }
+    }
+
     public static Size MeasureExtended(int style, float s, bool green)
     {
         var pad = green ? 10f * s : 6f * s;
@@ -59,27 +72,27 @@ internal static class HudStylesRenderer
 
         switch (style)
         {
-            case 5: DrawLiquidGlass(g, s, np, cover, rect); break;
-            case 6: DrawDynamicIsland(g, s, np, cover, rect); break;
-            case 7: DrawCinematicLyric(g, s, np, rect); break;
+            case 5: DrawLiquidGlass(g, s, np, cover, rect, green); break;
+            case 6: DrawDynamicIsland(g, s, np, cover, rect, green); break;
+            case 7: DrawCinematicLyric(g, s, np, rect, green); break;
             case 8: DrawEditorialIndex(g, s, np, rect); break;
             case 9: DrawKaraokeGlow(g, s, np, cover, rect); break;
-            case 10: DrawLedDotMatrix(g, s, np, rect); break;
+            case 10: DrawLedDotMatrix(g, s, np, rect, green); break;
             case 11: DrawGameBoyLcd(g, s, np, rect); break;
             case 12: DrawHifiVfd(g, s, np, rect); break;
         }
     }
 
     // ---- 5: 液态玻璃封面卡 ----
-    private static void DrawLiquidGlass(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r)
+    private static void DrawLiquidGlass(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r, bool green)
     {
         var rad = 22f * s;
         using (var path = RoundRect(r, rad))
         {
-            using (var bg = new LinearGradientBrush(r, Color.FromArgb(228, 22, 30, 50), Color.FromArgb(210, 26, 28, 48), 140f))
+            using (var bg = new LinearGradientBrush(r, BgColor(Color.FromArgb(228, 22, 30, 50), green), BgColor(Color.FromArgb(210, 26, 28, 48), green), 140f))
                 g.FillPath(bg, path);
 
-            var oldClip = g.Clip;
+            using var oldClip = g.Clip;
             g.SetClip(path, CombineMode.Intersect);
             FillGlow(g, r.X + r.Width * 0.22f, r.Y + r.Height * 0.25f, r.Width * 0.55f, Color.FromArgb(115, 96, 165, 250));
             FillGlow(g, r.X + r.Width * 0.80f, r.Y + r.Height * 0.72f, r.Width * 0.52f, Color.FromArgb(95, 244, 114, 182));
@@ -128,12 +141,12 @@ internal static class HudStylesRenderer
     }
 
     // ---- 6: 灵动岛音浪胶囊 ----
-    private static void DrawDynamicIsland(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r)
+    private static void DrawDynamicIsland(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r, bool green)
     {
         var rad = r.Height / 2f;
         using (var path = RoundRect(r, rad))
         {
-            using (var bg = new SolidBrush(Color.FromArgb(242, 11, 13, 19)))
+            using (var bg = new SolidBrush(BgColor(Color.FromArgb(242, 11, 13, 19), green)))
                 g.FillPath(bg, path);
             using (var b = new Pen(Color.FromArgb(52, 255, 255, 255), Math.Max(1f, 1.1f * s)))
                 g.DrawPath(b, path);
@@ -181,7 +194,7 @@ internal static class HudStylesRenderer
     }
 
     // ---- 7: 极简电影字幕 ----
-    private static void DrawCinematicLyric(Graphics g, float s, NowPlaying np, RectangleF r)
+    private static void DrawCinematicLyric(Graphics g, float s, NowPlaying np, RectangleF r, bool green)
     {
         var meta = SafeTitle(np) + (string.IsNullOrWhiteSpace(np.Artist) ? "" : " · " + np.Artist) +
                    (string.IsNullOrWhiteSpace(np.Requester) ? "" : " · 点歌：" + np.Requester);
@@ -190,7 +203,7 @@ internal static class HudStylesRenderer
         var pillW = Math.Min(r.Width - 16f * s, metaSize.Width + 28f * s);
         var pillRect = new RectangleF(r.X + (r.Width - pillW) / 2f, r.Y + 6f * s, pillW, 24f * s);
         using (var pp = RoundRect(pillRect, 12f * s))
-        using (var pb = new SolidBrush(Color.FromArgb(148, 15, 23, 42)))
+        using (var pb = new SolidBrush(BgColor(Color.FromArgb(148, 15, 23, 42), green)))
         using (var ppen = new Pen(Color.FromArgb(72, 255, 255, 255), 1f))
         {
             g.FillPath(pb, pp);
@@ -287,9 +300,15 @@ internal static class HudStylesRenderer
         var p = Math.Max(0f, Math.Min(1f, np.LyricProgress));
         if (p > 0.005f)
         {
-            var measured = g.MeasureString(curLyr, lyrFont, (int)lyrRect.Width, StringFormat.GenericTypographic);
+            using var measureFmt = new StringFormat(StringFormat.GenericTypographic)
+            {
+                FormatFlags = StringFormatFlags.NoWrap,
+                Trimming = StringTrimming.None,
+                LineAlignment = StringAlignment.Center
+            };
+            var measured = g.MeasureString(curLyr, lyrFont, new SizeF(lyrRect.Width, lyrRect.Height), measureFmt);
             var litW = Math.Min(lyrRect.Width, Math.Max(4f, measured.Width * p));
-            var oldClip = g.Clip;
+            using var oldClip = g.Clip;
             g.SetClip(new RectangleF(lyrRect.X, lyrRect.Y, litW, lyrRect.Height), CombineMode.Intersect);
             DrawEllipsisText(g, curLyr, lyrFont, Color.FromArgb(255, 125, 211, 252), lyrRect, shadow: false);
             g.Clip = oldClip;
@@ -304,13 +323,13 @@ internal static class HudStylesRenderer
     }
 
     // ---- 10: 无框 LED 点阵灯牌 ----
-    private static void DrawLedDotMatrix(Graphics g, float s, NowPlaying np, RectangleF r)
+    private static void DrawLedDotMatrix(Graphics g, float s, NowPlaying np, RectangleF r, bool green)
     {
         var amber = Color.FromArgb(255, 255, 176, 0);
         var amberDim = Color.FromArgb(72, 255, 176, 0);
         using (var path = RoundRect(r, 12f * s))
         {
-            using (var bg = new SolidBrush(Color.FromArgb(204, 6, 8, 12)))
+            using (var bg = new SolidBrush(BgColor(Color.FromArgb(204, 6, 8, 12), green)))
                 g.FillPath(bg, path);
             using (var border = new Pen(Color.FromArgb(62, 255, 176, 0), 1f))
                 g.DrawPath(border, path);
@@ -508,6 +527,10 @@ internal static class HudStylesRenderer
     }
 
     // ---- Shared Helpers ----
+    private static Color BgColor(Color c, bool green)
+    {
+        return green ? Color.FromArgb(255, c.R, c.G, c.B) : c;
+    }
     private static string SafeTitle(NowPlaying np)
     {
         return string.IsNullOrWhiteSpace(np.Title) ? "当前没有播放" : np.Title;
@@ -564,7 +587,7 @@ internal static class HudStylesRenderer
     {
         using (var path = RoundRect(r, radius))
         {
-            var old = g.Clip;
+            using var old = g.Clip;
             g.SetClip(path, CombineMode.Intersect);
             if (cover != null) g.DrawImage(cover, r);
             else
@@ -583,7 +606,7 @@ internal static class HudStylesRenderer
         using (var path = new GraphicsPath())
         {
             path.AddEllipse(r);
-            var old = g.Clip;
+            using var old = g.Clip;
             g.SetClip(path, CombineMode.Intersect);
             if (cover != null) g.DrawImage(cover, r);
             else
@@ -663,6 +686,7 @@ internal static class HudStylesRenderer
         {
             fmt.Alignment = StringAlignment.Far;
             fmt.LineAlignment = StringAlignment.Center;
+            fmt.Trimming = StringTrimming.EllipsisCharacter;
             fmt.FormatFlags = StringFormatFlags.NoWrap;
             if (shadow)
             {

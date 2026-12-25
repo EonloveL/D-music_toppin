@@ -191,6 +191,28 @@ internal static class Bilibili
         };
     }
 
+    /// <summary>轻量预览 BV 元信息（只请求 /x/web-interface/view，不请求 playurl 直链）。</summary>
+    public static ResolvedSong PreviewView(string bvid)
+    {
+        if (string.IsNullOrWhiteSpace(bvid)) return null;
+        var viewJson = Get("https://api.bilibili.com/x/web-interface/view?bvid=" + Uri.EscapeDataString(bvid.Trim()));
+        if (viewJson == null) return null;
+        if (JsonNumber(viewJson, "\"code\":") != 0) return null;
+
+        var title = StripTag(JsonString(viewJson, "\"title\":"));
+        var owner = JsonString(viewJson, "\"name\":");
+        var durationSeconds = JsonNumber(viewJson, "\"duration\":");
+        return new ResolvedSong
+        {
+            Title = title.Length > 0 ? title : bvid,
+            Artist = owner,
+            Duration = durationSeconds > 0 ? TimeSpan.FromSeconds(durationSeconds) : TimeSpan.Zero,
+            SourceLabel = "B站",
+            PageUrl = "https://www.bilibili.com/video/" + bvid,
+            TrackId = bvid ?? ""
+        };
+    }
+
     /// <summary>在 dash.audio 数组里挑码率最高的一条，返回 [baseUrl, backupUrl?]。</summary>
     private static string[] PickBestAudio(string json)
     {

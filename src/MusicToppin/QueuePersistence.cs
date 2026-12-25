@@ -14,6 +14,12 @@ internal sealed class QueueSnapshot
     /// <summary>升级瞬间正在播放的歌曲；null = 当时没有应用内播放。</summary>
     public SongRequest CurrentRequest;
 
+    /// <summary>与 Requests 平行的来源标记（付费留言 ID / 本地测试标记），旧格式缺省为 0/false。</summary>
+    public List<long> ItemSuperChatIds = new List<long>();
+    public List<bool> ItemLocalTestFlags = new List<bool>();
+    public long CurrentSuperChatId;
+    public bool CurrentIsLocalTest;
+
     /// <summary>升级瞬间当前歌曲已播放秒数。</summary>
     public double CurrentPositionSeconds;
 }
@@ -40,7 +46,8 @@ internal static class QueuePersistence
         }
     }
 
-    public static string Encode(IEnumerable<SongRequest> requests, DateTime savedAtUtc, SongRequest current = null, double currentPositionSeconds = 0)
+    public static string Encode(IEnumerable<SongRequest> requests, DateTime savedAtUtc, SongRequest current = null, double currentPositionSeconds = 0,
+        IList<long> itemSuperChatIds = null, IList<bool> itemLocalTestFlags = null, long currentSuperChatId = 0, bool currentIsLocalTest = false)
     {
         var sb = new StringBuilder();
         sb.Append(Header).Append('\n');
@@ -58,17 +65,25 @@ internal static class QueuePersistence
               .Append(current.IsVideo ? '1' : '0').Append('|')
               .Append(currentPositionSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append('|')
               .Append(B64(current.HintTitle)).Append('|')
-              .Append(B64(current.HintArtist))
+              .Append(B64(current.HintArtist)).Append('|')
+              .Append(currentSuperChatId.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|')
+              .Append(currentIsLocalTest ? '1' : '0')
               .Append('\n');
         }
 
         var count = 0;
         if (requests != null)
         {
+            var srcIndex = 0;
             foreach (var request in requests)
             {
+                var idx = srcIndex++;
                 if (request == null || string.IsNullOrWhiteSpace(request.Query)) continue;
-                if (count++ >= MaxItems) break;
+                if (count >= MaxItems) break;
+                count++;
+
+                long scId = itemSuperChatIds != null && idx < itemSuperChatIds.Count ? itemSuperChatIds[idx] : 0;
+                var localTest = itemLocalTestFlags != null && idx < itemLocalTestFlags.Count && itemLocalTestFlags[idx];
 
                 sb.Append("item=")
                   .Append(B64(request.Raw)).Append('|')
@@ -77,7 +92,9 @@ internal static class QueuePersistence
                   .Append(B64(request.Requester)).Append('|')
                   .Append(request.RequesterUid).Append('|')
                   .Append(request.IsId ? '1' : '0').Append('|')
-                  .Append(request.IsVideo ? '1' : '0')
+                  .Append(request.IsVideo ? '1' : '0').Append('|')
+                  .Append(scId.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('|')
+                  .Append(localTest ? '1' : '0')
                   .Append('\n');
             }
         }
@@ -126,6 +143,10 @@ internal static class QueuePersistence
                 }
                 double pos;
                 if (!double.TryParse(cp[7], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pos) || double.IsNaN(pos) || double.IsInfinity(pos) || pos < 0) pos = 0;
+                if (cp.Length >= 11 && long.TryParse(cp[10], out var curSc) && curSc >= 0)
+                    snapshot.CurrentSuperChatId = curSc;
+                if (cp.Length >= 12)
+                    snapshot.CurrentIsLocalTest = cp[11] == "1";
                 snapshot.CurrentRequest = current;
                 snapshot.CurrentPositionSeconds = pos;
                 continue;
@@ -134,11 +155,15 @@ internal static class QueuePersistence
             if (!line.StartsWith("item=", StringComparison.Ordinal)) continue;
 
             var parts = line.Substring(5).Split('|');
-            if (parts.Length != 7) continue;
+            if (parts.Length < 7) continue;
 
             var request = DecodeRequest(parts, 0);
             if (request == null) continue;
             snapshot.Requests.Add(request);
+            long itemSc = 0;
+            if (parts.Length >= 8 && long.TryParse(parts[7], out var parsedSc) && parsedSc >= 0) itemSc = parsedSc;
+            snapshot.ItemSuperChatIds.Add(itemSc);
+            snapshot.ItemLocalTestFlags.Add(parts.Length >= 9 && parts[8] == "1");
 
             if (snapshot.Requests.Count >= MaxItems) break;
         }
@@ -177,13 +202,15 @@ internal static class QueuePersistence
         };
     }
 
-    public static bool Save(IEnumerable<SongRequest> requests, SongRequest current = null, double currentPositionSeconds = 0)
+    public static bool Save(IEnumerable<SongRequest> requests, SongRequest current = null, double currentPositionSeconds = 0,
+        IList<long> itemSuperChatIds = null, IList<bool> itemLocalTestFlags = null, long currentSuperChatId = 0, bool currentIsLocalTest = false)
     {
         try
         {
             var path = FilePath;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, Encode(requests, DateTime.UtcNow, current, currentPositionSeconds), new UTF8Encoding(false));
+            File.WriteAllText(path, Encode(requests, DateTime.UtcNow, current, currentPositionSeconds,
+                itemSuperChatIds, itemLocalTestFlags, currentSuperChatId, currentIsLocalTest), new UTF8Encoding(false));
             return true;
         }
         catch (Exception ex)

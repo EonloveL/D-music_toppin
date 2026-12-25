@@ -572,6 +572,20 @@ internal sealed class AppSettings
         catch { return false; }
     }
 
+    /// <summary>回读校验响度均衡开关确实落盘（Save 内部吞写盘异常，失败时供调用方回滚）。</summary>
+    public bool VerifyLoudnessNormalizeSettingSaved()
+    {
+        try
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(KeyPath, false))
+            {
+                if (key == null) return false;
+                return ReadInt(key, "LoudnessNormalize", -1) == (LoudnessNormalize ? 1 : 0);
+            }
+        }
+        catch { return false; }
+    }
+
     public void Save()
     {
         try

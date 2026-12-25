@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -8,21 +12,41 @@ namespace MusicToppin;
 
 /// <summary>
 /// 本地回环播放页与受限同源音频代理（127.0.0.1，随机端口）。
-/// 仅在开启「响度均衡」时用于把跨源音频转为同源供 Web Audio API 处理（避免 CORS 静音）。
-/// 仅放行通过 <see cref="RegisterAudioUrl"/> 注册的随机令牌，不是开放代理。
+/// 仅服务播放器页及已注册令牌的音频，严格校验本机 Host，不支持开放代理；支持手动逐跳重定向与本地文件直读。
 /// </summary>
 internal sealed class PlayerPageServer : IDisposable
 {
-    private const int MaxRegisteredUrls = 6;
+    internal const int MaxRegisteredUrls = 6;
+    internal const int MaxHeaderBytes = 8192;
+    internal const int HeaderTotalTimeoutMs = 3000;
+    internal const int FirstByteBudgetMs = 4500;
+    internal const int MaxRedirects = 5;
+    private const int MaxConcurrentConnections = 32;
+    private const int MaxConcurrentAudioStreams = 8;
+    private const string FullChromeUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private sealed class ProxyTarget
+    {
+        public string Url = "";
+        public string LocalFilePath = "";
+    }
+
     private readonly TcpListener _listener;
     private readonly byte[] _body;
-    private readonly Thread _thread;
     private readonly int _port;
+    private Thread _thread;
     private volatile bool _running = true;
 
     private readonly object _tokenGate = new object();
-    private readonly Dictionary<string, string> _tokens = new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, ProxyTarget> _tokens = new Dictionary<string, ProxyTarget>(StringComparer.Ordinal);
     private readonly Queue<string> _tokenOrder = new Queue<string>();
+
+    private readonly SemaphoreSlim _connGate = new SemaphoreSlim(MaxConcurrentConnections, MaxConcurrentConnections);
+    private readonly SemaphoreSlim _streamGate = new SemaphoreSlim(MaxConcurrentAudioStreams, MaxConcurrentAudioStreams);
+    private readonly object _activeSync = new object();
+    private readonly HashSet<TcpClient> _activeClients = new HashSet<TcpClient>();
+    private readonly HashSet<HttpWebRequest> _activeRequests = new HashSet<HttpWebRequest>();
 
     public string Origin { get; private set; }
     public string Url { get; private set; }
@@ -41,21 +65,39 @@ internal sealed class PlayerPageServer : IDisposable
         _thread.Start();
     }
 
-    /// <summary>注册一个音频 URL 并返回同源代理地址；非法协议返回空串。</summary>
     public string RegisterAudioUrl(string targetUrl)
     {
         Uri uri;
         if (string.IsNullOrWhiteSpace(targetUrl) ||
             !Uri.TryCreate(targetUrl.Trim(), UriKind.Absolute, out uri) ||
+            uri.AbsoluteUri.Length > 8192 ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             return "";
         }
+        return AddToken(new ProxyTarget { Url = uri.AbsoluteUri });
+    }
 
+    public string RegisterLocalFile(string localPath)
+    {
+        if (string.IsNullOrWhiteSpace(localPath)) return "";
+        try
+        {
+            var full = Path.GetFullPath(localPath);
+            var ext = (Path.GetExtension(full) ?? "").ToLowerInvariant();
+            if (ext != ".mp3" && ext != ".flac" && ext != ".wav" && ext != ".m4a") return "";
+            if (!File.Exists(full)) return "";
+            return AddToken(new ProxyTarget { LocalFilePath = full });
+        }
+        catch { return ""; }
+    }
+
+    private string AddToken(ProxyTarget target)
+    {
         var token = GenerateToken();
         lock (_tokenGate)
         {
-            _tokens[token] = uri.AbsoluteUri;
+            _tokens[token] = target;
             _tokenOrder.Enqueue(token);
             while (_tokenOrder.Count > MaxRegisteredUrls)
             {
@@ -75,23 +117,20 @@ internal sealed class PlayerPageServer : IDisposable
         }
     }
 
-    private string LookupAudioUrl(string token)
+    private ProxyTarget LookupTarget(string token)
     {
         if (string.IsNullOrEmpty(token) || token.Length < 16 || token.Length > 64) return null;
         lock (_tokenGate)
         {
-            string url;
-            return _tokens.TryGetValue(token, out url) ? url : null;
+            ProxyTarget t;
+            return _tokens.TryGetValue(token, out t) ? t : null;
         }
     }
 
     private static string GenerateToken()
     {
         var bytes = new byte[16];
-        using (var rng = new RNGCryptoServiceProvider())
-        {
-            rng.GetBytes(bytes);
-        }
+        using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(bytes);
         return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
@@ -99,47 +138,101 @@ internal sealed class PlayerPageServer : IDisposable
     {
         while (_running)
         {
+            TcpClient client = null;
             try
             {
-                var client = _listener.AcceptTcpClient();
-                ThreadPool.QueueUserWorkItem(_ => Serve(client));
+                var l = _listener;
+                if (l == null || !_running) break;
+                client = l.AcceptTcpClient();
             }
             catch
             {
                 if (!_running) return;
+                try { Thread.Sleep(50); } catch { }
+                continue;
+            }
+
+            if (!_running || !_connGate.Wait(0))
+            {
+                try { client.Close(); } catch { }
+                if (!_running) return;
+                continue;
+            }
+
+            var accepted = false;
+            lock (_activeSync)
+            {
+                if (_running)
+                {
+                    _activeClients.Add(client);
+                    accepted = true;
+                }
+            }
+            if (!accepted)
+            {
+                try { client.Close(); } catch { }
+                try { _connGate.Release(); } catch { }
+                return;
+            }
+
+            try
+            {
+                var toHandle = client;
+                ThreadPool.QueueUserWorkItem(_ => Serve(toHandle));
+            }
+            catch
+            {
+                lock (_activeSync) _activeClients.Remove(client);
+                try { _connGate.Release(); } catch { }
+                try { client.Close(); } catch { }
             }
         }
     }
 
     private void Serve(TcpClient client)
     {
+        var streamReleased = false;
         try
         {
             using (client)
             using (var stream = client.GetStream())
             {
-                stream.ReadTimeout = 3000;
-                stream.WriteTimeout = 10000;
+                stream.ReadTimeout = HeaderTotalTimeoutMs;
+                stream.WriteTimeout = 30000;
 
-                var reqText = ReadHttpHeaders(stream, 8192);
-                if (string.IsNullOrEmpty(reqText)) return;
+                string reqText;
+                int headerError;
+                if (!ReadHttpHeaders(stream, MaxHeaderBytes, out reqText, out headerError))
+                {
+                    if (_running && headerError > 0)
+                        WriteSimple(stream, headerError, ErrorText(headerError), false);
+                    return;
+                }
 
                 var lines = reqText.Split(new[] { "\r\n" }, StringSplitOptions.None);
-                if (lines.Length == 0) return;
+                if (lines.Length == 0 || string.IsNullOrWhiteSpace(lines[0]))
+                {
+                    WriteSimple(stream, 400, "Bad Request", false);
+                    return;
+                }
 
-                var parts = lines[0].Split(' ');
-                if (parts.Length < 2) { WriteSimple(stream, 400, "Bad Request"); return; }
+                var parts = lines[0].Split(new[] { ' ' }, StringSplitOptions.None);
+                if (parts.Length != 3 || parts[0].Length == 0)
+                {
+                    WriteSimple(stream, 400, "Bad Request", false);
+                    return;
+                }
 
                 var method = parts[0].ToUpperInvariant();
                 var rawTarget = parts[1];
                 if (method != "GET" && method != "HEAD")
                 {
-                    WriteSimple(stream, 405, "Method Not Allowed");
+                    WriteSimple(stream, 405, "Method Not Allowed", false);
                     return;
                 }
 
-                string host = null;
-                string range = null;
+                string host = null, range = null, origin = null;
+                var hostCount = 0;
                 for (var i = 1; i < lines.Length; i++)
                 {
                     var line = lines[i];
@@ -148,14 +241,15 @@ internal sealed class PlayerPageServer : IDisposable
                     if (colon <= 0) continue;
                     var name = line.Substring(0, colon).Trim();
                     var val = line.Substring(colon + 1).Trim();
-                    if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase)) host = val;
+                    if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase)) { host = val; hostCount++; }
                     else if (string.Equals(name, "Range", StringComparison.OrdinalIgnoreCase)) range = val;
+                    else if (string.Equals(name, "Origin", StringComparison.OrdinalIgnoreCase)) origin = val;
                 }
 
                 var expectedHost = "127.0.0.1:" + _port;
-                if (!string.Equals(host, expectedHost, StringComparison.OrdinalIgnoreCase))
+                if (hostCount != 1 || !string.Equals(host, expectedHost, StringComparison.OrdinalIgnoreCase))
                 {
-                    WriteSimple(stream, 403, "Forbidden");
+                    WriteSimple(stream, 403, "Forbidden", method == "HEAD");
                     return;
                 }
 
@@ -165,145 +259,453 @@ internal sealed class PlayerPageServer : IDisposable
 
                 if (path == "/player.html" || path == "/")
                 {
-                    var head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
-                               "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n" +
-                               "Content-Length: " + _body.Length + "\r\nConnection: close\r\n\r\n";
-                    var headBytes = Encoding.ASCII.GetBytes(head);
-                    stream.Write(headBytes, 0, headBytes.Length);
-                    if (method == "GET") stream.Write(_body, 0, _body.Length);
+                    WriteBytes(stream, 200, "text/html; charset=utf-8", null, null, _body, method == "HEAD");
                     return;
                 }
 
                 if (path == "/audio")
                 {
-                    var token = ExtractQueryParam(query, "k");
-                    var targetUrl = LookupAudioUrl(token);
-                    if (string.IsNullOrEmpty(targetUrl))
+                    string token;
+                    try { token = ExtractQueryParam(query, "k"); }
+                    catch { WriteSimple(stream, 400, "Bad Request", method == "HEAD"); return; }
+
+                    var target = LookupTarget(token);
+                    if (target == null)
                     {
-                        WriteSimple(stream, 403, "Forbidden");
+                        WriteSimple(stream, 403, "Forbidden", method == "HEAD");
                         return;
                     }
-                    ProxyAudio(stream, targetUrl, range, method == "HEAD");
+
+                    if (!string.IsNullOrEmpty(origin) && !string.Equals(origin.Trim(), Origin, StringComparison.OrdinalIgnoreCase))
+                    {
+                        WriteSimple(stream, 403, "Forbidden", method == "HEAD");
+                        return;
+                    }
+
+                    string normalizedRange;
+                    if (!TryNormalizeSingleRange(range, out normalizedRange))
+                    {
+                        WriteSimple(stream, 400, "Bad Request", method == "HEAD");
+                        return;
+                    }
+
+                    if (!_streamGate.Wait(0))
+                    {
+                        WriteSimple(stream, 503, "Service Unavailable", method == "HEAD");
+                        return;
+                    }
+                    streamReleased = true;
+
+                    if (!string.IsNullOrEmpty(target.LocalFilePath))
+                        ProxyLocalFile(stream, target.LocalFilePath, range, normalizedRange, method == "HEAD");
+                    else
+                        ProxyHttpAudio(client, stream, target.Url, normalizedRange, method == "HEAD");
                     return;
                 }
 
-                WriteSimple(stream, 404, "Not Found");
+                WriteSimple(stream, 404, "Not Found", method == "HEAD");
             }
         }
         catch { }
+        finally
+        {
+            lock (_activeSync) _activeClients.Remove(client);
+            if (streamReleased) { try { _streamGate.Release(); } catch { } }
+            try { _connGate.Release(); } catch { }
+        }
     }
 
-    private void ProxyAudio(NetworkStream clientStream, string targetUrl, string rangeHeader, bool headOnly)
+    private static bool IsClientDisconnected(TcpClient client)
     {
-        HttpWebResponse resp = null;
         try
         {
-            var req = (HttpWebRequest)WebRequest.Create(targetUrl);
-            req.Method = headOnly ? "HEAD" : "GET";
-            req.Timeout = 10000;
-            req.ReadWriteTimeout = 15000;
-            req.AllowAutoRedirect = true;
-            req.MaximumAutomaticRedirections = 5;
-            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+            if (client == null || client.Client == null) return true;
+            if (client.Client.Poll(0, SelectMode.SelectRead) && client.Client.Available == 0) return true;
+            return false;
+        }
+        catch { return true; }
+    }
 
-            if (targetUrl.IndexOf("bilivideo", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                targetUrl.IndexOf("bilibili.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                targetUrl.IndexOf("mountaintoys", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                targetUrl.IndexOf("hdslb", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                targetUrl.IndexOf("akamaized", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                targetUrl.IndexOf("szbdyd.com", StringComparison.OrdinalIgnoreCase) >= 0)
+    private void ProxyLocalFile(NetworkStream stream, string path, string rawRange, string normalizedRange, bool headOnly)
+    {
+        FileStream fs = null;
+        try
+        {
+            fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var total = fs.Length;
+            var contentType = LocalAudioServer.ContentTypeFor(path);
+            if (total <= 0)
             {
-                req.Referer = "https://www.bilibili.com";
-                req.Headers["Origin"] = "https://www.bilibili.com";
-            }
-            else if (targetUrl.IndexOf("music.126.net", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                req.Referer = "https://music.163.com/";
+                WriteBytes(stream, 200, contentType, null, "bytes", Array.Empty<byte>(), headOnly);
+                return;
             }
 
-            if (!string.IsNullOrEmpty(rangeHeader))
+            var range = LocalAudioServer.ParseRange(string.IsNullOrEmpty(rawRange) ? null : rawRange, total);
+            if (!string.IsNullOrEmpty(rawRange) && (!range.Valid || !range.Satisfiable))
             {
-                ApplyRangeHeader(req, rangeHeader);
+                var rh = "Content-Range: bytes */" + total.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\n";
+                WriteBytes(stream, 416, contentType, rh, null, Array.Empty<byte>(), headOnly);
+                return;
             }
 
+            long start = range.Valid ? range.Start : 0;
+            long end = range.Valid ? range.End : (total - 1);
+            if (end < start) end = start;
+            var count = end - start + 1;
+            if (count > total) count = total;
+
+            fs.Seek(start, SeekOrigin.Begin);
+            var headers = new StringBuilder();
+            if (range.Valid) headers.Append("Content-Range: bytes ").Append(start).Append('-').Append(end).Append('/').Append(total).Append("\r\n");
+            headers.Append("Accept-Ranges: bytes\r\n");
+            WriteResponseHeader(stream, range.Valid ? 206 : 200, contentType, headers.ToString(), count);
+
+            if (headOnly) return;
+            var remaining = count;
+            var buf = new byte[32768];
+            while (_running && remaining > 0)
+            {
+                var toRead = (int)Math.Min(buf.Length, remaining);
+                var n = fs.Read(buf, 0, toRead);
+                if (n <= 0) break;
+                stream.Write(buf, 0, n);
+                remaining -= n;
+            }
+        }
+        catch { }
+        finally { if (fs != null) try { fs.Dispose(); } catch { } }
+    }
+
+    private void ProxyHttpAudio(TcpClient client, NetworkStream stream, string targetUrl, string normalizedRange, bool headOnly)
+    {
+        var initialUri = new Uri(targetUrl);
+        var current = initialUri;
+        var sw = Stopwatch.StartNew();
+        var biliChain = IsBilibiliLikeUrl(targetUrl);
+        var neteaseChain = IsNeteaseLikeUrl(targetUrl);
+
+        for (var hop = 0; hop <= MaxRedirects; hop++)
+        {
+            if (!_running) return;
+            var remainingBudget = FirstByteBudgetMs - (int)sw.ElapsedMilliseconds;
+            if (remainingBudget < 300)
+            {
+                WriteSimple(stream, 504, "Gateway Timeout", headOnly);
+                return;
+            }
+
+            HttpWebRequest req = null;
+            HttpWebResponse resp = null;
+            var responseStarted = false;
             try
             {
-                resp = (HttpWebResponse)req.GetResponse();
-            }
-            catch (WebException wex)
-            {
-                resp = wex.Response as HttpWebResponse;
-                if (resp == null)
+                req = (HttpWebRequest)WebRequest.Create(current);
+                req.Method = headOnly ? "HEAD" : "GET";
+                req.Timeout = Math.Max(500, remainingBudget);
+                req.ReadWriteTimeout = 2000; // 空闲读短超时用于循环检查客户端断开/服务停止；首字节受总预算限制
+                req.AllowAutoRedirect = false;
+                req.KeepAlive = false;
+                req.UserAgent = FullChromeUserAgent;
+
+                if (biliChain || IsBilibiliLikeUrl(current.AbsoluteUri))
                 {
-                    WriteSimple(clientStream, 502, "Bad Gateway");
-                    return;
+                    biliChain = true;
+                    req.Referer = "https://www.bilibili.com";
+                    req.Headers["Origin"] = "https://www.bilibili.com";
                 }
+                else if (neteaseChain || IsNeteaseLikeUrl(current.AbsoluteUri))
+                {
+                    neteaseChain = true;
+                    req.Referer = "https://music.163.com/";
+                }
+
+                if (!string.IsNullOrEmpty(normalizedRange))
+                    ApplyRangeHeader(req, normalizedRange);
+
+                TrackRequest(req, true);
+                try
+                {
+                    resp = (HttpWebResponse)req.GetResponse();
+                }
+                catch (WebException wex)
+                {
+                    resp = wex.Response as HttpWebResponse;
+                    if (resp == null)
+                    {
+                        TrackRequest(req, false);
+                        try { req.Abort(); } catch { }
+                        var isTimeout = wex.Status == WebExceptionStatus.Timeout || IsTimeoutException(wex);
+                        WriteSimple(stream, isTimeout ? 504 : 502, isTimeout ? "Gateway Timeout" : "Bad Gateway", headOnly);
+                        return;
+                    }
+                }
+
+                var status = (int)resp.StatusCode;
+                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
+                {
+                    var location = resp.Headers["Location"];
+                    TrackRequest(req, false);
+                    try { resp.Close(); } catch { }
+                    try { req.Abort(); } catch { }
+
+                    if (hop >= MaxRedirects || string.IsNullOrWhiteSpace(location))
+                    {
+                        WriteSimple(stream, 502, "Bad Gateway", headOnly);
+                        return;
+                    }
+
+                    Uri next;
+                    if (!Uri.TryCreate(current, location, out next) || !IsSafeRedirectTarget(initialUri, next))
+                    {
+                        WriteSimple(stream, 502, "Bad Gateway", headOnly);
+                        return;
+                    }
+                    current = next;
+                    continue;
+                }
+
+                // 最终响应：接管响应生命周期
+                responseStarted = true;
+                try
+                {
+                    ForwardUpstreamResponse(client, stream, req, resp, status, headOnly);
+                }
+                finally
+                {
+                    TrackRequest(req, false);
+                    try { resp.Close(); } catch { }
+                    try { req.Abort(); } catch { }
+                }
+                return;
             }
+            catch
+            {
+                if (req != null) TrackRequest(req, false);
+                try { resp?.Close(); } catch { }
+                try { req?.Abort(); } catch { }
+                if (!responseStarted) WriteSimple(stream, 502, "Bad Gateway", headOnly);
+                return;
+            }
+        }
 
-            var statusCode = (int)resp.StatusCode;
-            var reason = resp.StatusDescription;
-            if (string.IsNullOrWhiteSpace(reason)) reason = statusCode == 206 ? "Partial Content" : "OK";
-            var contentType = string.IsNullOrWhiteSpace(resp.ContentType) ? "audio/mpeg" : resp.ContentType;
-            var contentRange = resp.Headers["Content-Range"];
-            var acceptRanges = resp.Headers["Accept-Ranges"];
-            var contentLength = resp.ContentLength;
+        WriteSimple(stream, 502, "Bad Gateway", headOnly);
+    }
 
-            var sb = new StringBuilder(256);
-            sb.Append("HTTP/1.1 ").Append(statusCode).Append(' ').Append(reason).Append("\r\n");
-            sb.Append("Content-Type: ").Append(contentType).Append("\r\n");
-            sb.Append("Cache-Control: no-store\r\n");
-            sb.Append("X-Content-Type-Options: nosniff\r\n");
-            if (!string.IsNullOrEmpty(acceptRanges)) sb.Append("Accept-Ranges: ").Append(acceptRanges).Append("\r\n");
-            if (!string.IsNullOrEmpty(contentRange)) sb.Append("Content-Range: ").Append(contentRange).Append("\r\n");
-            if (contentLength >= 0) sb.Append("Content-Length: ").Append(contentLength).Append("\r\n");
-            sb.Append("Connection: close\r\n\r\n");
-
-            var headBytes = Encoding.ASCII.GetBytes(sb.ToString());
-            clientStream.Write(headBytes, 0, headBytes.Length);
-
-            if (!headOnly && statusCode >= 200 && statusCode < 300)
+    private void ForwardUpstreamResponse(TcpClient client, NetworkStream stream, HttpWebRequest req, HttpWebResponse resp, int status, bool headOnly)
+    {
+        var contentType = CleanHeaderValue(resp.ContentType, "audio/mpeg");
+        if (status < 200 || status >= 300)
+        {
+            // 非 2xx 使用 close 分帧（不写 Content-Length），杜绝“声明非零长度却写 0 字节”的截断帧；416 仍透传 Content-Range
+            var errCr = CleanHeaderValue(resp.Headers["Content-Range"], "");
+            var errExtra = string.IsNullOrEmpty(errCr) ? null : ("Content-Range: " + errCr + "\r\n");
+            WriteResponseHeader(stream, status >= 400 && status <= 599 ? status : 502, contentType, errExtra, -1);
+            if (headOnly || status == 204 || status == 304) return;
+            try
             {
                 using (var upstream = resp.GetResponseStream())
                 {
-                    if (upstream != null)
+                    var buf = new byte[8192];
+                    var total = 0;
+                    while (upstream != null && total < 262144)
                     {
-                        var buf = new byte[32768];
                         int n;
-                        while (_running && (n = upstream.Read(buf, 0, buf.Length)) > 0)
-                        {
-                            clientStream.Write(buf, 0, n);
-                        }
+                        try { n = upstream.Read(buf, 0, Math.Min(buf.Length, 262144 - total)); }
+                        catch { break; }
+                        if (n <= 0) break;
+                        stream.Write(buf, 0, n);
+                        total += n;
                     }
                 }
             }
+            catch { }
+            return;
         }
-        catch
+
+        var contentRange = CleanHeaderValue(resp.Headers["Content-Range"], "");
+        var acceptRanges = CleanHeaderValue(resp.Headers["Accept-Ranges"], "");
+        var extra = new StringBuilder();
+        if (!string.IsNullOrEmpty(acceptRanges)) extra.Append("Accept-Ranges: ").Append(acceptRanges).Append("\r\n");
+        if (!string.IsNullOrEmpty(contentRange)) extra.Append("Content-Range: ").Append(contentRange).Append("\r\n");
+        var contentLength = (status == 204 || status == 304) ? 0L : resp.ContentLength;
+        WriteResponseHeader(stream, status, contentType, extra.ToString(), contentLength);
+
+        if (headOnly || status == 204 || status == 304) return;
+        using (var upstream = resp.GetResponseStream())
         {
-            // 上游或客户端提前断开时静默收尾
-        }
-        finally
-        {
-            if (resp != null) try { resp.Close(); } catch { }
+            if (upstream == null) return;
+            var buf = new byte[32768];
+            while (_running)
+            {
+                if (IsClientDisconnected(client))
+                {
+                    try { req.Abort(); } catch { }
+                    break;
+                }
+                int n;
+                try { n = upstream.Read(buf, 0, buf.Length); }
+                catch (Exception ex)
+                {
+                    if (IsTimeoutException(ex) && _running && !IsClientDisconnected(client)) continue;
+                    try { req.Abort(); } catch { }
+                    break;
+                }
+                if (n <= 0) break;
+                stream.Write(buf, 0, n);
+            }
         }
     }
 
-    private static void ApplyRangeHeader(HttpWebRequest req, string rangeHeader)
+    private void TrackRequest(HttpWebRequest req, bool add)
     {
-        // 支持标准 bytes=start-end / bytes=start- / bytes=-suffix
-        if (!rangeHeader.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return;
-        var spec = rangeHeader.Substring(6).Trim();
-        var dash = spec.IndexOf('-');
-        if (dash < 0) return;
-        var left = spec.Substring(0, dash).Trim();
-        var right = spec.Substring(dash + 1).Trim();
-        long start, end;
-        if (left.Length > 0 && right.Length > 0 && long.TryParse(left, out start) && long.TryParse(right, out end) && start >= 0 && end >= start)
+        if (req == null) return;
+        lock (_activeSync)
         {
-            req.AddRange(start, end);
+            if (add) _activeRequests.Add(req);
+            else _activeRequests.Remove(req);
         }
-        else if (left.Length > 0 && long.TryParse(left, out start) && start >= 0)
+    }
+
+    internal static bool IsSafeRedirectTarget(Uri initialUri, Uri nextUri)
+    {
+        if (initialUri == null || nextUri == null || !nextUri.IsAbsoluteUri) return false;
+        if (nextUri.Scheme != Uri.UriSchemeHttp && nextUri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!string.IsNullOrEmpty(nextUri.UserInfo) || string.IsNullOrWhiteSpace(nextUri.Host)) return false;
+
+        IPAddress nextIp;
+        if (IPAddress.TryParse(nextUri.Host, out nextIp))
         {
-            req.AddRange(start);
+            var nextBytes = nextIp.GetAddressBytes();
+            var loop = IPAddress.IsLoopback(nextIp);
+            if (loop)
+            {
+                IPAddress initIp;
+                return IPAddress.TryParse(initialUri.Host, out initIp) && IPAddress.IsLoopback(initIp);
+            }
+            if (nextIp.AddressFamily == AddressFamily.InterNetwork)
+            {
+                if (nextBytes[0] == 10 || nextBytes[0] == 0 || (nextBytes[0] == 169 && nextBytes[1] == 254)) return false;
+                if (nextBytes[0] == 192 && nextBytes[1] == 168) return false;
+                if (nextBytes[0] == 172 && nextBytes[1] >= 16 && nextBytes[1] <= 31) return false;
+            }
+            else if (nextIp.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                if (nextBytes.Length == 16 && (nextBytes[0] & 0xFE) == 0xFC) return false; // fc00::/7
+                if (nextBytes.Length == 16 && nextBytes[0] == 0xFE && (nextBytes[1] & 0xC0) == 0x80) return false; // fe80::/10
+            }
+        }
+        return true;
+    }
+
+    internal static bool TryNormalizeSingleRange(string rangeHeader, out string normalized)
+    {
+        normalized = "";
+        if (string.IsNullOrEmpty(rangeHeader)) return true; // 无 Range 合法
+        var s = rangeHeader.Trim();
+        if (s.Length == 0 || !s.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
+        var spec = s.Substring(6).Trim();
+        if (spec.Contains(",") || spec.IndexOfAny(new[] { ' ', '\t' }) >= 0) return false;
+        var dash = spec.IndexOf('-');
+        if (dash < 0 || dash != spec.LastIndexOf('-')) return false;
+        var left = spec.Substring(0, dash);
+        var right = spec.Substring(dash + 1);
+        long start, end, suffix;
+        if (left.Length == 0)
+        {
+            if (!long.TryParse(right, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out suffix) || suffix <= 0)
+                return false;
+            normalized = "bytes=-" + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+        if (!long.TryParse(left, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out start) || start < 0)
+            return false;
+        if (right.Length == 0)
+        {
+            normalized = "bytes=" + start.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-";
+            return true;
+        }
+        if (!long.TryParse(right, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out end) || end < start)
+            return false;
+        normalized = "bytes=" + start.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + end.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static bool IsBilibiliLikeUrl(string url)
+    {
+        var u = (url ?? "").ToLowerInvariant();
+        return u.Contains("bilivideo") || u.Contains("bilibili") || u.Contains("upos-") || u.Contains("mountaintoys") ||
+               u.Contains("hdslb") || u.Contains("akamaized") || u.Contains("szbdyd");
+    }
+
+    private static bool IsNeteaseLikeUrl(string url)
+    {
+        var u = (url ?? "").ToLowerInvariant();
+        return u.Contains("music.126.net") || u.Contains("music.163.com");
+    }
+
+    private static bool ReadHttpHeaders(NetworkStream stream, int maxBytes, out string text, out int errorStatus)
+    {
+        text = null;
+        errorStatus = 0;
+        var buf = new byte[maxBytes];
+        var total = 0;
+        var started = Environment.TickCount;
+        while (total < maxBytes)
+        {
+            var remaining = HeaderTotalTimeoutMs - unchecked(Environment.TickCount - started);
+            if (remaining <= 0) { errorStatus = 408; return false; }
+            try { stream.ReadTimeout = Math.Max(1, remaining); } catch { }
+            int n;
+            try { n = stream.Read(buf, total, maxBytes - total); }
+            catch (IOException) { errorStatus = 408; return false; }
+            if (n <= 0) return false;
+            total += n;
+            for (var i = 0; i <= total - 4; i++)
+            {
+                if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n')
+                {
+                    if (i + 4 > maxBytes) { errorStatus = 431; return false; }
+                    text = Encoding.ASCII.GetString(buf, 0, i + 4);
+                    return true;
+                }
+            }
+        }
+        errorStatus = 431;
+        return false;
+    }
+
+    private static void ApplyRangeHeader(HttpWebRequest req, string normalizedRange)
+    {
+        if (req == null || string.IsNullOrEmpty(normalizedRange)) return;
+        var spec = normalizedRange.Substring(6).Trim();
+        if (spec.Length == 0) return;
+        if (spec[0] == '-')
+        {
+            long suffix;
+            if (long.TryParse(spec.Substring(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out suffix) && suffix > 0)
+                req.AddRange(-suffix);
+            return;
+        }
+        var dash = spec.IndexOf('-');
+        if (dash <= 0) return;
+        long start, end;
+        if (!long.TryParse(spec.Substring(0, dash), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out start))
+            return;
+        var right = spec.Substring(dash + 1);
+        if (right.Length == 0) { req.AddRange(start); return; }
+        if (long.TryParse(right, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out end))
+            req.AddRange(start, end);
+    }
+
+    private static void ValidatePercentEscapes(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (value[i] != '%') continue;
+            if (i + 2 >= value.Length || !Uri.IsHexDigit(value[i + 1]) || !Uri.IsHexDigit(value[i + 2]))
+                throw new FormatException("Invalid percent escape in query parameter");
+            i += 2;
         }
     }
 
@@ -318,52 +720,135 @@ internal sealed class PlayerPageServer : IDisposable
             var k = pairs[i].Substring(0, eq);
             if (string.Equals(k, key, StringComparison.Ordinal))
             {
-                return Uri.UnescapeDataString(pairs[i].Substring(eq + 1));
+                var rawVal = pairs[i].Substring(eq + 1);
+                ValidatePercentEscapes(rawVal);
+                return Uri.UnescapeDataString(rawVal);
             }
         }
         return "";
     }
 
-    private static string ReadHttpHeaders(NetworkStream stream, int maxBytes)
+    private static bool IsTimeoutException(Exception ex)
     {
-        var buf = new byte[1024];
-        var ms = new System.IO.MemoryStream();
-        while (ms.Length < maxBytes)
+        while (ex != null)
         {
-            var n = stream.Read(buf, 0, Math.Min(buf.Length, maxBytes - (int)ms.Length));
-            if (n <= 0) break;
-            ms.Write(buf, 0, n);
-            var data = ms.GetBuffer();
-            var len = (int)ms.Length;
-            for (var i = 0; i <= len - 4; i++)
-            {
-                if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
-                {
-                    return Encoding.ASCII.GetString(data, 0, i + 4);
-                }
-            }
+            var se = ex as SocketException;
+            if (se != null && se.SocketErrorCode == SocketError.TimedOut) return true;
+            ex = ex.InnerException;
         }
-        return "";
+        return false;
     }
 
-    private static void WriteSimple(NetworkStream stream, int code, string text)
+    private static string CleanHeaderValue(string value, string fallback)
     {
-        try
+        var v = (value ?? "").Replace("\r", "").Replace("\n", "").Trim();
+        if (v.Length == 0) return fallback ?? "";
+        foreach (var ch in v)
         {
-            var body = Encoding.UTF8.GetBytes(text ?? "");
-            var head = "HTTP/1.1 " + code + " " + text + "\r\nContent-Type: text/plain; charset=utf-8\r\n" +
-                       "Cache-Control: no-store\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
-            var headBytes = Encoding.ASCII.GetBytes(head);
-            stream.Write(headBytes, 0, headBytes.Length);
-            stream.Write(body, 0, body.Length);
+            if (ch < 32 || ch > 126) return fallback ?? "";
         }
-        catch { }
+        return v;
+    }
+
+    private static string ErrorText(int code)
+    {
+        switch (code)
+        {
+            case 400: return "Bad Request";
+            case 403: return "Forbidden";
+            case 404: return "Not Found";
+            case 405: return "Method Not Allowed";
+            case 408: return "Request Timeout";
+            case 416: return "Range Not Satisfiable";
+            case 431: return "Request Header Fields Too Large";
+            case 502: return "Bad Gateway";
+            case 503: return "Service Unavailable";
+            case 504: return "Gateway Timeout";
+            default: return "Error";
+        }
+    }
+
+    private static string StatusLine(int code)
+    {
+        switch (code)
+        {
+            case 200: return "HTTP/1.1 200 OK";
+            case 206: return "HTTP/1.1 206 Partial Content";
+            case 400: return "HTTP/1.1 400 Bad Request";
+            case 403: return "HTTP/1.1 403 Forbidden";
+            case 404: return "HTTP/1.1 404 Not Found";
+            case 405: return "HTTP/1.1 405 Method Not Allowed";
+            case 408: return "HTTP/1.1 408 Request Timeout";
+            case 416: return "HTTP/1.1 416 Range Not Satisfiable";
+            case 431: return "HTTP/1.1 431 Request Header Fields Too Large";
+            case 502: return "HTTP/1.1 502 Bad Gateway";
+            case 503: return "HTTP/1.1 503 Service Unavailable";
+            case 504: return "HTTP/1.1 504 Gateway Timeout";
+            default: return "HTTP/1.1 " + code.ToString(System.Globalization.CultureInfo.InvariantCulture) + " Status";
+        }
+    }
+
+    private static void WriteSimple(NetworkStream stream, int code, string text, bool headOnly)
+    {
+        var body = Encoding.UTF8.GetBytes(text ?? "");
+        WriteBytes(stream, code, "text/plain; charset=utf-8", null, null, body, headOnly);
+    }
+
+    private static void WriteBytes(NetworkStream stream, int code, string contentType, string extraHeaders, string acceptRanges, byte[] body, bool headOnly)
+    {
+        var bytes = body ?? Array.Empty<byte>();
+        var extra = (extraHeaders ?? "") + (acceptRanges != null ? "Accept-Ranges: " + CleanHeaderValue(acceptRanges, "bytes") + "\r\n" : "");
+        WriteResponseHeader(stream, code, contentType, extra, bytes.Length);
+        if (!headOnly && bytes.Length > 0) stream.Write(bytes, 0, bytes.Length);
+        stream.Flush();
+    }
+
+    private static void WriteResponseHeader(NetworkStream stream, int code, string contentType, string extraHeaders, long contentLength)
+    {
+        var sb = new StringBuilder(256);
+        sb.Append(StatusLine(code)).Append("\r\n");
+        sb.Append("Content-Type: ").Append(CleanHeaderValue(contentType, "application/octet-stream")).Append("\r\n");
+        sb.Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
+        if (contentLength >= 0)
+            sb.Append("Content-Length: ").Append(contentLength.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append("\r\n");
+        if (!string.IsNullOrEmpty(extraHeaders)) sb.Append(extraHeaders);
+        sb.Append("Connection: close\r\n\r\n");
+        var bytes = Encoding.ASCII.GetBytes(sb.ToString());
+        stream.Write(bytes, 0, bytes.Length);
+        stream.Flush();
     }
 
     public void Dispose()
     {
+        if (!_running) return;
         _running = false;
         ClearAudioUrls();
         try { _listener.Stop(); } catch { }
+
+        List<HttpWebRequest> reqs;
+        List<TcpClient> clients;
+        lock (_activeSync)
+        {
+            reqs = new List<HttpWebRequest>(_activeRequests);
+            clients = new List<TcpClient>(_activeClients);
+        }
+        foreach (var r in reqs) { try { r.Abort(); } catch { } }
+        foreach (var c in clients) { try { c.Close(); } catch { } }
+
+        var t = _thread;
+        if (t != null && t.IsAlive && !ReferenceEquals(t, Thread.CurrentThread))
+        {
+            try { t.Join(1000); } catch { }
+        }
+
+        var deadline = Environment.TickCount + 1000;
+        while (Environment.TickCount < deadline)
+        {
+            lock (_activeSync)
+            {
+                if (_activeClients.Count == 0) break;
+            }
+            Thread.Sleep(20);
+        }
     }
 }

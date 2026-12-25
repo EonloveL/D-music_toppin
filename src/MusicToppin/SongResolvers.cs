@@ -19,6 +19,7 @@ internal static class SongResolvers
     internal static Func<SongRequest, ResolvedSong> OnlineQQResolver = null;
     internal static Func<string, List<Netease.Candidate>> OnlineNeteaseSearcher = null;
     internal static Func<string, List<QQMusic.Candidate>> OnlineQQSearcher = null;
+    internal static Func<long, Netease.Candidate> NeteaseLookupCandidate = null;
 
     public static ResolvedSong Resolve(SongRequest request)
     {
@@ -100,7 +101,8 @@ internal static class SongResolvers
             SourceLabel = "本地",
             PageUrl = "local://" + track.Id,
             TrackId = track.Id,
-            LocalPath = track.Path
+            LocalPath = track.Path,
+            Duration = LocalAudioDuration.GetDuration(track.Path)
         };
     }
 
@@ -115,7 +117,8 @@ internal static class SongResolvers
             Artist = track.Artist,
             SourceLabel = "本地",
             TrackId = track.Id,
-            LocalPath = track.Path
+            LocalPath = track.Path,
+            Duration = LocalAudioDuration.GetDuration(track.Path)
         };
     }
 
@@ -126,7 +129,12 @@ internal static class SongResolvers
     public static ResolvedSong Preview(SongRequest request)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
-        if (request.Source == SongSource.Bilibili || request.IsVideo) return null;
+        if (request.Source == SongSource.Bilibili || request.IsVideo)
+        {
+            string bvid;
+            if (!Bilibili.TryExtractBvid(request.Query, out bvid)) return null;
+            return Bilibili.PreviewView(bvid);
+        }
 
         if (request.Source == SongSource.Local)
             return PreviewLocal(request);
@@ -147,14 +155,15 @@ internal static class SongResolvers
         {
             long id;
             if (!long.TryParse(request.Query, out id) || id <= 0) return null;
-            var candidate = Netease.LookupCandidate(id);
+            var candidate = NeteaseLookupCandidate != null ? NeteaseLookupCandidate(id) : Netease.LookupCandidate(id);
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.Name)) return null;
             return new ResolvedSong
             {
                 Title = candidate.Name,
                 Artist = candidate.Artist,
                 SourceLabel = "网易云",
-                TrackId = candidate.Id > 0 ? candidate.Id.ToString() : id.ToString()
+                TrackId = candidate.Id > 0 ? candidate.Id.ToString() : id.ToString(),
+                Duration = candidate.Duration
             };
         }
 
@@ -176,7 +185,8 @@ internal static class SongResolvers
                         Title = candidates[0].Name,
                         Artist = candidates[0].Artist,
                         SourceLabel = "网易云",
-                        TrackId = candidates[0].Id > 0 ? candidates[0].Id.ToString() : ""
+                        TrackId = candidates[0].Id > 0 ? candidates[0].Id.ToString() : "",
+                        Duration = candidates[0].Duration
                     };
                 }
             }
@@ -192,7 +202,8 @@ internal static class SongResolvers
                         Title = candidates[0].Name,
                         Artist = candidates[0].Artist,
                         SourceLabel = "QQ音乐",
-                        TrackId = candidates[0].Mid ?? ""
+                        TrackId = candidates[0].Mid ?? "",
+                        Duration = candidates[0].Duration
                     };
                 }
             }

@@ -32,6 +32,7 @@ internal sealed class OverlayState
     public double Position;
     public double Duration;
     public bool HasTimeline;
+    public bool TimelineEstimated;
     public string PrevTitle = "";
     public string PrevArtist = "";
     public string Accent = "#FF3B30";
@@ -44,6 +45,7 @@ internal sealed class OverlayState
     public string NextTitle = "";
     public string NextArtist = "";
     public int QueueCount;
+    public int PlayedCount;
     /// <summary>待播队列真实长度（不含当前播放，也不含默认歌单下一首），供点歌列表显示编号和「还有 N 首」。</summary>
     public int PendingQueueCount;
 
@@ -127,6 +129,8 @@ internal sealed class OverlayState
         builder.Append(",\"beatEpochMs\":").Append(BeatEpochMs);
         builder.Append(",\"beatCount\":").Append(BeatCount);
         builder.Append(",\"queueCount\":").Append(QueueCount);
+        builder.Append(",\"playedCount\":").Append(Math.Max(0, PlayedCount));
+        builder.Append(",\"timelineEstimated\":").Append(TimelineEstimated ? "true" : "false");
         builder.Append(",\"pendingQueueCount\":").Append(PendingQueueCount);
         builder.Append(",\"queueListEnabled\":").Append(QueueListEnabled ? "true" : "false");
         AppendString(builder, "queueListCorner", QueueListCorner ?? "tr");
@@ -1029,6 +1033,8 @@ internal sealed class OverlayServer : IDisposable
         builder.Append(",\"style\":").Append(state.Style);
         builder.Append(",\"playing\":").Append(state.Playing ? "true" : "false");
         builder.Append(",\"hasTimeline\":").Append(state.HasTimeline ? "true" : "false");
+        builder.Append(",\"timelineEstimated\":").Append(state.TimelineEstimated ? "true" : "false");
+        builder.Append(",\"playedCount\":").Append(Math.Max(0, state.PlayedCount));
         builder.Append(",\"show\":").Append(snap.Lines.Count > 0 ? "true" : "false");
         builder.Append(",\"position\":").Append(state.Position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"duration\":").Append(state.Duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
@@ -1435,7 +1441,15 @@ internal sealed class OverlayServer : IDisposable
     body.style-vinyl #owQueue{max-height:122px;}
   }
   /* ---- 扩展样式 5..12（与桌面浮窗同构，零外链）---- */
-  #extStyle{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:12px;pointer-events:none;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;}
+  #extStyle{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:12px;pointer-events:none;font-family:""Microsoft YaHei UI"",""PingFang SC"",system-ui,sans-serif;transition:transform .18s ease;}
+  #overlayToast{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:10px;max-width:90vw;z-index:80;padding:6px 12px;border-radius:999px;background:rgba(14,17,23,.95);border:1px solid rgba(255,255,255,.18);color:#F5F8FC;font-size:12.5px;line-height:1.35;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;}
+  #overlayToast.on{display:block;}
+  body.style-ext #overlayToast{top:10px;bottom:auto;}
+  @media (max-height:340px){
+    body.style-ext.has-sc:not(.sc-top) #extStyle{transform:translateY(-16px) scale(.78);}
+    body.style-ext.has-sc.sc-top #extStyle{transform:translateY(16px) scale(.78);}
+    body.style-ext.has-ext-toast #extStyle{transform:translateY(16px) scale(.76);}
+  }
   #extStyle.on{display:flex;}
   #extStyle .ext-card{display:none;}
   #extStyle .ext-card.on{display:block;}
@@ -1614,6 +1628,7 @@ internal sealed class OverlayServer : IDisposable
   <div id=""owQueueRows""></div>
 </div>
 <div id=""scBanner"" class=""sc-banner""></div>
+<div id=""overlayToast""></div>
 <div id=""vinyl"">
   <div class=""vcard"" id=""vCard"">
     <div class=""vdisc""><div class=""vlabel""></div><div class=""vhole""></div></div>
@@ -1790,6 +1805,7 @@ internal sealed class OverlayServer : IDisposable
     var lines=(st&&st.lines)||[];
     var pos=Number(st&&st.position)||0;
     if(!lines.length) return {l1:'',l2:'',fill:0};
+    if(!st.hasTimeline && !st.timelineEstimated) return {l1:lines[0].text||'',l2:lines.length>1?(lines[1].text||''):'',fill:0};
     if(pos<(lines[0].t||0)) return {l1:'',l2:lines[0].text||'',fill:0};
     var idx=0;
     for(var i=0;i<lines.length;i++){
@@ -1823,7 +1839,7 @@ internal sealed class OverlayServer : IDisposable
       var cardEl=document.getElementById('ext'+k);
       if(cardEl) cardEl.classList.toggle('on', k===s);
     }
-    var lyr=extFindLyrics(st);
+    var lyr=(st && st.lyricsEnabled!==false)?extFindLyrics(st):{l1:'',l2:'',fill:0};
     var title=st.title||'当前没有播放';
     var artist=st.artist||'';
     var req=st.requester||'';
@@ -1861,7 +1877,7 @@ internal sealed class OverlayServer : IDisposable
     } else if(s===9){
       extSetCover('e9Cov', cNonce);
       setT('e9Title', title+(artist?' · '+artist:''));
-      setT('e9Meta', (req?('点歌：'+req+' · '):'')+timeStr);
+      var mTail=timeStr||(st.playing?'正在播放':'已暂停'); setT('e9Meta', (req?('点歌：'+req+' · '):'')+mTail);
       var k1=document.getElementById('e9L1');
       if(k1){ k1.textContent=lyr.l1||title; k1.style.setProperty('--k-fill', lyr.fill.toFixed(1)+'%'); }
       setT('e9L2', lyr.l2); setW('e9Fill', pct);
@@ -2012,6 +2028,19 @@ internal sealed class OverlayServer : IDisposable
   var card=document.getElementById('card');
   var lastToast=0, toastTimer=null;
 var lastGlLyricKey='', lastOwLyricKey='';
+  var overlayToastEl=document.getElementById('overlayToast');
+  function showOverlayToast(text){
+    if(!overlayToastEl) return;
+    overlayToastEl.textContent=text;
+    overlayToastEl.classList.add('on');
+    if(document.body) document.body.classList.add('has-ext-toast');
+    if(overlayToastEl._toastTimer) clearTimeout(overlayToastEl._toastTimer);
+    overlayToastEl._toastTimer=setTimeout(function(){ overlayToastEl.classList.remove('on'); if(document.body) document.body.classList.remove('has-ext-toast'); },4500);
+  }
+  function hideOverlayToast(){
+    if(overlayToastEl){ overlayToastEl.classList.remove('on'); overlayToastEl.textContent=''; }
+    if(document.body) document.body.classList.remove('has-ext-toast');
+  }
   function showToast(text, el){
     el = el || document.getElementById('toast');
     el.textContent=text; el.classList.add('on');
@@ -2246,10 +2275,12 @@ var lastGlLyricKey='', lastOwLyricKey='';
     // 点歌提示在两种样式下都要显示（OW 用自己的 toast）
     if(st && st.toast && st.toastId && st.toastId !== lastToast){
       lastToast = st.toastId;
-      showToast(st.toast, st.style === 3 ? document.getElementById('owToast') : null);
+      if(st.style === 3) showToast(st.toast, document.getElementById('owToast'));
+      else if(st.style === 4 || (st.style >= 5 && st.style <= 12)) showOverlayToast(st.toast);
+      else showToast(st.toast);
     }
 
-    if(document.body) document.body.classList.toggle('style-vinyl', !!(st && st.style === 4));
+    if(document.body){ document.body.classList.toggle('style-vinyl', !!(st && st.style === 4)); document.body.classList.toggle('style-ext', !!(st && st.style >= 5 && st.style <= 12)); }
     if(st && st.style >= 5 && st.style <= 12){
       wrap.className=''; ow.className=''; vinyl.className='';
       var owToastExt=document.getElementById('owToast');
@@ -2263,11 +2294,13 @@ var lastGlLyricKey='', lastOwLyricKey='';
       applyVinyl(st);
     }
     else if(st && st.style === 3){
+      hideOverlayToast();
       wrap.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       ow.className='on';
       applyOw();
     }
     else{
+      hideOverlayToast();
       ow.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       var owToastEl=document.getElementById('owToast');
       owToastEl.classList.remove('on');

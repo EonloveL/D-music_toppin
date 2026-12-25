@@ -37,6 +37,7 @@ $sources = @(
     'SongBlacklist.cs',
     'SongDurationLimit.cs',
     'LocalAudioTags.cs',
+    'LocalAudioDuration.cs',
     'LocalLibrary.cs',
     'LocalAudioServer.cs',
     'PlayerPageServer.cs',
