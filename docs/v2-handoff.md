@@ -14,8 +14,8 @@
 | 分支 | `main` 是唯一开发线（V2 + v1.1.1 已合并）；`fix/v1` 保留为 v1.1.1 发布点 |
 | 最新提交 | 见 `git log -1` |
 | 构建 | `powershell -ExecutionPolicy Bypass -File .\build.ps1`（**不需要 .NET SDK**，首次自动下载工具链到 `.cache\nuget`） |
-| 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（1338 项纯 C# 离线，退出码 0 = 全过；无需 Node。播放器 JS 行为测试另跑 `powershell -ExecutionPolicy Bypass -File .\tests\run-player-js-tests.ps1`，需 PATH 有 node） |
-| 产物 | `build\MusicToppin-Setup.exe`（约 2287.5 KB）、`build\app\`（主程序约 1672.5 KB） |
+| 测试 | `powershell -ExecutionPolicy Bypass -File .\run-tests.ps1`（1363 项纯 C# 离线，退出码 0 = 全过；无需 Node。播放器 JS 行为测试另跑 `powershell -ExecutionPolicy Bypass -File .\tests\run-player-js-tests.ps1`，需 PATH 有 node） |
+| 产物 | `build\MusicToppin-Setup.exe`（约 2316.5 KB）、`build\app\`（主程序约 1867.5 KB） |
 | 运行 | 装好后从托盘启动；调试直接跑 `build\app\MusicToppin.exe` |
 
 **重要**：项目是 `.NET Framework 4.8` + 直接调 Roslyn `csc`（**不是** `dotnet build`，仓库里的 `MusicToppin.csproj` 是历史遗留，不要用它构建）。
@@ -44,8 +44,8 @@
 | `src/MusicToppin/Json.cs` | 零依赖只读 JSON（对象→Dictionary / 数组→List） |
 | `src/MusicToppin/TrayApp.cs` | 「弹幕点歌」菜单：连接/断开、队列状态、自动播放、放不了就跳下一首 |
 | `src/MusicToppin/Settings.cs` | `LiveRoomId`、`LiveAutoConnect`（记住直播间，启动自动重连） |
-| `tests/` | 1338 项纯 C# 单元测试（含时长上限与本地文件头时长、队列拒绝冷却回滚、热更新快照兼容、响度代理 Range/302/慢头/生命周期与路由纯函数、13 款样式契约等）；另有可选 Node 测试 `player-js-harness.js` + `run-player-js-tests.ps1` |
-| `src/MusicToppin/{PlayerPageServer,PlayerAudioPage,LocalAudioDuration,SongDurationLimit,HudStyleInfo,HudStylesRenderer}.cs` | v1.12.4 新增/重构核心：同源令牌代理（手动 302 补 Referer、4.5s 首字节预算）、双 `<audio>` 隔离播放器 HTML/JS 常量与路由纯函数、本地头时长、时长规则与历史两阶段预选/提交、13 款样式元数据与 5–12 GDI 绘制；v1.12.4 新增 GiftPriorityTracker（送礼资格场次 epoch/幂等退款）、VideoVolumePolicy（BV 独立音量/跟随语义）、OutroPolicy+OutroSettingsForm（下播感谢）、RequestHistory(Form)（点歌历史与一键黑名单）、WebView2Player 跨 100% 阈值换路保进度与 /video AudioContext 失活保护、QueuePersistence 11 段优先级快照 |
+| `tests/` | 1363 项纯 C# 单元测试（含时长上限与本地文件头时长、队列拒绝冷却回滚、热更新快照兼容、响度代理 Range/302/慢头/生命周期与路由纯函数、13 款样式契约等）；另有可选 Node 测试 `player-js-harness.js` + `run-player-js-tests.ps1` |
+| `src/MusicToppin/{PlayerPageServer,PlayerAudioPage,LocalAudioDuration,SongDurationLimit,HudStyleInfo,HudStylesRenderer}.cs` | v1.12.4 新增/重构核心：同源令牌代理（手动 302 补 Referer、4.5s 首字节预算）、双 `<audio>` 隔离播放器 HTML/JS 常量与路由纯函数、本地头时长、时长规则与历史两阶段预选/提交、13 款样式元数据与 5–12 GDI 绘制；v1.12.4 新增 GiftPriorityTracker（送礼资格场次 epoch/幂等退款）、VideoVolumePolicy（BV 独立音量/跟随语义）、OutroPolicy+OutroSettingsForm（下播感谢；v1.12.5 扩充 5 套风格、ComputeCardLayout DPI 纯布局、Range 流与 `/outro-video-error` 错误上报）、RequestHistory(Form)（点歌历史与一键黑名单）、WebView2Player 跨 100% 阈值换路保进度与 /video AudioContext 失活保护、QueuePersistence 11 段优先级快照 |
 
 行为要点：
 

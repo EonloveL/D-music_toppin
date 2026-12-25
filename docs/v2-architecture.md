@@ -4,7 +4,7 @@
 > 本文回答两件事：**能不能在当前架构上做**，以及 **BV 点播会把架构推向哪里**。
 >
 > **说明**：本文是 V2 立项时的评估快照，里面的体积、测试数量和弹幕链路（当时还是 getConf + zlib）已被后续版本更新。
-> 最新数据与实现请以 [README](../README.md)、[CHANGELOG](../CHANGELOG.md)、[v2-handoff](v2-handoff.md) 为准（当前版本 1.12.4）。
+> 最新数据与实现请以 [README](../README.md)、[CHANGELOG](../CHANGELOG.md)、[v2-handoff](v2-handoff.md) 为准（当前版本 1.12.5）。
 
 ---
 

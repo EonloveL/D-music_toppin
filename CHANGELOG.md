@@ -1,5 +1,25 @@
 ﻿# Changelog
 
+## v1.12.5（2026-12-26）
+
+- **下播本地循环视频背景与 Range 流式分发（T-130）**：
+  - 下播背景支持本地视频（MP4/M4V/WebM/MOV ≤300 MB，推荐 H.264 MP4 或标准导出 VP8/VP9 WebM 放本地磁盘）或图片（PNG/JPG/JPEG/WebP/BMP ≤20 MB）；视频 `<video muted loop playsinline>` 原生静音循环播放、不输出声音。
+  - `/outro-bg` 视频直接从磁盘流式分发，支持单区间 HTTP `Range`（206/`Content-Range`/`Accept-Ranges`/HEAD 无正文/越界 416）；与 `/video/stream` 统一 `ResolveRange` 规则：多区间（逗号）与重复 `Range` 头忽略回 200 全量、`bytes=-0` 与 `start>=total` 一致 416、`start>end` 与语法畸形/`+` 号忽略回 200、后缀/结束位置夹紧到文件末尾；Content-Type 去 CRLF 防注入。文件共享打开不锁死，共用最多 16 并发流 worker；Host 白名单与非 GET/HEAD 限制不变。
+  - 非下播不预载视频；退出下播/切图片/清空背景立即 `pause` 并移除 `src` 卸载，不在后台偷跑；`outroBgNonce` 全分支单调递增，避免清空后重载撞号漏换背景。
+  - 编码不支持或文件失效时自动回落夜空渐变；叠加层 `<video>` 解码错误向本机 `/outro-video-error` 上报一次（仅收错误码 2–4、按 nonce+code 30s 去重），写日志并触发不抢焦点桌面轻提示（`UiToast`）建议转码，保存反馈也附编码提示；不加载 WebView2 预检。
+- **5 套下播画面风格与手机遥控切换（T-131）**：
+  - 新增 0 苹果液态玻璃（默认）/ 1 复古影院剧场 / 2 深夜黑胶电台 / 3 全画幅留白 / 4 日系明信片 / 拍立得 共 5 套下播主题（与普通样式 0–12 互斥隔离）；所有动态文本 `textContent` 防 XSS。
+  - 桌面下播设置窗新增风格下拉（点「保存设置」生效落盘 `OutroStyle` 0–4，默认 0 老用户升级不变）；手机新增 `/api/action/outro/style`（HostOnly、严格整数 0–4 校验，受限链接 403），H5 新增「下播画面风格」5 按钮卡（移到队列上方、点击立即生效并同步桌面下拉、按钮全称统一 `min-height:44px`、360px 无横向溢出、busy 防连点、Admin 隐藏）。
+  - 托盘与手机开启下播确认弹窗改为显示当前所选风格名；设置窗支持 WebP 说明占位图与缩略降采样、原背景文件失效自动清空并保存其余设置、图片按 DPI 降采样预览。
+- **审查返修与自适应加固（OpenCode 独立返修）**：
+  - 修复首轮 R-A 阻断项（`outroBgLastNonce`/`applyOutro` 在 `apply` 内每拍重置导致视频每 400ms 重 `load()` 卡死）、退出下播视频后台续播、5 风格长文案/720p 水平重叠与越界切底、style 0 弹幕溢出压标题、每拍无差别重建 5 套 DOM 等；修复 R-B 多区间截断/Range 边界不一致/路径非法字符抛异常；修复 R-C 设置窗跨 DPI 布局越界与最小尺寸提示压反馈。
+  - 标题 `-webkit-line-clamp` 整行省略、正文整行 `line-height` 倍数高度封顶，超长按 `data-compact` 两档缩字号，720p 紧凑媒体查询；亮背景压暗与深色弹幕胶囊提升可读性；弹幕列表按可用高度整项容纳、徽标显示缓存总数（≤24）。
+  - `PageVersion` 19 → **20** 四处同步（旧 v17/v19 页升级自动刷新一次并保留查询参数）。
+- **质量与验证**：
+  - `run-tests.ps1`：**1347 → 1363 项全部通过 / 0 失败**（纯 C# 离线自包含）；`tests/run-player-js-tests.ps1` PASS；`build.ps1` **0 警告 0 错误**：`MusicToppin.exe` **1,912,320 字节（1867.5 KB，FileVersion 1.12.5.0）**、`payload.zip` **2,181,422 字节（2130.3 KB）**、`MusicToppin-Setup.exe` **2,372,096 字节（2316.5 KB）**。
+  - 三路全新独立 review（首轮 R-A 1B/2H/4M/4L、R-B 0B/0H/1M/5L、R-C 0B/0H/2M/4L）→ 逐条返修并补回归测试 → 三位原审查员窄增量复核最终均判**「可发布」**（R-A 判「可发布」、R-B 判「可发布」、R-C 判「可发布」）。真实 Edge CDP 视频连续播放/退出卸载/循环/nonce/错误上报/40 组布局矩阵、真实回环 Range 原始字节与并发、手机 H5 360px 与离屏 WinForms 多倍缩放实测通过。
+  - 未实测边界：未在 OBS 实机做视频码率主观流畅度标定、未在真实物理手机实机点按（用 Edge 360px 移动仿真 + 回环 HTTP 权限测试覆盖）、未执行安装器 `/S` 或卸载；视频编码以浏览器内核支持为准，推荐 H.264 MP4 / VP8/VP9 WebM。零新增第三方 DLL/NuGet、零新增常驻 Timer，`net48 + C# 12`。
+
 ## v1.12.4（2026-12-25）
 
 ### 新增与改进（Antigravity 开发 T-125～T-129，OpenCode 独立 review / 返修 / 实测与发版收口）
