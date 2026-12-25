@@ -283,7 +283,7 @@ namespace MusicToppin.Tests
                           !oh.Contains("bgVid.onended=function") &&
                           oh.Contains("qSig!==outroSigOQ") && oh.Contains("outroDmSigs[hostId]===sig") &&
                           oh.Contains("var dmStart=Math.max(0, dms.length-12);") &&
-                          oh.Contains("/outro-video-error?n="),
+                          oh.Contains("/outro-video-error?n=") && oh.Contains("bgKind==='image'") && oh.Contains("qAvailH") && oh.Contains("'… 还有 '+(qList.length-bestK)+' 首'"),
                 "overlay 结构: outro 状态与 applyOutro 位于 apply 外持久作用域、非下播调清理、无冗余 onended、列表签名去重、错误上报");
             TestRun.Check(oh.Contains("⚡ 已插队：") && oh.Contains("priorityTier > 0 ? '⚡ ' : ''") &&
                           oh.Contains("z-index:100"),

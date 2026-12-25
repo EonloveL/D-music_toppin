@@ -1924,8 +1924,8 @@ internal sealed class OverlayServer : IDisposable
   .outro-pl-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e0f2fe,#fff);}
   .outro-pl-times{position:relative;z-index:1;display:flex;justify-content:space-between;font-size:11.5px;font-family:Consolas,monospace;color:rgba(255,255,255,.82);margin-top:5px;}
   .outro-queue{padding:18px 20px;box-sizing:border-box;display:flex;flex-direction:column;min-height:0;max-height:46vh;overflow:hidden;}
-  .outro-q-list{position:relative;z-index:1;margin-top:10px;display:flex;flex-direction:column;gap:7px;overflow:hidden;}
-  .outro-q-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:12px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);font-size:13px;text-shadow:0 1px 6px rgba(0,0,0,.35);}
+  .outro-q-list{position:relative;z-index:1;min-height:0;margin-top:10px;display:flex;flex-direction:column;gap:7px;overflow:hidden;}
+  .outro-q-row{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:12px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);font-size:13px;text-shadow:0 1px 6px rgba(0,0,0,.35);}
   .outro-q-row.cur{background:rgba(56,189,248,.22);border-color:rgba(186,230,253,.48);}
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -3095,7 +3095,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
     setT('oMsg', msgTxt); setArrTxt(stc.omsgs, msgTxt);
     setArrTxt(stc.odate, dateTxt);
     var bgNonce=Number(st.outroBgNonce)||0;
-    var bgKind=bgNonce>0?(st.outroBgKind||'image'):'';
+    var rkBg=st.outroBgKind;
+    var bgKind=bgNonce>0 ? (rkBg===undefined || rkBg===null ? 'image' : rkBg) : '';
     var bgImg=document.getElementById('outroBgImg');
     var bgVid=document.getElementById('outroBgVid');
     if(bgNonce!==outroBgLastNonce || bgKind!==outroBgLastKind){
@@ -3121,7 +3122,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
           try{ bgVid.load(); }catch(e){}
           try{ var p0=bgVid.play(); if(p0&&p0.catch) p0.catch(function(){}); }catch(e){}
         }
-      } else if(bgNonce>0){
+      } else if(bgNonce>0 && bgKind==='image'){
         clearOutroBgVideo(bgVid);
         if(bgImg){
           bgImg.onload=function(){ bgImg.classList.add('ok'); };
@@ -3184,9 +3185,25 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var qSigParts=[];
     var maxQ=Math.min(qList.length,8);
     for(var qs=0;qs<maxQ;qs++){ var q0=qList[qs]; qSigParts.push((q0.title||'')+'\u0001'+(q0.requester||'')+'\u0001'+(q0.current?1:0)+(q0.priorityTier||0)+(q0.pinned?1:0)); }
-    var qSig='n'+qList.length+'|'+qSigParts.join('\u0002');
     var qHost=document.getElementById('oQList');
-    if(qHost && qSig!==outroSigOQ){
+    var qAvailH=0;
+    if(qHost && qHost.parentElement && oStyle===0){
+      try{
+        // 预算取 CSS max-height（只与视口高度相关，不随当前渲染行数收缩），避免「裁行->卡片变矮->下拍再裁行」的反馈递减
+        var qc=qHost.parentElement, qcs=window.getComputedStyle(qc), qhEl=qc.querySelector('.outro-sec-head');
+        var qcsHost=window.getComputedStyle(qHost);
+        var maxH=parseFloat(qcs.maxHeight);
+        if(isFinite(maxH) && maxH>0){
+          var boxFix=(qcs.boxSizing==='border-box') ? ((parseFloat(qcs.borderTopWidth)||0)+(parseFloat(qcs.borderBottomWidth)||0)+(parseFloat(qcs.paddingTop)||0)+(parseFloat(qcs.paddingBottom)||0)) : 0;
+          var headH=qhEl ? qhEl.offsetHeight : 0;
+          var mTop=parseFloat(qcsHost.marginTop)||0;
+          var innerAvail=maxH-boxFix-headH-mTop;
+          if(innerAvail>0) qAvailH=innerAvail;
+        }
+      }catch(e){}
+    }
+    var qSig='h'+qAvailH+'|n'+qList.length+'|'+qSigParts.join('\u0002');
+    if(qHost && qAvailH>0 && qSig!==outroSigOQ){
       outroSigOQ=qSig;
       qHost.textContent='';
       if(qList.length===0){
@@ -3209,11 +3226,39 @@ var lastGlLyricKey='', lastOwLyricKey='';
           row.appendChild(nm); row.appendChild(rq);
           qHost.appendChild(row);
         }
-        if(qList.length>maxQ){
-          var more=document.createElement('div');
-          more.className='outro-q-row';
-          more.textContent='… 还有 '+(qList.length-maxQ)+' 首';
+        // 与弹幕列表同源：按卡片可用高度整行预算，超预算尾部行整行省略并尽量保留「… 还有 N 首」汇总行，绝不半行裁切
+        var more=document.createElement('div');
+        more.className='outro-q-row';
+        more.textContent='… 还有 0 首';
+        qHost.appendChild(more);
+        var qRows=qHost.children;
+        var qHeights=[];
+        for(var qhi=0;qhi<qRows.length;qhi++) qHeights.push(qRows[qhi].offsetHeight||0);
+        var qGap=7;
+        try{ var qRg=parseFloat(window.getComputedStyle(qHost).rowGap); if(isFinite(qRg)) qGap=qRg; }catch(e){}
+        var moreH=qHeights[qHeights.length-1]||32;
+        var budget=qAvailH-2;
+        var bestK=-1;
+        for(var candK=maxQ;candK>=0;candK--){
+          var sumH=0;
+          for(var sk=0;sk<candK;sk++) sumH+=qHeights[sk]+(sk>0?qGap:0);
+          if(qList.length>candK) sumH+=(candK>0?qGap:0)+moreH;
+          if(sumH<=budget){ bestK=candK; break; }
+        }
+        if(bestK<0){
+          // 极端超矮卡片兜底：至少保留最后一条汇总或单行标题，交由 overflow:hidden 裁剪
+          bestK=0;
+          while(qHost.children.length>bestK) qHost.removeChild(qHost.lastChild);
           qHost.appendChild(more);
+          more.textContent='队列共 '+qList.length+' 首';
+        } else {
+          while(qHost.children.length>bestK) qHost.removeChild(qHost.lastChild);
+          if(qList.length>bestK){
+            more.textContent='… 还有 '+(qList.length-bestK)+' 首';
+            if(more.parentNode!==qHost) qHost.appendChild(more);
+          } else {
+            if(more.parentNode===qHost) qHost.removeChild(more);
+          }
         }
       }
     }
