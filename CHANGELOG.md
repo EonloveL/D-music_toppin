@@ -1,5 +1,30 @@
 ﻿# Changelog
 
+## v1.12.3（2026-12-25）
+
+### 新增与改进（昨晚三项新功能 OpenCode 三路独立 review / debug 返修与发版收口；另记录 T-116 真机验收）
+
+- **自定义单曲时长上限（T-122，`弹幕点歌 → 单曲时长上限`）**：
+  - 默认 **0 不限制**，预设 5/6/8/10/15 分钟与自定义 0 / 1–120 分钟整数；弹窗 DPI 缩放、错误红字两行不省略、父菜单与「当前值」同步回显。产品口径拍定为**方案 A「整曲预审拒播」**：超过 N 分钟的点歌整首不播、自动跳下一条（不是到时截断），**正在播放的歌曲不追溯**。
+  - 时长来源补全：`Preview` 网易云精确 ID（抽可注入查找钩子）与网易/QQ 搜索候选回填 `Duration`；BV 轻量预览 `Bilibili.PreviewView` 只请求 `/x/web-interface/view` 不取 `playurl`（消除原 BV 预览恒 null 死分支）；本地曲库 `ResolveLocal`/`PreviewLocal` 与纯文件头解析 `LocalAudioDuration`（WAV/RF64 含 `ds64`/FLAC/M4A/MP3 含 Xing/VBRI，元数据缓存，不整文件读、UI 无同步 IO）使观众「点歌 local」真正受上限约束（注意 `点歌 local` 属普通观众，不吃本地测试豁免）。
+  - 两道防线避免误删：预览提前出队仅限精确匹配（ID / BV / 显式本地或纯本地/本地优先 Auto 的确定性本地匹配）；普通在线关键词与普通在线优先回退本地统一留起播前终检按最终选曲判定。拒绝走 `RequestQueue.ReleaseRejectedItem` 仅回滚仍等于本次入队时间戳的冷却并释放 Current/每人名额（不误清后续新记录），清 SC `Pinned`/`Song` 横幅，`++_requestResultEpoch` 写最近结果，通过独立的 `#overlayToast` 让全 13 款样式都可见；文案原因前置、时长向上取整（`Math.Ceiling`）、长标题截断。
+  - 历史/手动/热更新一致性：「上一首 / 下一首」历史采用**两阶段只读预选 `PeekFirstAllowedFromTop` + 后台 fresh 重解析与 fresh 时长终检全通过后在同一同步块 `CommitRemoveTop` 提交**——早退/代次取消栈与 `Started` 零变化，确认提交后循环弹出不可用历史项并合并一条提示（不中断当前播放、不卡死栈顶、不造成两栈重叠或丢歌；全部超限清不可用项后返回 false 走正常兜底）；手动 BV / `--play-bv` 按本地测试开关口径（默认豁免），恢复基线先停后解析避免旧曲自然结束顶掉代次，时长拒绝/解析失败后清 `_manualPlaybackPending` 再 `ContinuePlayback()` 保证续播不空场（catch 清标记也加代次守卫）；`QueuePersistence` 向后兼容 7 段 `item` / 10 段 `current` 并可选存 SC ID / 本地测试标记，恢复当前续播项设 `SkipDurationCheck` 保住 `_resumeSeekSeconds` 且在终检通过后（含视频跟随分支）立即消费。
+- **应用内播放器响度均衡（T-123，`播放控制 → 响度均衡（动态压限平滑音量）`）**：
+  - 默认关闭，`HKCU\Software\MusicToppin` DWORD `LoudnessNormalize` 持久化并回读校验（写盘失败回滚内存值与菜单勾选并提示失败）；Toast 开/关均写明「下首/重播起…」，开关统一**下一首/重播起生效**（`SetLoudnessNormalizeAsync` 只改标志不动当前图，JS `setLoudnessNormalize` no-op）。文案与手册如实标明是**动态压限平滑音量（非逐曲 LUFS 归一）**，只作用应用内 `WebView2Player`（网易/QQ/本地/应用播放器出声的 BV），不影响外部 SMTC、Spotify 客户端或跟随视频小窗自出声；纯显示切开关不提前 `EnsurePlayer` 加载 WebView2。
+  - 双 `<audio>` 隔离修复 CORS 静音与假路由：原生 `<audio id="a">` 永不调用 `createMediaElementSource`；专用 `<audio id="normA">` 进 Web Audio 图（`src → compressor(-18dB, knee 18, ratio 4) → trim(0.8) → WaveShaper 软饱和(峰值上限约 0.85 ≈ -1.4dBFS) → master(__lastVol) → destination`），`normA.volume=1` 主音量后置解耦压限，0 音量精确静音；切路停并卸载非活动元素、`__playSeq` 防旧 play reject 误伤新歌、直连与停止时 `AudioContext.suspend()`；`playAudio` 返回真实 `isNorm` 同步 `_activeUseNorm`（含主备重试）；本地歌均衡开启时 `RegisterLocalFile` 直读文件流支持 Range/HEAD。
+  - `PlayerPageServer` 重构传输与安全：手动逐跳 301/302/303/307/308（≤5 跳，每跳重设完整 Chrome UA、B 站链锁定 Referer/Origin 或网易 Referer、`AddRange` Range），`IsSafeRedirectTarget` 限 http/https、禁 userinfo/localhost/.local/跨源环回/私网/link-local/IPv4-mapped IPv6 绕过（不回传外部 Location、不带 Cookie）；`FirstByteBudgetMs=4500` 总首字节预算（超时回 504 走备用，看门狗卡住也先试一次备用）；严格 `TryNormalizeSingleRange` + `AddRange`（后缀 `-N`、开放 `N-`、定长），非 2xx close 分帧转发真实 body 并透传 416 `Content-Range`，HEAD 无 body；3s 头读取总时限、连接 32/流 8 信号量上限（满即拒绝/503）、Accept 退避、`Poll` 检测下游断开主动 `Abort` 上游（实测约 0.1–0.3s 中止）、`Dispose` 关闭活动 socket/请求并限时等待（实测在真实转发中 23–35ms 返回）。查询 `%XX` 校验 400、严格 Host/Origin 校验、固定状态短语与 header 清洗、无 CORS、`nosniff`/`no-store`。
+  - 设备路由验证与回退：`setSink` 按实际出口只测 `AudioContext.setSinkId`（`preferNorm=true`）或 `a.setSinkId`（`preferNorm=false`）的 Promise，默认设备传 `''`；C# 以 `_sinkGate` 串行化并核本次返回 token 原子轮询 `__sinkToken` + `__sinkDone`（上限约 2s，不再固定盲等 120ms）。均衡 `AudioContext` 出口失败时参数化抑制 `SinkFailed`（无共享字段竞态），回退原生 `a` 按原选设备原声播放，仅原生 sink 成功才发「按原选设备播放」轻提示（不清除 CABLE 等持久化配置；原生也失败则走基线 `SinkFailed` 回默认）；运行时无 `AudioContext.setSinkId` 缓存 `_normSinkUnsupported` 后续直接走原生直连。重播 `RewindAsync` 模式未变直接 `Seek(0)` 复用缓冲（避免重拉与过期重下跳歌），模式变化才重新解析最新直链并完整起播；过渡期 `_playTransitioning` + `_current=null` 拦截暂停/继续/重播/seek 防 T-116 暂停标志与实际声音错位。
+- **8 款新播放器样式（T-124，编号 5–12）与样式基建**：
+  - 新增液态玻璃封面卡(5)、灵动岛音浪胶囊(6)、极简电影字幕(7)、日系杂志侧标(8)、逐字流光歌词(9)、无框 LED 点阵灯牌(10)、经典 GameBoy LCD(11)、Hi-Fi 荧光管功放屏(12)，桌面 GDI+ 与浏览器源同步支持；`PageVersion` 升为 **15** 触发 v1.12.2（v14）旧页自动升级一次（VM 验证 v14→v15 只 reload 一次并保留 query）；`HudStyleInfo`（13 名称/Clamp/`GetFlags`/`HasBuiltInLyrics`/`HasMotionBars`/`ShouldLoadLocalLyrics`）、远程/手机 0–12 校验与 H5 `STYLE_NAMES` 同步。
+  - review 返修：启动 `_hud.SetStyle(_settings.Style)` 修重启回退样式 0；`OverlayState` 输出 `playedCount`/`timelineEstimated` 让样式 8/11 显示真实编号；5–12 内置歌词尊重浏览器源 `lyricsEnabled`（关闭时回退歌名/状态不叠全局歌词），本地 `.lrc` 与在线歌词在 5–12 正确加载；新增 `<body>` 直属 `#overlayToast` 让样式 4/5–12 toast 真正可见并处理切换隐藏、SC（顶部/底部）与 toast 的小源组合避让 CSS；绿幕下 5/6/7/10 底框不透明、透明模式角像素 alpha=0；4 处 `g.Clip` 改 `using var` + `HudStylesRenderer.ReleaseResources` 退出幂等释放字体缓存；扩展样式不启动 `_animTimer`；样式 9 `MeasureString` 改 `NoWrap` 与绘制一致、`DrawRightText` 补省略；`QuickControlPanel` 显示当前 13 款选中样式名（前 5 卡快选说明）、`WizardForm` 补 13 款与尺寸/固定配色说明。`OverlayServer` CSS 规则均限定 `body.style-ext`，样式 0–4 选择器与行为未污染，样式 3 仍是唯一 `BrowserOnly`。
+- **T-116 用户真机验收**：用户反馈 **「T-116验收通过，功能正常」**（2026-12-25 记录到 `docs/COLLAB.md`，此前已随 v1.12.2 发布）。
+- **三路独立 review 与真实环境验证**：
+  - 样式（R-A）、音频（R-B）、时长与集成（R-C）首轮三路独立 review 均判需返修（R-A 0 阻断/1 高/6 中/5 低；R-B 1 阻断/1 高/4 中/3 低；R-C 0 阻断/6 高/8 中/7 低），经多轮返修与窄范围增量复核闭环，**三路最终增量复核均判「可发布」**（样式 R-A、音频 R-B、时长与集成 R-C；最终代码提交 `2e57e1e`）。
+  - `run-tests.ps1`：**976 → 1148 项通过 / 0 失败**，纯 C# 离线自包含（不依赖 Node；单测 exe 在无源码目录且 `PATH` 不含 Node 下实测全过）；播放器 JS 行为测试独立在 `tests/run-player-js-tests.ps1`（需 Node）。`build.ps1` **0 错误 0 编译警告**：主程序约 **1518 KB**、安装包约 **2251.5 KB**（版本 `1.12.3`）。无新增第三方 DLL/NuGet、无新增常驻 Timer。
+  - 真实 WebView2（隔离 UDF，扬声器音量置 0 静音，AnalyserNode 挂 `__lim` 测真实 PCM）验证：初始 OFF 不建 AudioContext、压限 PCM 非零、`createMediaElementSource` 只绑 `normA`（只建 1 ctx）、seek Range 206、开→关中/跨源切换恢复直连有声、6 轮 HTTP 代理与跨源直连交替无串流、真机 `AudioContext.sinkId`/`a.sinkId` 精确等于所选设备 ID、非法设备透传 `NotFoundError`、旧 token 慢 setSink 不冒领成功。真实 Edge CDP 验证 0–12 免刷新互斥切换、`NO.23`/`STAGE 23`、`lyricsEnabled` 开关、全 13 样式 toast 可见且与卡片 0 重叠、480×240 下 SC（底部/`?sc=top`）+toast+卡片三者两两 0 重叠、SC+队列+卡片在 1920×1080 零重叠、零 JS 异常。匿名只读公网（不带 Cookie、每响应 ≤2KB）实测会跳 PCDN 的 `upos-sz-mirrorhw/mirrorhwo1` 旧自动跳转 5/5 **403**、新代理 5/5 **206** 且 2KB 完整音频字节。
+  - 未实测项（如实声明）：本机无 VB-CABLE 虚拟声卡、未接 OBS 实听电平标定（路由与压限 PCM 信号已验证）；未用真实物理手机重测本轮样式/代点（T-116 上轮已获用户真机验收通过）；未用用户登录态 Cookie 做 QQ/网易 VIP 曲均衡听音（公网测试均匿名只读小 Range）；未执行安装器 `/S` 或卸载（保护用户正在运行的实例与配置）。
+
+
 ## v1.12.2（2026-12-24）
 
 ### 新增与改进（Antigravity 开发 T-116，OpenCode PRD / 三路独立 review / debug 返修与发版收口）
