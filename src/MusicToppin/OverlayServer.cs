@@ -89,12 +89,12 @@ internal sealed class OverlayState
     public string OutroMessage = "";
     public int OutroBgNonce;
     public string OutroBgKind = ""; // "" | "image" | "video"
-    public int OutroStyle; // 0=液态玻璃, 1=复古影院剧场, 2=深夜黑胶电台, 3=全画幅留白, 4=日系明信片, 5=中古奇幻冬日炉火
+    public int OutroStyle; // 0=液态玻璃, 1=复古影院剧场, 2=深夜黑胶电台, 3=全画幅留白, 4=日系明信片, 5=中古奇幻冬日壁炉
     public bool OutroCurtainClosed;
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 22;
+    public const int PageVersion = 23;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -1976,12 +1976,12 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=22') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=23') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=22') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=23') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
@@ -2111,10 +2111,10 @@ internal sealed class OverlayServer : IDisposable
   .ot4-ptit span:last-child{font-size:11.5px;font-weight:400;color:#78716c;flex-shrink:0;}
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
-  /* ---- 样式 5：中古奇幻 · 冬日炉火（写实木屋雪景 + 石砌壁炉 + 羊皮卷火漆 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=22') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  /* ---- 样式 5：中古奇幻 · 冬日壁炉（暖光木屋雪景 + 龙与地下城壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=23') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
-  .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 90%,rgba(245,130,32,.26) 0%,rgba(120,42,10,.12) 32%,rgba(10,8,6,.24) 68%,rgba(6,8,14,.56) 100%),linear-gradient(180deg,rgba(8,10,18,.34) 0%,transparent 32%,rgba(10,5,2,.38) 100%);}
+  .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 82%,rgba(255,158,48,.34) 0%,rgba(194,78,16,.18) 38%,rgba(28,14,6,.26) 72%,rgba(14,7,3,.52) 100%),linear-gradient(180deg,rgba(24,12,5,.26) 0%,rgba(255,176,72,.05) 45%,rgba(20,9,3,.34) 100%);}
   .ot5-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
   .ot5-snow i{position:absolute;top:-10px;width:5px;height:5px;border-radius:50%;background:rgba(241,245,249,.65);box-shadow:0 0 8px rgba(224,242,254,.6);animation:ot5Snow 11s linear infinite;}
   .ot5-snow i:nth-child(1){left:28%;animation-duration:12s;animation-delay:-1s;width:4px;height:4px;}
@@ -2124,21 +2124,21 @@ internal sealed class OverlayServer : IDisposable
   .ot5-snow i:nth-child(5){left:66%;animation-duration:13s;animation-delay:-5s;width:4px;height:4px;}
   .ot5-snow i:nth-child(6){left:73%;animation-duration:16s;animation-delay:-9s;width:4px;height:4px;opacity:.38;}
   @keyframes ot5Snow{0%{transform:translateY(0) translateX(0);opacity:0;}12%{opacity:.72;}78%{opacity:.36;}100%{transform:translateY(62vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:36px;top:56px;bottom:56px;width:24%;max-width:400px;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=22') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.68));color:#2f1b0e;}
+  .ot5-scroll-wrap{position:absolute;left:36px;top:56px;bottom:56px;width:24%;max-width:400px;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=23') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
   .ot5-scroll-inner{position:absolute;left:15.5%;right:15.5%;top:12%;bottom:11.5%;display:flex;flex-direction:column;overflow:hidden;}
   .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:10px;padding-right:48px;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
   .ot5-dm-row{flex-shrink:0;font-size:14.5px;line-height:1.48;color:#301b0e;padding:7px 10px;border-radius:5px;background:rgba(120,66,18,.08);border-left:2.5px solid rgba(138,34,20,.52);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot5-dm-row b{color:#7c2314;font-weight:700;margin-right:6px;}
-  .ot5-plaque{position:absolute;left:50%;top:72px;transform:translateX(-50%);width:41.5%;max-width:640px;max-height:calc(100vh - 460px);z-index:3;box-sizing:border-box;padding:30px 38px 26px;text-align:center;border-radius:14px;background:linear-gradient(160deg,rgba(28,16,10,.78) 0%,rgba(16,9,6,.74) 100%);backdrop-filter:blur(12px);border:1.5px solid rgba(217,169,89,.68);box-shadow:0 24px 58px rgba(0,0,0,.64),inset 0 0 0 4px rgba(12,7,4,.58),inset 0 0 0 5px rgba(245,198,108,.30);overflow:hidden;}
+  .ot5-plaque{position:absolute;left:50%;top:54px;transform:translateX(-50%);width:41.5%;max-width:640px;max-height:calc(100vh - 495px);z-index:3;box-sizing:border-box;padding:30px 38px 26px;text-align:center;border-radius:14px;background:linear-gradient(160deg,rgba(28,16,10,.78) 0%,rgba(16,9,6,.74) 100%);backdrop-filter:blur(12px);border:1.5px solid rgba(217,169,89,.68);box-shadow:0 24px 58px rgba(0,0,0,.62),0 0 42px rgba(245,148,38,.18),inset 0 0 0 4px rgba(18,10,5,.56),inset 0 0 0 5px rgba(251,191,36,.32);overflow:hidden;}
   .ot5-kicker{font-family:""Georgia"",""Songti SC"",serif;font-size:12px;letter-spacing:3.2px;color:#fcd34d;text-shadow:0 2px 10px rgba(0,0,0,.8);}
   .ot5-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(26px,2.2vw,42px);font-weight:700;line-height:1.25;letter-spacing:1.4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fff7e6;margin-top:14px;text-shadow:0 4px 18px rgba(0,0,0,.84);word-break:break-word;}
   .ot5-rule{width:130px;height:1.5px;margin:16px auto;background:linear-gradient(90deg,transparent,#d9a959,#fef08a,#d9a959,transparent);}
   .ot5-msg{font-size:clamp(14.5px,1.04vw,19.5px);line-height:1.66;max-height:calc(1.66em * 5);overflow:hidden;color:rgba(255,244,220,.94);white-space:pre-wrap;text-shadow:0 2px 12px rgba(0,0,0,.82);word-break:break-word;}
   .ot5-pfoot{margin-top:18px;padding-top:11px;border-top:1px dashed rgba(217,169,89,.38);font-size:12px;letter-spacing:1px;color:rgba(253,224,171,.84);display:flex;justify-content:space-between;gap:12px;}
-  .ot5-hearth{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:45%;max-width:680px;height:405px;z-index:3;pointer-events:none;display:flex;align-items:flex-end;justify-content:center;}
+  .ot5-hearth{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:48%;max-width:820px;height:440px;z-index:3;pointer-events:none;display:flex;align-items:flex-end;justify-content:center;}
   .ot5-hearth-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;object-position:bottom center;filter:drop-shadow(0 8px 34px rgba(0,0,0,.62));}
-  .ot5-fire-pulse{position:absolute;left:50%;bottom:14%;width:58%;height:48%;transform:translateX(-50%);z-index:2;pointer-events:none;mix-blend-mode:screen;background:radial-gradient(ellipse at 50% 70%,rgba(255,190,64,.52) 0%,rgba(234,88,12,.26) 42%,transparent 72%);animation:ot5Pulse 2.4s ease-in-out infinite alternate;}
+  .ot5-fire-pulse{position:absolute;left:50%;bottom:10%;width:72%;height:62%;transform:translateX(-50%);z-index:2;pointer-events:none;mix-blend-mode:screen;background:radial-gradient(ellipse at 50% 66%,rgba(255,196,76,.56) 0%,rgba(245,112,24,.30) 44%,transparent 74%);animation:ot5Pulse 2.4s ease-in-out infinite alternate;}
   @keyframes ot5Pulse{0%{opacity:.45;transform:translateX(-50%) scale(.94);}50%{opacity:.82;transform:translateX(-50%) scale(1.04);}100%{opacity:.56;transform:translateX(-50%) scale(.98);}}
   .ot5-sparks{position:absolute;left:50%;bottom:24%;width:32%;height:44%;transform:translateX(-50%);z-index:2;pointer-events:none;overflow:visible;}
   .ot5-sparks i{position:absolute;bottom:0;width:4px;height:4px;border-radius:50%;background:#fef08a;box-shadow:0 0 8px #fb923c;animation:ot5Spark 3.4s ease-out infinite;}
@@ -2224,12 +2224,12 @@ internal sealed class OverlayServer : IDisposable
      .ot5-scroll-wrap{top:26px;bottom:24px;left:22px;width:23.5%;}
      .ot5-shead{font-size:13.5px;padding-right:34px;}
      .ot5-dm-row{font-size:12.5px;padding:5px 8px;}
-     .ot5-plaque{top:28px;padding:20px 26px 18px;max-height:calc(100vh - 300px);}
+     .ot5-plaque{top:24px;padding:20px 26px 18px;max-height:calc(100vh - 325px);}
      .ot5-title{font-size:clamp(22px,1.9vw,32px);margin-top:10px;}
      .ot5-msg{font-size:14px;line-height:1.5;max-height:calc(1.5em * 4);}
      .ot5-rule{margin:10px auto;}
      .ot5-pfoot{margin-top:10px;padding-top:8px;}
-     .ot5-hearth{height:256px;}
+     .ot5-hearth{height:290px;}
      .ot5-right{top:26px;bottom:24px;right:22px;gap:12px;}
      .ot5-mb-stage{max-height:200px;}
    }
@@ -2465,7 +2465,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot4-pbar""><i class=""js-ofill""></i></div>
     </div>
   </div>
-  <!-- 样式 5：中古奇幻 · 冬日炉火 -->
+  <!-- 样式 5：中古奇幻 · 冬日壁炉 -->
   <div class=""o-theme"" data-ot=""5"">
     <div class=""ot5-default-bg""></div>
     <div class=""ot5-scrim""></div>
@@ -2477,14 +2477,14 @@ internal sealed class OverlayServer : IDisposable
       </div>
     </div>
     <div class=""ot5-plaque"">
-      <div class=""ot5-kicker"">✦ WINTER HEARTH · 冬日炉火夜话 ✦</div>
+      <div class=""ot5-kicker"">✦ WINTER HEARTH · 冬日壁炉夜话 ✦</div>
       <div class=""ot5-title js-otitle""></div>
       <div class=""ot5-rule""></div>
       <div class=""ot5-msg js-omsg""></div>
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=22"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=23"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -2492,7 +2492,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=22"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=23"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -3602,7 +3602,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 22){
+      if(st.pageVersion !== 23){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -3850,7 +3850,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=22' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=23' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

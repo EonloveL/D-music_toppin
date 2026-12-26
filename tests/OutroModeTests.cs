@@ -83,7 +83,7 @@ namespace MusicToppin.Tests
                           OutroPolicy.OutroStyleLabel(2) == "深夜黑胶电台" &&
                           OutroPolicy.OutroStyleLabel(3) == "全画幅留白" &&
                           OutroPolicy.OutroStyleLabel(4) == "日系明信片 / 拍立得" &&
-                          OutroPolicy.OutroStyleLabel(5) == "中古奇幻 · 冬日炉火",
+                          OutroPolicy.OutroStyleLabel(5) == "中古奇幻 · 冬日壁炉",
                 "outro: 6 套下播风格编号夹紧与名称映射正确");
 
             RemoteActionInput inp;
@@ -247,7 +247,7 @@ namespace MusicToppin.Tests
             var rh = RemoteControlServer.PageHtml;
             TestRun.Check(rh.Contains("plModeBtns") && rh.Contains("时间权重随机") &&
                           rh.Contains("outroStyleBtns") && rh.Contains("/api/action/outro/style") &&
-                          rh.Contains("复古影院剧场") && rh.Contains("中古奇幻 · 冬日炉火") &&
+                          rh.Contains("复古影院剧场") && rh.Contains("中古奇幻 · 冬日壁炉") &&
                           rh.Contains("outroCurtainRow") && rh.Contains("btnOutroCurtain") && rh.Contains("/api/action/outro/curtain") &&
                           rh.Contains("outroGuard") && rh.Contains("outroUnlock") && rh.Contains("btnOutroHold") &&
                           rh.Contains("OUTRO_HOLD_MS = 1500") && rh.Contains("/api/action/outro"),
@@ -295,7 +295,7 @@ namespace MusicToppin.Tests
                           oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&
                           oh.Contains("ot2-disc") && oh.Contains("ot3-pill") && oh.Contains("ot4-polaroid") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
-                "overlay H5: 包含 6 套写实下播风格（影院幕布开关 + 冬日炉火/附魔留音匣）、循环视频背景与退出清理");
+                "overlay H5: 包含 6 套写实下播风格（影院幕布开关 + 冬日壁炉/附魔留音匣）、循环视频背景与退出清理");
             TestRun.Check(OverlayServer.OutroAssetPath("theater-curtain.jpg") != null &&
                           OverlayServer.OutroAssetPath("hearth-fireplace.png") != null &&
                           OverlayServer.OutroAssetPath("../evil.png") == null &&

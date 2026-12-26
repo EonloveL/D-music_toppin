@@ -195,7 +195,7 @@ internal static class OutroPolicy
             case 2: return "深夜黑胶电台";
             case 3: return "全画幅留白";
             case 4: return "日系明信片 / 拍立得";
-            case 5: return "中古奇幻 · 冬日炉火";
+            case 5: return "中古奇幻 · 冬日壁炉";
             default: return "苹果液态玻璃";
         }
     }

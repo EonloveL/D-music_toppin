@@ -1027,7 +1027,7 @@ internal sealed class RemoteControlServer : IDisposable
   var TOKEN_KEY = 'mt_remote_token';
   var STYLE_NAMES = ['击杀播报','极简','环状毛玻璃','守望先锋模式','黑胶卡片','液态玻璃封面卡','灵动岛音浪胶囊','极简电影字幕','日系杂志侧标','逐字流光歌词','无框 LED 点阵灯牌','经典 GameBoy LCD','Hi-Fi 荧光管功放屏'];
   var PL_MODES = ['顺序播放','随机洗牌','时间权重随机'];
-  var OUTRO_STYLES = ['苹果液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片 / 拍立得','中古奇幻 · 冬日炉火'];
+  var OUTRO_STYLES = ['苹果液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片 / 拍立得','中古奇幻 · 冬日壁炉'];
   var outroHoldTimer = null;
   var outroHoldRaf = null;
   var outroHoldStart = 0;
