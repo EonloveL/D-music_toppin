@@ -622,46 +622,19 @@ internal sealed class RequestStatsLogStore
     private static bool AtomicReplaceFile(string tmpFullPath, string targetFullPath)
     {
         // 首选 Win10+ NTFS POSIX 原子重命名（单次命名空间替换，无需先删除目标，不与只读读者冲突）
-        var renameStart = Environment.TickCount;
-        var posixSupported = true;
-        while (true)
-        {
-            int err;
-            if (TryPosixRename(tmpFullPath, targetFullPath, out err))
-            {
-                return true;
-            }
-            if (err == 87 || err == 50 || err == 1 || err == 120 || err == 17)
-            {
-                posixSupported = false;
-                break;
-            }
-            if (err != 5 && err != 32 && err != 183 && err != 1175)
-            {
-                posixSupported = false;
-                break;
-            }
-            if (Environment.TickCount - renameStart > 800) break;
-            Thread.SpinWait(120);
-        }
-
-        // 非 NTFS 或不支持 POSIX rename 的环境：回退到 File.Replace / MoveFileEx 原子替换（绝不使用非原子 File.Copy 覆盖）
         var fallbackStart = Environment.TickCount;
         while (true)
         {
             try
             {
+                // 同目录临时文件原子替换（绝不使用非原子 File.Copy 覆盖）
                 if (File.Exists(targetFullPath)) File.Replace(tmpFullPath, targetFullPath, null);
                 else File.Move(tmpFullPath, targetFullPath);
                 return true;
             }
-            catch (Exception ex)
+            catch
             {
-                var ioEx = ex as IOException;
-                if (ioEx != null && posixSupported)
-                {
-                    // POSIX rename 已支持但刚才因瞬时锁失败，回退路径再试 MoveFileEx
-                }
+                // 瞬时读者占用/共享冲突时回退 Win32 MoveFileEx 原子替换并做有界重试
                 try
                 {
                     if (MoveFileEx(tmpFullPath, targetFullPath, 0x1)) return true;
@@ -673,53 +646,6 @@ internal sealed class RequestStatsLogStore
             Thread.SpinWait(120);
         }
     }
-
-    private static bool TryPosixRename(string srcFullPath, string dstFullPath, out int win32Error)
-    {
-        IntPtr hSrc = CreateFile(srcFullPath, 0x00010000 /* DELETE */, 0x1 | 0x2 | 0x4, IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
-        if (hSrc.ToInt64() == -1 || hSrc == IntPtr.Zero)
-        {
-            win32Error = Marshal.GetLastWin32Error();
-            return false;
-        }
-        try
-        {
-            var ntPath = dstFullPath.StartsWith(@"\\??\", StringComparison.Ordinal) ? dstFullPath : (@"\\??\" + dstFullPath);
-            var name = ntPath.ToCharArray();
-            var offsetLen = IntPtr.Size == 8 ? 16 : 8;
-            var offsetName = IntPtr.Size == 8 ? 20 : 12;
-            var total = offsetName + (name.Length + 1) * 2;
-            var buf = Marshal.AllocHGlobal(total);
-            try
-            {
-                for (var i = 0; i < total; i++) Marshal.WriteByte(buf, i, 0);
-                Marshal.WriteInt32(buf, 0, 0x1 | 0x2); // FILE_RENAME_FLAG_REPLACE_IF_EXISTS | POSIX_SEMANTICS
-                Marshal.WriteIntPtr(buf, IntPtr.Size == 8 ? 8 : 4, IntPtr.Zero);
-                Marshal.WriteInt32(buf, offsetLen, name.Length * 2);
-                Marshal.Copy(name, 0, new IntPtr(buf.ToInt64() + offsetName), name.Length);
-                var ok = SetFileInformationByHandle(hSrc, 22 /* FileRenameInfoEx */, buf, (uint)total);
-                win32Error = ok ? 0 : Marshal.GetLastWin32Error();
-                return ok;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buf);
-            }
-        }
-        finally
-        {
-            CloseHandle(hSrc);
-        }
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern IntPtr CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetFileInformationByHandle(IntPtr hFile, int FileInformationClass, IntPtr lpFileInformation, uint dwBufferSize);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool CloseHandle(IntPtr hObject);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
@@ -742,20 +668,32 @@ internal sealed class RequestStatsLogStore
         if (idx >= s.Length) return false;
         var c = s[idx];
         if (c == '=' || c == '+' || c == '@') return true;
-        // 负号仅在构成算术/函数表达式（如 -2+3、-(...)）时中和；纯负数 ID（-123）与列表短横（- 歌名）保留原文
-        if (c == '-' && idx + 1 < s.Length)
+        // 负号仅放行纯负数（-123、-3.14）与短横文本（- 夜曲）；其余算术/函数形式（-2+3、-6/2、-SUM(1)、- 2+3 等）统一中和
+        if (c == '-')
         {
-            var rest = s.Substring(idx + 1);
-            var first = rest[0];
-            var looksExpr = first == '(' || (first >= '0' && first <= '9');
-            if (looksExpr)
+            if (idx + 1 >= s.Length) return false;
+            var next = s[idx + 1];
+            if (next == ' ')
             {
-                for (var i = 1; i < rest.Length; i++)
+                if (idx + 2 < s.Length)
                 {
-                    var rc = rest[i];
-                    if (rc == '+' || rc == '-' || rc == '*' || rc == '=' || rc == '(') return true;
+                    var afterSpace = s[idx + 2];
+                    return (afterSpace >= '0' && afterSpace <= '9') || afterSpace == '(';
                 }
+                return false;
             }
+            var rest = s.Substring(idx + 1);
+            var allNumber = true;
+            var dotCount = 0;
+            var digitCount = 0;
+            for (var i = 0; i < rest.Length; i++)
+            {
+                var rc = rest[i];
+                if (rc >= '0' && rc <= '9') digitCount++;
+                else if (rc == '.' && dotCount == 0) dotCount++;
+                else { allNumber = false; break; }
+            }
+            return !(allNumber && digitCount > 0);
         }
         return false;
     }

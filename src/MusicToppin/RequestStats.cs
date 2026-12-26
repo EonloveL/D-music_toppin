@@ -384,7 +384,7 @@ internal static class RequestStatsBuilder
             .Take(10)
             .Select(x => new StatRankItem
             {
-                Name = string.IsNullOrWhiteSpace(x.LatestName) ? ("UID: " + x.Uid.ToString(CultureInfo.InvariantCulture)) : x.LatestName,
+                Name = string.IsNullOrWhiteSpace(x.LatestName) ? "（昵称缺失）" : x.LatestName,
                 Subtitle = "UID: " + x.Uid.ToString(CultureInfo.InvariantCulture),
                 Count = x.Count,
                 Percent = x.Count * 100.0 / total
@@ -423,7 +423,7 @@ internal static class RequestStatsBuilder
                           report.LastLocalTime.Value.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
         }
 
-        sb.AppendLine("总点歌数：" + report.TotalRequests + " 次（其中 BV 视频 " + report.VideoCount + " 次、主播手动点播发起 " + report.ManualCount + " 次；两项口径可重叠，非互斥相加）");
+        sb.AppendLine("总点歌数：" + report.TotalRequests + " 次（成功起播口径；其中 BV 视频 " + report.VideoCount + " 次、主播手动点播发起 " + report.ManualCount + " 次；两项口径可重叠，非互斥相加）");
         sb.AppendLine("去重曲目：" + report.UniqueSongs + " 首（同名同歌手跨平台合并） | 涉及歌手/UP：" + report.UniqueArtists + " 位 | 活跃点歌观众：" + report.UniqueRequesters + " 人");
         sb.AppendLine("观众口径：UID 记录 " + report.UidAnchoredCount + " / " + report.TotalRequests + " 条；UID>0 按 UID 合并改名，无 UID 记录按昵称估算归并（同名或改名有误差）；观众榜仅列已锚定 UID 的观众，本地重播/本地测试与遥控标签不计入观众榜。各榜百分比均占当前范围总点歌次数。");
         if (report.LiveSessionCount > 0)

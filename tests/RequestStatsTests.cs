@@ -412,6 +412,18 @@ namespace MusicToppin.Tests
                           csv.Contains("'-2+3") && csv.Contains("\"' =HYPERLINK(") && csv.Contains("- 夜曲 (前奏)") && csv.Contains(",-123,"),
                 "stats csv: 公式注入单元格加单引号中和，普通连字符文本与负数 ID 不误伤");
 
+            string MinusRowCell(string titleVal)
+            {
+                var oneCsv = RequestStatsLogStore.ExportCsv(new List<RequestStatsRecord> { RawRec(titleVal, "A", "T1", "U", 5, DateTime.UtcNow) });
+                var marker = ",T1,";
+                var idxM = oneCsv.IndexOf(marker, StringComparison.Ordinal);
+                return idxM < 0 ? "<missing>" : oneCsv.Substring(idxM + marker.Length).Split(',')[0];
+            }
+            TestRun.Check(MinusRowCell("-6/2") == "'-6/2" && MinusRowCell("-SUM(1)") == "'-SUM(1)" &&
+                          MinusRowCell("- 2+3") == "'- 2+3" && MinusRowCell("-(1)") == "'-(1)" &&
+                          MinusRowCell("-123") == "-123" && MinusRowCell("-3.14") == "-3.14" && MinusRowCell("- 夜曲") == "- 夜曲",
+                "stats csv: 负号算术变体全中和，纯负数 ID 与短横文本保留原文");
+
             var csvRaw = RequestStatsLogStore.ExportCsv(new List<RequestStatsRecord> { RawRec("歌曲,含\"引号\"\n换行\r\nCRLF", "A", "T", "U", 1, DateTime.UtcNow) });
             TestRun.Check(csvRaw.Contains("\"歌曲,含\"\"引号\"\"\n换行\r\nCRLF\""), "stats csv: RFC-4180 换行引号逗号原样包裹");
 
@@ -494,6 +506,11 @@ namespace MusicToppin.Tests
                           summaryV.Contains("可重叠") && !summaryV.Contains("按 UID 锚定去重") &&
                           summaryV.Contains("UID: 8888"),
                 "stats prompt: 外发提示词不含完整 UID 与矛盾措辞，摘要如实标注可重叠与本地 UID");
+            var noNameReport = RequestStatsBuilder.BuildAnnual(new List<RequestStatsRecord> { RawRec("歌X", "A", "t1", "", 777777L, t0) }, StatsTimeRange.All, now);
+            TestRun.Check(!RequestStatsBuilder.BuildAiPrompt(noNameReport, "").Contains("777777") &&
+                          RequestStatsBuilder.BuildSummaryText(noNameReport).Contains("UID: 777777") &&
+                          RequestStatsBuilder.BuildSummaryText(noNameReport).Contains("成功起播口径"),
+                "stats prompt: 空昵称记录外发提示词不含 UID，本地摘要仍附 UID 并注明成功起播口径");
 
             // 滚动历史兜底提示不写成 50,000 上限
             var hist = new List<RequestHistoryEntry>();

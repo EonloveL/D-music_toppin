@@ -645,16 +645,18 @@ internal sealed class RequestStatsForm : Form
                 try
                 {
                     EmptyClipboard();
-                    var data = (text ?? "") + " ";
+                    var data = (text ?? "") + "\0";
                     var bytes = System.Text.Encoding.Unicode.GetBytes(data);
                     IntPtr hMem = GlobalAlloc(0x0042 /* GMEM_MOVEABLE | GMEM_ZEROINIT */, (UIntPtr)bytes.Length);
                     if (hMem == IntPtr.Zero) throw new ExternalException("无法分配剪贴板内存");
                     var ptr = GlobalLock(hMem);
-                    if (ptr != IntPtr.Zero)
+                    if (ptr == IntPtr.Zero)
                     {
-                        Marshal.Copy(bytes, 0, ptr, bytes.Length);
-                        GlobalUnlock(hMem);
+                        GlobalFree(hMem);
+                        throw new ExternalException("剪贴板内存锁定失败");
                     }
+                    Marshal.Copy(bytes, 0, ptr, bytes.Length);
+                    GlobalUnlock(hMem);
                     if (SetClipboardData(13 /* CF_UNICODETEXT */, hMem) == IntPtr.Zero)
                     {
                         GlobalFree(hMem);

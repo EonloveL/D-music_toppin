@@ -543,7 +543,7 @@ namespace MusicToppin.Tests
             TestRun.Check(oh.Contains(".ot5-mtag{font-size:10px;letter-spacing:.3px;}") && oh.Contains(".ot5-mtag>span{white-space:nowrap;}"),
                 "outro css: 720p 留音匣标题紧凑字距防孤字换行");
 
-            TestRun.Check(OverlayState.PageVersion == 25 && !oh.Contains("?v=24") && !oh.Contains("?v=24") &&
+            TestRun.Check(OverlayState.PageVersion == 25 && !oh.Contains("?v=24") &&
                           oh.Contains("/assets/outro/theater-curtain.jpg?v=25") && oh.Contains("/assets/outro/hearth-parchment.png?v=25"),
                 "outro pageVersion: 已升至 25 且美术与接口缓存参数同步无旧 v=24 残留");
             TestRun.Check(OverlayServer.OutroAssetPath(" theater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg ") == null &&
