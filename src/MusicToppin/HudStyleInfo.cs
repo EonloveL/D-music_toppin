@@ -221,8 +221,8 @@ internal static class HudStyleInfo
         scH = CleanSyncSize(scH, 100);
         var qW = CleanSyncSize(queueW, 368);
         var qH = CleanSyncSize(queueH, 160);
-        var toastTW = CleanSyncSize(toastW, 360);
-        var toastTH = CleanSyncSize(toastH, 32);
+        toastW = CleanSyncSize(toastW, 360);
+        toastH = CleanSyncSize(toastH, 32);
 
         var maxContL = Math.Max(pad, vw - pad - stackObsW);
         var maxContT = Math.Max(pad, vh - pad - (cardOffsetY + stackTotalH));
@@ -381,8 +381,6 @@ internal static class HudStyleInfo
             QueueTop = IRoundSync(bestQT)
         };
 
-        double scLeftF = (vw - scW) / 2.0;
-        double scTopYF = bestScTop ? 20.0 : (vh - 16.0 - scH);
         if (toastVisible)
         {
             double stackObsL = bestContL;

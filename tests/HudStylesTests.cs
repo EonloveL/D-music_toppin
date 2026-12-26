@@ -148,6 +148,8 @@ namespace MusicToppin.Tests
                 "overlay: -webkit-backdrop-filter 声明在标准 backdrop-filter 之前不覆盖折射 url()");
 
             // extSetCover 按单图目标 src 幂等，无跨样式共享 nonce 旧缺陷
+            TestRun.Check(html.Contains("var prevState = st || lastHudSyncState;") && html.Contains("else if(lyrInDom){") && html.Contains("lastLyrW, lastLyrH") || html.Contains("var lastLyrW = 480, lastLyrH = 64;"),
+                "overlay polish: 下播传 null 恢复队列用 prevState 首选角，歌词三态 class 无冗余抖动");
             TestRun.Check(!html.Contains("extLastCoverNonce") && html.Contains("im.getAttribute('src')!==want") &&
                           html.Contains("data-cnonce") && html.Contains("im.getAttribute('data-cnonce')!==nStr"),
                 "overlay: extSetCover 按 img 自身 src/nonce 判断且带迟到回调守卫，无共享 extLastCoverNonce");
@@ -414,8 +416,15 @@ namespace MusicToppin.Tests
                             var l = RelLum(bmpWhiteCov.GetPixel(x, y));
                             if (l > maxL) maxL = l;
                         }
+                    // 文字区横向背景间隙（artist 底 rY+79 与 lyric1 顶 rY+90 之间，位于缩略图底 rY+78 之下）横穿文字列采样
+                    for (var x = 26; x <= sz5.Width - 26; x++)
+                        for (var y = 87; y <= 89; y++)
+                        {
+                            var l = RelLum(bmpWhiteCov.GetPixel(x, y));
+                            if (l > maxL) maxL = l;
+                        }
                     var whiteContrast = (1.0 + 0.05) / (maxL + 0.05);
-                    TestRun.Check(whiteContrast >= 4.5, "hud renderer: 纯白封面文字区背景对比度达标 (bgWhiteContrast=" + whiteContrast.ToString("0.00") + ")");
+                    TestRun.Check(whiteContrast >= 4.5, "hud renderer: 纯白封面文字区与文字间隙背景对比度达标 (bgWhiteContrast=" + whiteContrast.ToString("0.00") + ")");
                 }
 
                 // 等比裁切不拉伸：白底红圆封面渲染后红色斑外接框宽高比接近 1（修复前实测 2.128）

@@ -345,6 +345,7 @@ internal sealed class HudForm : Form
 
     /// <summary>取消进行中的拖动（锁定/隐藏/弹菜单时调用，避免鼠标状态残留）。</summary>
     private Point _offscreenBackup = Point.Empty;
+    private bool _hasOffscreenBackup;
 
     private const int SWP_NOSIZE = 0x0001;
     private const int SWP_NOMOVE = 0x0002;
@@ -388,7 +389,7 @@ internal sealed class HudForm : Form
     /// <summary>桌面逻辑位置：离屏采集期间返回进入离屏前备份的位置，否则返回当前 Location。</summary>
     public Point LogicalLocation
     {
-        get { return IsOffscreen && _offscreenBackup != Point.Empty ? _offscreenBackup : Location; }
+        get { return IsOffscreen && _hasOffscreenBackup ? _offscreenBackup : Location; }
     }
 
     /// <summary>
@@ -399,7 +400,11 @@ internal sealed class HudForm : Form
     {
         if (offscreen)
         {
-            if (!IsOffscreen) _offscreenBackup = Location;
+            if (!IsOffscreen)
+            {
+                _offscreenBackup = Location;
+                _hasOffscreenBackup = true;
+            }
 
             IsOffscreen = true;
 
@@ -413,9 +418,10 @@ internal sealed class HudForm : Form
         if (!IsOffscreen) return;
 
         IsOffscreen = false;
-        if (_offscreenBackup != Point.Empty)
+        if (_hasOffscreenBackup)
         {
             Location = _offscreenBackup;
+            _hasOffscreenBackup = false;
         }
         Logger.Write("capture offscreen: restored");
         Render();

@@ -3230,6 +3230,7 @@ internal sealed class OverlayServer : IDisposable
   }
 
   var lastHudSyncState = null, lastHudSyncActive = false, lastSyncScTop = false, syncNoanimToken = 0;
+  var lastLyrW = 480, lastLyrH = 64;
   var syncQueueOverridden = false, syncToastOverridden = false;
 
   function setVarIfChanged(ds, key, val){
@@ -3259,10 +3260,11 @@ internal sealed class OverlayServer : IDisposable
         setVarIfChanged(ds, '--lyr-left', '');
         setVarIfChanged(ds, '--lyr-top', '');
 
+        var prevState = st || lastHudSyncState;
         if(owQueue && syncQueueOverridden){
           syncQueueOverridden = false;
           if(!owQueue.classList.contains('hidden')){
-            var prefQ = (st && st.queueListCorner) || 'tr';
+            var prefQ = (prevState && prevState.queueListCorner) || 'tr';
             if(prefQ!=='tl' && prefQ!=='tr' && prefQ!=='bl' && prefQ!=='br') prefQ='tr';
             var qCls = 'q-' + prefQ;
             if(owQueue.className !== qCls) owQueue.className = qCls;
@@ -3275,7 +3277,7 @@ internal sealed class OverlayServer : IDisposable
           overlayToastEl.style.removeProperty('bottom');
         }
 
-        var refSt = st || lastHudSyncState;
+        var refSt = prevState;
         var scOnNow = !!(scBanner && scBanner.classList.contains('on'));
         var posMode = scPlacement(refSt);
         if(body){
@@ -3287,7 +3289,7 @@ internal sealed class OverlayServer : IDisposable
           if(scBanner.className !== wantScCls) scBanner.className = wantScCls;
         }
       }
-      lastHudSyncState = st;
+      lastHudSyncState = st || lastHudSyncState;
       return;
     }
 
@@ -3321,14 +3323,17 @@ internal sealed class OverlayServer : IDisposable
       }
     }
 
-    if(lyricsGlobal && lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.remove('lyr-suppressed');
+    var lyrSuppressedAlready = !!(lyricsGlobal && lyricsGlobal.classList.contains('lyr-suppressed'));
     var lyrInDom = !!(lyricsGlobal && !lyricsGlobal.classList.contains('hidden'));
-    var lyrW = 480, lyrH = 64;
+    var lyrW = lastLyrW, lyrH = lastLyrH;
     if(lyricsGlobal){
       if(lyrInDom){
-        lyricsGlobal.style.maxWidth = Math.max(40, vw - 40) + 'px';
-        lyrW = lyricsGlobal.offsetWidth || 480;
-        lyrH = lyricsGlobal.offsetHeight || 64;
+        if(!lyrSuppressedAlready){
+          lyricsGlobal.style.maxWidth = Math.max(40, vw - 40) + 'px';
+          lyrW = lyricsGlobal.offsetWidth || lastLyrW;
+          lyrH = lyricsGlobal.offsetHeight || lastLyrH;
+          lastLyrW = lyrW; lastLyrH = lyrH;
+        }
       } else if(lyricsGlobal.style.maxWidth){
         lyricsGlobal.style.removeProperty('max-width');
       }
@@ -3380,9 +3385,12 @@ internal sealed class OverlayServer : IDisposable
       if(res.LyricsVisible){
         if(lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.remove('lyr-suppressed');
         if(!lyricsGlobal.classList.contains('synced-pos')) lyricsGlobal.classList.add('synced-pos');
-      } else {
+      } else if(lyrInDom){
         if(lyricsGlobal.classList.contains('synced-pos')) lyricsGlobal.classList.remove('synced-pos');
         if(!lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.add('lyr-suppressed');
+      } else {
+        if(lyricsGlobal.classList.contains('synced-pos')) lyricsGlobal.classList.remove('synced-pos');
+        if(lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.remove('lyr-suppressed');
       }
     }
 

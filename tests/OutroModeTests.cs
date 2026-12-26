@@ -551,7 +551,8 @@ namespace MusicToppin.Tests
                  uIdx = oh.IndexOf(outroPathToken, uIdx + outroPathToken.Length, StringComparison.Ordinal))
             {
                 var qMark = oh.IndexOf("?v=", uIdx, StringComparison.Ordinal);
-                var closeQuote = oh.IndexOf('\'', uIdx);
+                var closeSq = oh.IndexOf('\'', uIdx); var closeDq = oh.IndexOf('"', uIdx);
+                var closeQuote = closeSq < 0 ? closeDq : (closeDq < 0 ? closeSq : Math.Min(closeSq, closeDq));
                 outroUrlCount++;
                 if (qMark < 0 || (closeQuote >= 0 && qMark > closeQuote)) { allOutroAssetVerOk = false; continue; }
                 var ns = qMark + 3; var ne = ns;

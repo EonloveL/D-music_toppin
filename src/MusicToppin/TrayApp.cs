@@ -7590,6 +7590,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var x = _settings.X;
             var y = _settings.Y;
             rect = new Rectangle(x, y, w, h);
+            // (-1,-1) 表示从未保存坐标，按初始默认右上回退；其它不在屏坐标同样回退（不影响副屏合法负坐标）
             if ((x == -1 && y == -1) || !IsOnScreen(rect))
             {
                 var primary = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
