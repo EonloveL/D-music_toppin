@@ -37,6 +37,9 @@ internal sealed class TrayApp : ApplicationContext
     private RequestHistoryForm _requestHistoryForm;
     private RequestStatsForm _requestStatsForm;
     private readonly RequestHistoryStore _requestHistory = new RequestHistoryStore();
+    private readonly RequestStatsLogStore _requestStatsLog = new RequestStatsLogStore();
+    private string _currentLiveSessionId = "";
+    private DateTime? _currentLiveStartUtc;
     private int _requestResultEpoch;
     private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
     private ToolStripMenuItem _itemBlacklistMenu;
@@ -107,6 +110,12 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         Bilibili.VideoQuality = Bilibili.ClampVideoQuality(_settings.VideoQuality);
         _blacklist.LoadFromFile();
         _requestHistory.LoadFromFile();
+        _requestStatsLog.LoadFromFile();
+        if (_requestStatsLog.Count == 0 && _requestHistory.Count > 0)
+        {
+            _requestStatsLog.SeedFromHistoryIfEmpty(_requestHistory.Snapshot());
+            _requestStatsLog.SaveToFile();
+        }
         _localLibrary.LoadIndex();
         _localAudioServer = new LocalAudioServer(_localLibrary);
         SongResolvers.LocalLibrary = _localLibrary;
@@ -4777,6 +4786,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     {
         if (_danmaku != null) _danmaku.Stop();
         _giftPriority.Reset();
+        _currentLiveSessionId = "";
+        _currentLiveStartUtc = null;
 
         if (_superChats.Count > 0)
         {
@@ -5724,7 +5735,44 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _blacklistForm.Show();
     }
 
-    private void RecordRequestHistory(ResolvedSong song, string requester, bool isVideo, string fallbackBvid = "")
+    private void EnsureLiveSessionStarted()
+    {
+        if (_danmaku == null || !_danmaku.IsConnected || _danmaku.LiveStatus != 1) return;
+        var roomPrefix = _danmaku.RoomId + ":";
+        if (_currentLiveSessionId.Length > 0 && _currentLiveSessionId.StartsWith(roomPrefix, StringComparison.Ordinal))
+            return;
+        var nowUtc = DateTime.UtcNow;
+        var unix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        _currentLiveStartUtc = nowUtc;
+        _currentLiveSessionId = roomPrefix + unix;
+    }
+
+    private void RecordStatsLogEntry(ResolvedSong song, string requester, long requesterUid, bool isVideo, string fallbackBvid = "")
+    {
+        if (song == null) return;
+        try
+        {
+            EnsureLiveSessionStarted();
+            var rec = _requestStatsLog.RecordSong(
+                song,
+                requester,
+                requesterUid,
+                DateTime.UtcNow,
+                isVideo,
+                fallbackBvid,
+                _currentLiveSessionId,
+                _currentLiveStartUtc);
+            if (rec == null) return;
+            _requestStatsLog.SaveToFile();
+            _requestStatsForm?.Reload();
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("request stats record: " + ex.Message);
+        }
+    }
+
+    private void RecordRequestHistory(ResolvedSong song, string requester, bool isVideo, string fallbackBvid = "", long requesterUid = 0)
     {
         if (song == null) return;
         try
@@ -5732,8 +5780,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var entry = _requestHistory.RecordSong(song, requester, DateTime.UtcNow, isVideo, fallbackBvid);
             if (entry == null) return;
             _requestHistory.SaveToFile();
+            RecordStatsLogEntry(song, requester, requesterUid, isVideo, fallbackBvid);
             _requestHistoryForm?.Reload();
-            _requestStatsForm?.Reload();
         }
         catch (Exception ex)
         {
@@ -5830,7 +5878,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _requestStatsForm.Activate();
             return;
         }
-        _requestStatsForm = new RequestStatsForm(_requestHistory, ShowRequestHistoryForm);
+        _requestStatsForm = new RequestStatsForm(_requestStatsLog, _requestHistory, ShowRequestHistoryForm);
         _requestStatsForm.FormClosed += (sender, _) =>
         {
             if (ReferenceEquals(_requestStatsForm, sender)) _requestStatsForm = null;
@@ -6160,6 +6208,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             if (_danmaku.LiveStatus == 0)
             {
+                _currentLiveSessionId = "";
+                _currentLiveStartUtc = null;
                 // 连接是用户主动点的，这种情况值得弹一次气泡（平时点歌流程仍然静默）
                 _tray.ShowBalloonTip(6000, "直播间未开播",
                     "直播间 " + _danmaku.RoomId + " 现在没有开播，B 站不会推送弹幕，点歌不会有反应。\n" +
@@ -6169,6 +6219,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             }
             else
             {
+                EnsureLiveSessionStarted();
                 LiveNotify("Music Toppin",
                     "弹幕已连接：直播间 " + _danmaku.RoomId + "\n观众发「点歌 BV…」即可入队。", ToolTipIcon.Info);
             }
@@ -6192,6 +6243,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         if (_danmaku != null && _danmaku.IsConnected)
         {
+            if (_danmaku.LiveStatus == 1) EnsureLiveSessionStarted();
+            else if (_danmaku.LiveStatus == 0) { _currentLiveSessionId = ""; _currentLiveStartUtc = null; }
             var live = _danmaku.LiveStatus == 0 ? "（未开播）" : "";
             _liveStatus.Text = "直播间 " + _danmaku.RoomId + live +
                                " · 弹幕 " + _danmaku.MessageCount + " 条 · 队列 " + _queue.Count + " 首";
@@ -7097,6 +7150,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         _activeSong = song;
+        RecordStatsLogEntry(song, item.Requester, item.Request != null ? item.Request.RequesterUid : 0, resolvedHistoryVideo, resolvedHistoryId);
         _currentOwnEntry = new OwnHistoryEntry
         {
             Kind = OwnKind.Queue,
@@ -9611,6 +9665,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _exiting = true;
         SavePlaylistLastPlayed();
         _requestHistory.SaveToFile();
+        _requestStatsLog.SaveToFile();
         try { if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) { _outroSettingsForm.Close(); _outroSettingsForm.Dispose(); } } catch { }
 
         try

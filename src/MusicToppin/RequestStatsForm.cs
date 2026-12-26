@@ -3,10 +3,11 @@ using System.Text;
 
 namespace MusicToppin;
 
-/// <summary>直播间点歌数据统计与 AI 年度报告提示词窗口（单例、深浅主题自适应、零常驻 Timer）。</summary>
+/// <summary>直播间年度 / 阶段点歌数据统计与 AI 年度报告提示词窗口（锚定 B 站 UID、含 BV 解析标题与直播场次时间，零常驻 Timer）。</summary>
 internal sealed class RequestStatsForm : Form
 {
-    private readonly RequestHistoryStore _history;
+    private readonly RequestStatsLogStore _statsLog;
+    private readonly RequestHistoryStore _historyFallback;
     private readonly Action _openHistory;
 
     private readonly UiComboBox _rangeCombo;
@@ -30,25 +31,32 @@ internal sealed class RequestStatsForm : Form
     private readonly Label _statusLabel;
 
     private RequestStatsReport _currentReport = new RequestStatsReport();
-    private int _activeTab;
+    private List<RequestStatsRecord> _currentFilteredRecords = new List<RequestStatsRecord>();
     private readonly List<Font> _ownedFonts = new List<Font>();
 
+    /// <summary>兼容旧构造签名（仅用 300 条历史仓库时调用）。</summary>
     public RequestStatsForm(RequestHistoryStore history, Action openHistory)
+        : this(null, history, openHistory)
     {
-        _history = history ?? throw new ArgumentNullException(nameof(history));
+    }
+
+    public RequestStatsForm(RequestStatsLogStore statsLog, RequestHistoryStore historyFallback, Action openHistory)
+    {
+        _statsLog = statsLog;
+        _historyFallback = historyFallback;
         _openHistory = openHistory;
 
-        Text = "点歌数据统计与 AI 年度报告 · Music Toppin";
+        Text = "年度点歌数据统计与 AI 报告 · Music Toppin";
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(860, 660);
-        MinimumSize = new Size(700, 560);
+        ClientSize = new Size(880, 660);
+        MinimumSize = new Size(720, 560);
         UiTheme.ApplyForm(this);
 
         var header = UiTheme.MakeHeader(
-            "点歌数据统计与 AI 年度报告",
-            "基于点歌历史生成统计榜单与年度报告风格提示词，一键复制给任意 AI 生成专属报告",
+            "年度点歌数据统计与 AI 报告",
+            "锚定 B 站 UID 汇总曲目、BV 解析标题、歌手、平台与直播时段；一键复制提示词给任意 AI 生成年度报告",
             64);
 
         // 顶部筛选栏
@@ -75,8 +83,8 @@ internal sealed class RequestStatsForm : Form
             Location = new Point(76, 30),
             Width = 116
         };
-        _rangeCombo.Items.AddRange(new object[] { "今日", "近 7 天", "近 30 天", "全部记录" });
-        _rangeCombo.SelectedIndex = (int)StatsTimeRange.All;
+        _rangeCombo.Items.AddRange(new object[] { "今日", "近 7 天", "近 30 天", "本年度", "全部记录" });
+        _rangeCombo.SelectedIndex = (int)StatsTimeRange.ThisYear;
         UiTheme.StyleComboBox(_rangeCombo);
         _rangeCombo.SelectedIndexChanged += (_, _) => Reload();
 
@@ -132,12 +140,12 @@ internal sealed class RequestStatsForm : Form
 
         var kpiFont = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold);
         _ownedFonts.Add(kpiFont);
-        kpiRow.Controls.Add(MakeKpiCard("总点歌次数", kpiFont, out _kpiTotalVal), 0, 0);
+        kpiRow.Controls.Add(MakeKpiCard("总点歌 / 直播场次", kpiFont, out _kpiTotalVal), 0, 0);
         kpiRow.Controls.Add(MakeKpiCard("去重曲目 / 歌手", kpiFont, out _kpiUniqueVal), 1, 0);
-        kpiRow.Controls.Add(MakeKpiCard("活跃点歌观众", kpiFont, out _kpiUsersVal), 2, 0);
-        kpiRow.Controls.Add(MakeKpiCard("最热时段", kpiFont, out _kpiPeakVal), 3, 0);
+        kpiRow.Controls.Add(MakeKpiCard("活跃观众（UID 锚定）", kpiFont, out _kpiUsersVal), 2, 0);
+        kpiRow.Controls.Add(MakeKpiCard("最热时段 / BV 视频", kpiFont, out _kpiPeakVal), 3, 0);
 
-        // 视图切换按钮条（避免原生 TabControl 在深色模式下出现白边）
+        // 视图切换按钮条
         var tabBar = new Panel
         {
             Dock = DockStyle.Top,
@@ -152,8 +160,8 @@ internal sealed class RequestStatsForm : Form
             WrapContents = false,
             BackColor = UiTheme.Bg
         };
-        _tabRankBtn = MakeTabBtn("数据榜单", 96, () => SwitchTab(0));
-        _tabPromptBtn = MakeTabBtn("AI 报告提示词", 124, () => SwitchTab(1));
+        _tabRankBtn = MakeTabBtn("年度榜单", 96, () => SwitchTab(0));
+        _tabPromptBtn = MakeTabBtn("AI 年度报告提示词", 142, () => SwitchTab(1));
         _tabSummaryBtn = MakeTabBtn("纯文本摘要", 104, () => SwitchTab(2));
         tabFlow.Controls.AddRange(new Control[] { _tabRankBtn, _tabPromptBtn, _tabSummaryBtn });
         tabBar.Controls.Add(tabFlow);
@@ -166,10 +174,9 @@ internal sealed class RequestStatsForm : Form
             BackColor = UiTheme.Bg
         };
 
-        var monoFont = new Font("Consolas", 9.2f);
+        var monoFont = new Font("Consolas", 9.1f);
         _ownedFonts.Add(monoFont);
 
-        // Tab 0: 数据榜单（2x2 卡片网格）
         _rankPanel = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.Bg };
         var rankGrid = new TableLayoutPanel
         {
@@ -183,17 +190,15 @@ internal sealed class RequestStatsForm : Form
         rankGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
         rankGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
 
-        rankGrid.Controls.Add(MakeTextCard("热门歌曲 Top 10", monoFont, out _songsBox), 0, 0);
-        rankGrid.Controls.Add(MakeTextCard("热门歌手 Top 10", monoFont, out _artistsBox), 1, 0);
-        rankGrid.Controls.Add(MakeTextCard("头号点歌观众 Top 10", monoFont, out _usersBox), 0, 1);
-        rankGrid.Controls.Add(MakeTextCard("平台分布与时段概况", monoFont, out _metaBox), 1, 1);
+        rankGrid.Controls.Add(MakeTextCard("热门歌曲 / BV 解析标题 Top 10", monoFont, out _songsBox), 0, 0);
+        rankGrid.Controls.Add(MakeTextCard("热门歌手 / UP主 Top 10", monoFont, out _artistsBox), 1, 0);
+        rankGrid.Controls.Add(MakeTextCard("头号点歌观众 Top 10（锚定 B 站 UID）", monoFont, out _usersBox), 0, 1);
+        rankGrid.Controls.Add(MakeTextCard("平台分布、BV 与直播场次概况", monoFont, out _metaBox), 1, 1);
         _rankPanel.Controls.Add(rankGrid);
 
-        // Tab 1: AI 报告提示词
         _promptBox = MakeFullTextBox(monoFont);
         _promptBox.Visible = false;
 
-        // Tab 2: 纯文本摘要
         _summaryBox = MakeFullTextBox(monoFont);
         _summaryBox.Visible = false;
 
@@ -229,18 +234,19 @@ internal sealed class RequestStatsForm : Form
         var leftBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Left,
-            Width = 600,
+            Width = 680,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             BackColor = UiTheme.Surface
         };
         var copyPromptBtn = MakeBarBtn("一键复制 AI 提示词", UiButtonKind.Primary, 146, CopyAiPrompt);
-        var copySummaryBtn = MakeBarBtn("复制统计摘要", UiButtonKind.Secondary, 110, CopySummary);
-        var exportBtn = MakeBarBtn("导出报告 (.md)…", UiButtonKind.Secondary, 122, ExportMarkdown);
-        var historyBtn = MakeBarBtn("点歌历史…", UiButtonKind.Secondary, 96, () => _openHistory?.Invoke());
-        leftBar.Controls.AddRange(new Control[] { copyPromptBtn, copySummaryBtn, exportBtn, historyBtn });
+        var copySummaryBtn = MakeBarBtn("复制摘要", UiButtonKind.Secondary, 88, CopySummary);
+        var exportMdBtn = MakeBarBtn("导出报告 (.md)…", UiButtonKind.Secondary, 118, ExportMarkdown);
+        var exportCsvBtn = MakeBarBtn("导出明细 (.csv)…", UiButtonKind.Secondary, 120, ExportCsv);
+        var historyBtn = MakeBarBtn("点歌历史…", UiButtonKind.Secondary, 90, () => _openHistory?.Invoke());
+        leftBar.Controls.AddRange(new Control[] { copyPromptBtn, copySummaryBtn, exportMdBtn, exportCsvBtn, historyBtn });
 
-        var closeBtn = MakeBarBtn("关闭", UiButtonKind.Secondary, 76, Close);
+        var closeBtn = MakeBarBtn("关闭", UiButtonKind.Secondary, 74, Close);
         closeBtn.Margin = Padding.Empty;
         closeBtn.Dock = DockStyle.Right;
         CancelButton = closeBtn;
@@ -384,7 +390,6 @@ internal sealed class RequestStatsForm : Form
 
     private void SwitchTab(int index)
     {
-        _activeTab = index;
         _rankPanel.Visible = index == 0;
         _promptBox.Visible = index == 1;
         _summaryBox.Visible = index == 2;
@@ -400,33 +405,46 @@ internal sealed class RequestStatsForm : Form
     private StatsTimeRange SelectedRange()
     {
         var idx = _rangeCombo.SelectedIndex;
-        if (idx < 0 || idx > 3) return StatsTimeRange.All;
+        if (idx < 0 || idx > 4) return StatsTimeRange.ThisYear;
         return (StatsTimeRange)idx;
     }
 
     public void Reload()
     {
         if (IsDisposed) return;
-        var entries = _history.Snapshot();
-        _currentReport = RequestStatsBuilder.Build(entries, SelectedRange(), DateTime.Now);
+        var range = SelectedRange();
+        var now = DateTime.Now;
 
-        _kpiTotalVal.Text = _currentReport.TotalRequests + " 次";
+        if (_statsLog != null)
+        {
+            var all = _statsLog.Snapshot();
+            _currentFilteredRecords = RequestStatsBuilder.FilterRecords(all, range, now);
+            _currentReport = RequestStatsBuilder.BuildAnnual(all, range, now);
+        }
+        else
+        {
+            var entries = _historyFallback != null ? _historyFallback.Snapshot() : new List<RequestHistoryEntry>();
+            _currentFilteredRecords = new List<RequestStatsRecord>();
+            _currentReport = RequestStatsBuilder.Build(entries, range, now);
+        }
+
+        _kpiTotalVal.Text = _currentReport.TotalRequests + " 次 / " + _currentReport.LiveSessionCount + " 场";
         _kpiUniqueVal.Text = _currentReport.UniqueSongs + " / " + _currentReport.UniqueArtists;
         _kpiUsersVal.Text = _currentReport.UniqueRequesters + " 人";
-        _kpiPeakVal.Text = _currentReport.PeakHour >= 0
-            ? (_currentReport.PeakHour.ToString("00") + ":00 (" + _currentReport.PeakHourCount + ")")
-            : "—";
+        _kpiPeakVal.Text = (_currentReport.PeakHour >= 0 ? (_currentReport.PeakHour.ToString("00") + ":00") : "—") +
+                            " / " + _currentReport.VideoCount + " BV";
 
         _songsBox.Text = FormatRankLines(_currentReport.TopSongs, includeSubtitle: true);
         _artistsBox.Text = FormatRankLines(_currentReport.TopArtists, includeSubtitle: false);
-        _usersBox.Text = FormatRankLines(_currentReport.TopRequesters, includeSubtitle: false);
+        _usersBox.Text = FormatRankLines(_currentReport.TopRequesters, includeSubtitle: true);
         _metaBox.Text = FormatMetaLines(_currentReport);
 
         UpdateTextOutputs();
 
-        var scope = "当前口径：" + _currentReport.RangeLabel + "，共 " + _currentReport.TotalRequests + " 条点歌记录";
+        var scope = "当前口径：" + _currentReport.RangeLabel + "，共 " + _currentReport.TotalRequests +
+                    " 条（UID 锚定 " + _currentReport.UidAnchoredCount + " 条）";
         if (_currentReport.HistoryCapped)
-            scope += "（历史仓库最多保留最近 " + RequestHistoryStore.MaxEntries + " 条）";
+            scope += " · 已达日志容量上限";
         SetStatus(scope, UiTheme.TextSecondary);
     }
 
@@ -448,10 +466,9 @@ internal sealed class RequestStatsForm : Form
             var barLen = Math.Max(1, (int)Math.Round(it.Count * 8.0 / max));
             var bar = new string('█', barLen);
             var label = includeSubtitle && !string.IsNullOrWhiteSpace(it.Subtitle)
-                ? (it.Name + " - " + it.Subtitle)
+                ? (it.Name + "（" + it.Subtitle + "）")
                 : it.Name;
-            sb.Append((i + 1).ToString("0")).Append(". ")
-              .AppendLine(label);
+            sb.Append((i + 1).ToString("0")).Append(". ").AppendLine(label);
             sb.Append("   ").Append(bar).Append(" ")
               .Append(it.Count).Append("次 (").Append(it.Percent.ToString("0.0")).AppendLine("%)");
         }
@@ -469,13 +486,18 @@ internal sealed class RequestStatsForm : Form
             sb.AppendLine("• " + p.Name + "：" + p.Count + " 次（" + p.Percent.ToString("0.0") + "%）");
         }
         sb.AppendLine();
-        sb.AppendLine("【其他概况】");
-        sb.AppendLine("• 视频点播（BV）：" + report.VideoCount + " 次");
+        sb.AppendLine("【直播与 BV 概况】");
+        sb.AppendLine("• BV 视频点播：" + report.VideoCount + " 次");
         sb.AppendLine("• 主播手动点播：" + report.ManualCount + " 次");
-        if (report.PeakHour >= 0)
+        if (report.LiveSessionCount > 0)
         {
-            sb.AppendLine("• 最热时段：" + report.PeakHour.ToString("00") + ":00–" + report.PeakHour.ToString("00") + ":59（" + report.PeakHourCount + " 次）");
+            sb.AppendLine("• 直播场次：" + report.LiveSessionCount + " 场（场均 " + report.AvgRequestsPerSession.ToString("0.0") + " 次）");
+            sb.AppendLine("• 最热场次：" + report.BusiestSessionLabel);
         }
+        if (report.PeakMonth >= 1)
+            sb.AppendLine("• 最热月份：" + report.PeakMonth + " 月（" + report.PeakMonthCount + " 次）");
+        if (report.PeakHour >= 0)
+            sb.AppendLine("• 最热时段：" + report.PeakHour.ToString("00") + ":00–" + report.PeakHour.ToString("00") + ":59（" + report.PeakHourCount + " 次）");
         return sb.ToString().TrimEnd();
     }
 
@@ -512,15 +534,15 @@ internal sealed class RequestStatsForm : Form
     {
         using var dialog = new SaveFileDialog
         {
-            Title = "导出点歌统计与 AI 报告提示词",
+            Title = "导出年度点歌统计与 AI 报告提示词",
             Filter = "Markdown 文件 (*.md)|*.md|文本文件 (*.txt)|*.txt",
-            FileName = "music-toppin-stats-" + DateTime.Now.ToString("yyyyMMdd") + ".md"
+            FileName = "music-toppin-annual-stats-" + DateTime.Now.ToString("yyyyMMdd") + ".md"
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
             var sb = new StringBuilder();
-            sb.AppendLine("# Music Toppin 直播间点歌数据统计（" + _currentReport.RangeLabel + "）");
+            sb.AppendLine("# Music Toppin 直播间点歌统计（" + _currentReport.RangeLabel + "）");
             sb.AppendLine();
             sb.AppendLine("## 统计摘要");
             sb.AppendLine();
@@ -528,15 +550,36 @@ internal sealed class RequestStatsForm : Form
             sb.AppendLine(RequestStatsBuilder.BuildSummaryText(_currentReport).TrimEnd());
             sb.AppendLine("```");
             sb.AppendLine();
-            sb.AppendLine("## 可直接复制给 AI 的年度报告分析提示词");
+            sb.AppendLine("## 可直接复制给 AI 的年度报告提示词");
             sb.AppendLine();
             sb.AppendLine(RequestStatsBuilder.BuildAiPrompt(_currentReport, _nameBox.Text).TrimEnd());
             File.WriteAllText(dialog.FileName, sb.ToString(), new UTF8Encoding(false));
-            SetStatus("✓ 已导出到：" + dialog.FileName, UiTheme.Success);
+            SetStatus("✓ 已导出报告到：" + dialog.FileName, UiTheme.Success);
         }
         catch (Exception ex)
         {
             UiDialog.Show(this, "导出失败：" + ex.Message, "点歌数据统计", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void ExportCsv()
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Title = "导出点歌明细 CSV（含 BV 解析标题、UID 与直播时间）",
+            Filter = "CSV 文件 (*.csv)|*.csv",
+            FileName = "music-toppin-requests-" + DateTime.Now.ToString("yyyyMMdd") + ".csv"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            var csv = RequestStatsLogStore.ExportCsv(_currentFilteredRecords);
+            File.WriteAllText(dialog.FileName, csv, new UTF8Encoding(true)); // UTF-8 BOM 方便 Excel 直接打开
+            SetStatus("✓ 已导出 " + _currentFilteredRecords.Count + " 条明细到：" + dialog.FileName, UiTheme.Success);
+        }
+        catch (Exception ex)
+        {
+            UiDialog.Show(this, "导出 CSV 失败：" + ex.Message, "点歌数据统计", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
