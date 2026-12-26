@@ -1,5 +1,27 @@
 ﻿# Changelog
 
+## v1.12.7（2026-12-27）
+
+### 新增与改进（Antigravity 开发 T-136 / T-137，OpenCode 三路 review / 返修 / 终稿确认与发版收口）
+
+- **样式 5 液态玻璃封面卡真液态折射与色散高光边框（T-136，`d0d47af`）**：新增 `#e5Bg` 封面背景层、SVG `#hudLiquidRefract` 湍流位移折射透镜（`backdrop-filter: url(#hudLiquidRefract) blur(12px) saturate(195%)`）与色散棱镜渐变边框；文字层在透镜上方不扭曲；接入专辑封面背景与光斑过渡。
+- **桌面 HUD 拖动位置同步至大画布浏览器源（T-137，`26e836c`，除守望先锋样式 3）**：桌面浮窗工作区归一化位置经 `hudPosX`/`hudPosY` 下发，浏览器源按视口定位并支持 SC 自动避让。
+
+### OpenCode review 返修与打磨（提交 `ff1accf` 与非阻断打磨 `04dde51`）
+
+- **位置同步默认关闭与开关补齐（安全默认）**：`Settings.OverlayHudPosSync` 持久化（`ReadInt`/`WriteInt` 对称，缺键默认 `false`），托盘「样式 → 同步桌面浮窗位置到大画布源（守望先锋除外）」可勾选开关；`HudPosSync` 由全局设置与样式支持度共同决定。默认关时真实 Edge 对比 v1.12.6 基线 **96/96 组卡片位置 0 像素差、0 新重叠**。
+- **URL 参数与自动视口规则**：`?syncPos=0` 最高优先关闭；`?syncPos=1` 单源开启（需 `≥640×360` 避开小源 `@media` transform 冲突，不受全局关限制；样式 3/下播/`show=false` 恒拒）；未传参随全局开关，自动开启仅 `iw≥1024 && ih≥600 && iw>ih`（排除 `800×600`、`640×360`、竖屏等）。`SupportsOverlayPositionSync` 限合法 0–12 非 3，越界 `Style` 输出 `hudPosSync:false`；`ComputeNormalizedPosition` 改 double 运算防极端 `int` 溢出。
+- **防重叠纯函数布局求解器与 DOM 落位**：C# `ComputeHudSyncLayout` 与 JS 同构实现，联合卡片/上一首/内部提示堆栈、全局歌词、SC（尊重 `?sc`）、队列 4 角与 toast 最小化重叠；无空间时 `lyr-suppressed` 隐藏外部歌词不压卡，外部歌词本就隐藏时不增删 `lyr-suppressed`；toast 用 6 锚点 + 7×7 网格按原始重叠/间距/顺序选位并以 inline 定位脱离 `sc-top` 瞬移；队列角恢复用 `prevState`（下播传 `null` 也正确还原首选角）；样式 0/1/2 以 `#card` 锚定不受内部 toast 高度变化跳动。先写 CSS 变量后切启用类 + 首激活单帧 `hud-pos-noanim`（60ms 一次性 token 定时器移除）消除 `(20,20)` 滑翔。
+- **样式 5 两端对比度、等比与封面切换**：桌面模糊缓存改为匹配目标宽高比的缩略图并 `object-fit:cover` 等比居中裁切源矩形、预合成焦散层（单次 `DrawImage`），红圆宽高比 `2.128 → 1.04`；桌面 scrim 移至弧面反光后并提强度、文字 alpha 提高、`DrawTimePair` 支持光晕阴影（新增 4 向环绕阴影），桌面文字带 P05 对比度白封面 ≥5.90/亮黄 ≥6.52；浏览器 `#ext5.has-cov-bg .ext-lg-lens` 加深色压暗渐变、`brightness(.95)`、文字 alpha 提升、`-webkit-backdrop-filter` 前置不覆盖标准 `url()`（Edge 实测折射像素位移仍生效）。已释放封面 `IsUsableCoverBitmap` 防御回退、Clip `try/finally` 恢复、缓存异常 `blur` 释放；`extSetCover` 去共享 `extLastCoverNonce` 改按单图 `src`/`data-cnonce` 幂等与迟到回调守卫，跨样式换歌封面正确刷新。
+- **TrayApp/HudForm 集成细节**：`SetStyle` 末尾刷快照；解锁/显隐/离屏/绿幕切换显式刷快照；隐藏解锁 Toast 文案修正为已解锁说明、`ShowHud` 重置交互时间且隐藏期 `CheckRelock` 跳过；`HudForm.LogicalLocation` 用 `_hasOffscreenBackup` 修复 `(0,0)` 离屏恢复哨兵冲突；`ReleaseResources` 注释明确同 UI 线程契约；`run-tests.ps1` 注释更新；`PageVersion` 升至 **28** 全量同步，单测覆盖全部 7 处美术 `?v=` 精确版本、闭合引号防串行借用与 v24–v27 残留拒绝。
+
+### 测试与构建
+
+- 3 路独立首轮 review（R-A 0B/1H/5M/6L、R-B 0B/1H/1M/7L、R-C 0B/1H/3M/6L）→ OpenCode 返修 `ff1accf` → 原三位窄复核全部「可发布」→ 非阻断打磨 `04dde51` → 三位原审查员终稿确认全部「可发布」。单测 `run-tests.ps1` **1478/0**（较 v1.12.6 净增 33 项断言），无 Node 纯净 `PATH` 自包含单跑 **1478/0**，玩家 JS 测试 PASS；多组独立 C#/JS 差分（最高单组 32,000 组含退化尺寸全域）0 不一致。
+- `build.ps1`（唯一一次最终构建）：`MusicToppin.exe` **2,152,960 B（2102.5 KB，`FileVersion 1.12.7.0`）**、`payload.zip` **2,969,328 B（2899.7 KB）**、`MusicToppin-Setup.exe` **3,160,064 B（3086 KB）**。手册 65 页过 `PAGE_VERSION=28` 硬门禁审计（非末页最低填充 ≥48.2%）。未执行安装器 `/S` 或卸载，用户真实注册表与数据目录零改动。
+- 未实测边界：`backdrop-filter: url(#...)` 已在 Edge 159 实测生效并带纯模糊兜底，未在 OBS 内置 CEF 实机长测画质/码率；未在真实多屏环境做长时间物理拖动主观测试（几何 fuzz 与 Edge 矩阵覆盖）。
+
+
 ## v1.12.6（2026-12-26）
 
 ### 新增与改进（Antigravity 开发 T-132～T-135，OpenCode 独立 review / 返修 / 实测与发版收口）

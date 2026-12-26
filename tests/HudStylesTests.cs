@@ -148,7 +148,7 @@ namespace MusicToppin.Tests
                 "overlay: -webkit-backdrop-filter 声明在标准 backdrop-filter 之前不覆盖折射 url()");
 
             // extSetCover 按单图目标 src 幂等，无跨样式共享 nonce 旧缺陷
-            TestRun.Check(html.Contains("var prevState = st || lastHudSyncState;") && html.Contains("else if(lyrInDom){") && html.Contains("lastLyrW, lastLyrH") || html.Contains("var lastLyrW = 480, lastLyrH = 64;"),
+            TestRun.Check(html.Contains("var prevState = st || lastHudSyncState;") && html.Contains("else if(lyrInDom){") && html.Contains("lyrW = lastLyrW"),
                 "overlay polish: 下播传 null 恢复队列用 prevState 首选角，歌词三态 class 无冗余抖动");
             TestRun.Check(!html.Contains("extLastCoverNonce") && html.Contains("im.getAttribute('src')!==want") &&
                           html.Contains("data-cnonce") && html.Contains("im.getAttribute('data-cnonce')!==nStr"),
