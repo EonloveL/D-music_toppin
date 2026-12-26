@@ -180,7 +180,7 @@ internal static class OutroPolicy
         }
     }
 
-    public const int OutroStyleCount = 5;
+    public const int OutroStyleCount = 6;
 
     public static int ClampOutroStyle(int style)
     {
@@ -195,6 +195,7 @@ internal static class OutroPolicy
             case 2: return "深夜黑胶电台";
             case 3: return "全画幅留白";
             case 4: return "日系明信片 / 拍立得";
+            case 5: return "中古奇幻 · 冬日炉火";
             default: return "苹果液态玻璃";
         }
     }
@@ -219,8 +220,12 @@ internal static class OutroPolicy
 
         var lblW = r(94);
         l.StyleLbl = new OutroRect(pad, r(56), lblW, r(20));
-        var comboW = Math.Min(r(230), Math.Max(r(100), cw - pad - r(112)));
+        var curtReserve = r(104) + gap;
+        var comboW = Math.Min(r(230), Math.Max(r(100), cw - pad - r(112) - curtReserve));
         l.StyleCombo = new OutroRect(r(112), r(54), comboW, r(28));
+        var curtX = l.StyleCombo.Right + gap;
+        var curtW = Math.Min(r(124), Math.Max(r(86), cw - pad - curtX));
+        l.CurtainBtn = new OutroRect(curtX, l.StyleCombo.Y, curtW, l.StyleCombo.H);
 
         l.BgLbl = new OutroRect(pad, r(88), Math.Max(40, cw - pad * 2), r(20));
 
@@ -280,6 +285,7 @@ internal sealed class OutroCardLayout
     public OutroRect Status;
     public OutroRect StyleLbl;
     public OutroRect StyleCombo;
+    public OutroRect CurtainBtn;
     public OutroRect BgLbl;
     public OutroRect BgHost;
     public OutroRect PickBtn;

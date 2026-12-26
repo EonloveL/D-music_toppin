@@ -350,6 +350,7 @@ internal sealed class RemoteStateSnapshot
     public int PlaylistMode;
     public bool OutroMode;
     public int OutroStyle;
+    public bool OutroCurtainClosed;
     public bool HudVisible;
     public bool CanToggleHud;
 
@@ -456,6 +457,7 @@ internal sealed class RemoteStateSnapshot
         var os = OutroPolicy.ClampOutroStyle(OutroStyle);
         sb.Append(",\"outroStyle\":").Append(os);
         AppendStr(sb, "outroStyleName", OutroPolicy.OutroStyleLabel(os), true);
+        sb.Append(",\"outroCurtainClosed\":").Append(OutroCurtainClosed ? "true" : "false");
         sb.Append(",\"hudVisible\":").Append(HudVisible ? "true" : "false");
         sb.Append(",\"canToggleHud\":").Append((isHost && CanToggleHud) ? "true" : "false");
         sb.Append('}');
@@ -501,6 +503,7 @@ internal sealed class RemoteActionInput
     public int PlaylistMode;
     public bool OutroEnabled;
     public int OutroStyle;
+    public bool OutroCurtainClosed;
     public bool Confirmed;
     public bool Visible;
     // 服务端填充（非客户端 JSON 字段）：用于阻止超时/关闭/换 token 后的排队动作继续生效
@@ -538,6 +541,7 @@ internal static class RemoteValidation
             case "/api/action/playlist/mode":
             case "/api/action/outro":
             case "/api/action/outro/style":
+            case "/api/action/outro/curtain":
                 return true;
             default:
                 return false;
@@ -616,7 +620,8 @@ internal static class RemoteValidation
         else if (route == "/api/action/request" || route == "/api/action/queue/move" ||
                  route == "/api/action/queue/promote" || route == "/api/action/queue/remove" ||
                  route == "/api/action/volume" || route == "/api/action/style" || route == "/api/action/hud" ||
-                 route == "/api/action/playlist/mode" || route == "/api/action/outro" || route == "/api/action/outro/style")
+                 route == "/api/action/playlist/mode" || route == "/api/action/outro" || route == "/api/action/outro/style" ||
+                 route == "/api/action/outro/curtain")
         {
             error = "请求体不能为空";
             return false;
@@ -700,8 +705,15 @@ internal static class RemoteValidation
                 var osNode = root["value"];
                 int osVal;
                 if (osNode == null || !TryReadStrictInt(osNode, out osVal) || osVal < 0 || osVal >= OutroPolicy.OutroStyleCount)
-                { error = "下播风格必须是 0–4 的整数"; return false; }
+                { error = "下播风格必须是 0–" + (OutroPolicy.OutroStyleCount - 1) + " 的整数"; return false; }
                 input.OutroStyle = osVal;
+                return true;
+
+            case "/api/action/outro/curtain":
+                var cNode = root["closed"];
+                if (cNode == null || cNode.Kind != JsonKind.Bool)
+                { error = "closed 必须是布尔值"; return false; }
+                input.OutroCurtainClosed = cNode.AsBool;
                 return true;
 
             default:

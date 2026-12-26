@@ -328,7 +328,7 @@ namespace MusicToppin.Tests
                 TestRun.Check(code == 403 && actionCount == prevActions, "http: 房管调下一首 -> 403 且零副作用");
                 SendRaw(port, BuildPost(port, "/api/action/queue/clear", "{}", host, origin, adminTok), out code, out rh);
                 TestRun.Check(code == 403 && actionCount == prevActions, "http: 房管清空队列 -> 403 且零副作用");
-                var adminForbidden = new[] { "/api/action/playback/next", "/api/action/playback/prev", "/api/action/playback/replay", "/api/action/playback/pause", "/api/action/playback/resume", "/api/action/volume", "/api/action/style", "/api/action/hud", "/api/action/playlist/mode", "/api/action/outro", "/api/action/outro/style" };
+                var adminForbidden = new[] { "/api/action/playback/next", "/api/action/playback/prev", "/api/action/playback/replay", "/api/action/playback/pause", "/api/action/playback/resume", "/api/action/volume", "/api/action/style", "/api/action/hud", "/api/action/playlist/mode", "/api/action/outro", "/api/action/outro/style", "/api/action/outro/curtain" };
                 var adminAll403 = true;
                 foreach (var route in adminForbidden)
                 {

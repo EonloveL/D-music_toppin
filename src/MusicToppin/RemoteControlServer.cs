@@ -981,6 +981,10 @@ internal sealed class RemoteControlServer : IDisposable
     <div id=""outroCard"" class=""card hidden"">
       <div class=""ctitle""><span>下播画面风格</span><span id=""outroStyleState"" style=""text-align:right;margin-left:8px;""></span></div>
       <div class=""styles"" id=""outroStyleBtns"" style=""margin-bottom:8px;""></div>
+      <div id=""outroCurtainRow"" class=""row hidden"" style=""margin-bottom:10px;align-items:center;"">
+        <span class=""muted"" style=""flex:1;"">影院幕布：<strong id=""outroCurtainState"">已拉开</strong></span>
+        <button id=""btnOutroCurtain"" type=""button"" class=""sm"">合上幕布</button>
+      </div>
       <div class=""muted"" style=""margin-bottom:10px;"">风格点击立即生效并同步桌面下拉；下播背景图/视频请在电脑「下播设置」中选择。</div>
       <details id=""outroGuard"" class=""guard-details"">
         <summary>下播感谢与收尾控制（防误触保护，点击展开）</summary>
@@ -1023,7 +1027,7 @@ internal sealed class RemoteControlServer : IDisposable
   var TOKEN_KEY = 'mt_remote_token';
   var STYLE_NAMES = ['击杀播报','极简','环状毛玻璃','守望先锋模式','黑胶卡片','液态玻璃封面卡','灵动岛音浪胶囊','极简电影字幕','日系杂志侧标','逐字流光歌词','无框 LED 点阵灯牌','经典 GameBoy LCD','Hi-Fi 荧光管功放屏'];
   var PL_MODES = ['顺序播放','随机洗牌','时间权重随机'];
-  var OUTRO_STYLES = ['苹果液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片 / 拍立得'];
+  var OUTRO_STYLES = ['苹果液态玻璃','复古影院剧场','深夜黑胶电台','全画幅留白','日系明信片 / 拍立得','中古奇幻 · 冬日炉火'];
   var outroHoldTimer = null;
   var outroHoldRaf = null;
   var outroHoldStart = 0;
@@ -1225,6 +1229,13 @@ internal sealed class RemoteControlServer : IDisposable
         })(oi);
       }
     }
+    var btnCurt = el('btnOutroCurtain');
+    if (btnCurt){
+      btnCurt.onclick = function(){
+        var curClosed = !!(curState && curState.controls && curState.controls.outroCurtainClosed);
+        postAction('/api/action/outro/curtain', { closed: !curClosed }, 'outroCurtain');
+      };
+    }
   }
   function resetOutroHold(){
     if (outroHoldTimer){ clearTimeout(outroHoldTimer); outroHoldTimer = null; }
@@ -1328,6 +1339,16 @@ internal sealed class RemoteControlServer : IDisposable
       for (var osi = 0; osi < osBtns.length; osi++){
         osBtns[osi].className = curOs === osi ? 'act' : '';
         osBtns[osi].disabled = !!busy['outroStyle'];
+      }
+      var curtRow = el('outroCurtainRow');
+      var curtClosed = !!ctl.outroCurtainClosed;
+      if (curtRow) curtRow.className = curOs === 1 ? 'row' : 'row hidden';
+      var curtState = el('outroCurtainState');
+      if (curtState) curtState.textContent = curtClosed ? '已合上' : '已拉开';
+      var curtBtn = el('btnOutroCurtain');
+      if (curtBtn){
+        curtBtn.textContent = curtClosed ? '拉开幕布' : '合上幕布';
+        curtBtn.disabled = !!busy['outroCurtain'];
       }
       updateOutroUi(true, !!ctl.outroMode);
     } else {

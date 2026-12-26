@@ -6,10 +6,13 @@ internal sealed class OutroSettingsForm : Form
     private readonly Func<bool> _isOutroActive;
     private readonly Action<string, string, string, int> _onSave;
     private readonly Action<bool> _onToggleOutro;
+    private readonly Action<bool> _onToggleCurtain;
     private readonly string _initialBgPath;
+    private bool _curtainClosed;
 
     private readonly Label _statusLabel;
     private readonly UiComboBox _styleCombo;
+    private readonly UiButton _curtainBtn;
     private readonly TextBox _bgPathBox;
     private readonly PictureBox _previewBox;
     private readonly TextBox _titleBox;
@@ -26,11 +29,15 @@ internal sealed class OutroSettingsForm : Form
         int outroStyle,
         Func<bool> isOutroActive,
         Action<string, string, string, int> onSave,
-        Action<bool> onToggleOutro)
+        Action<bool> onToggleOutro,
+        bool initialCurtainClosed = false,
+        Action<bool> onToggleCurtain = null)
     {
         _isOutroActive = isOutroActive;
         _onSave = onSave;
         _onToggleOutro = onToggleOutro;
+        _onToggleCurtain = onToggleCurtain;
+        _curtainClosed = initialCurtainClosed;
         _initialBgPath = (bgPath ?? "").Trim();
 
         Text = "下播感谢模式设置";
@@ -81,6 +88,20 @@ internal sealed class OutroSettingsForm : Form
         }
         _styleCombo.SelectedIndex = OutroPolicy.ClampOutroStyle(outroStyle);
         UiTheme.StyleComboBox(_styleCombo);
+
+        _curtainBtn = UiTheme.MakeButton(_curtainClosed ? "拉开幕布" : "合上幕布", UiButtonKind.Secondary, new Size(104, 28), new Point(350, 54));
+        _curtainBtn.Visible = _styleCombo.SelectedIndex == 1;
+        _curtainBtn.Click += (_, _) =>
+        {
+            _curtainClosed = !_curtainClosed;
+            _curtainBtn.Text = _curtainClosed ? "拉开幕布" : "合上幕布";
+            _onToggleCurtain?.Invoke(_curtainClosed);
+            SetFeedback(_curtainClosed ? "影院幕布已合上（平滑过渡动画）" : "影院幕布已拉开", UiTheme.TextSecondary);
+        };
+        _styleCombo.SelectedIndexChanged += (_, _) =>
+        {
+            _curtainBtn.Visible = _styleCombo.SelectedIndex == 1;
+        };
 
         var bgLbl = new Label
         {
@@ -196,6 +217,7 @@ internal sealed class OutroSettingsForm : Form
                 ApplyRect(_statusLabel, l.Status);
                 ApplyRect(styleLbl, l.StyleLbl);
                 ApplyRect(_styleCombo, l.StyleCombo);
+                ApplyRect(_curtainBtn, l.CurtainBtn);
                 ApplyRect(bgLbl, l.BgLbl);
                 ApplyRect(bgHost, l.BgHost);
                 ApplyRect(pickBtn, l.PickBtn);
@@ -258,7 +280,7 @@ internal sealed class OutroSettingsForm : Form
 
         card.Controls.AddRange(new Control[]
         {
-            _statusLabel, styleLbl, _styleCombo, bgLbl, bgHost, pickBtn, clearBtn,
+            _statusLabel, styleLbl, _styleCombo, _curtainBtn, bgLbl, bgHost, pickBtn, clearBtn,
             _previewBox, tipLbl, titleLbl, titleHost, msgLbl, msgHost, _feedbackLabel
         });
         body.Controls.Add(card);
@@ -327,6 +349,14 @@ internal sealed class OutroSettingsForm : Form
         if (IsDisposed) return;
         var clamped = OutroPolicy.ClampOutroStyle(style);
         if (_styleCombo.SelectedIndex != clamped) _styleCombo.SelectedIndex = clamped;
+        _curtainBtn.Visible = clamped == 1;
+    }
+
+    public void SyncCurtain(bool closed)
+    {
+        if (IsDisposed) return;
+        _curtainClosed = closed;
+        _curtainBtn.Text = closed ? "拉开幕布" : "合上幕布";
     }
 
     private bool SaveCore(bool showSuccess)

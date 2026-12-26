@@ -968,6 +968,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private ToolStripMenuItem _itemLoudnessNormalize;
     private ToolStripMenuItem _itemOutroMode;
     private bool _outroMode; // 仅驻留内存，下次启动默认回到直播模式
+    private bool _outroCurtainClosed; // 影院风格幕布开合状态（仅内存）
     private byte[] _outroBgBytes;
     private string _outroBgFilePath = "";
     private string _outroBgContentType = "";
@@ -5142,6 +5143,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             PlaylistMode = (int)_playlistConfig.PlayMode,
             OutroMode = _outroMode,
             OutroStyle = OutroPolicy.ClampOutroStyle(_settings.OutroStyle),
+            OutroCurtainClosed = _outroCurtainClosed,
             HudVisible = _hud != null && !_hud.IsDisposed && _hud.Visible,
             CanToggleHud = !BrowserOnly(_settings.Style)
         };
@@ -5338,6 +5340,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 SetOutroStyle(input.OutroStyle);
                 return RemoteActionResult.Success("下播风格已切换为：" + OutroPolicy.OutroStyleLabel(input.OutroStyle));
 
+            case "/api/action/outro/curtain":
+                SetOutroCurtainClosed(input.OutroCurtainClosed);
+                return RemoteActionResult.Success(input.OutroCurtainClosed ? "影院幕布已合上" : "影院幕布已拉开");
+
             default:
                 return RemoteActionResult.Fail(404, "不支持的操作");
         }
@@ -5414,9 +5420,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
                 ReloadOutroBg();
                 RefreshOverlaySnapshot();
             },
-            SetOutroMode);
+            SetOutroMode,
+            _outroCurtainClosed,
+            SetOutroCurtainClosed);
         _outroSettingsForm.FormClosed += (_, _) => _outroSettingsForm = null;
         _outroSettingsForm.Show();
+    }
+
+    private void SetOutroCurtainClosed(bool closed)
+    {
+        _outroCurtainClosed = closed;
+        if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) _outroSettingsForm.SyncCurtain(closed);
+        RefreshOverlaySnapshot();
+        ShowToast(closed ? "影院幕布已合上" : "影院幕布已拉开", 2200);
     }
 
     private void SetOutroStyle(int style)
@@ -5553,6 +5569,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
         else
         {
+            _outroCurtainClosed = false;
+            if (_outroSettingsForm != null && !_outroSettingsForm.IsDisposed) _outroSettingsForm.SyncCurtain(false);
             ShowToast("已退出下播感谢模式（恢复正常直播点歌）", 2600);
             Logger.Write("outro mode: off");
         }
@@ -7512,6 +7530,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             OutroBgNonce = _outroBgNonce,
             OutroBgKind = _outroBgKind,
             OutroStyle = OutroPolicy.ClampOutroStyle(_settings.OutroStyle),
+            OutroCurtainClosed = _outroCurtainClosed,
             OutroDanmaku = new System.Collections.Generic.List<OverlayDanmakuItem>(_outroDanmaku),
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
         };
