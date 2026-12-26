@@ -126,7 +126,7 @@ namespace MusicToppin.Tests
                           lj["playedCount"].AsInt == 23 && lj["timelineEstimated"].AsBool,
                 "overlay json: playedCount/timelineEstimated/lyricsEnabled/lines 字段真实存在且值一致");
 
-            TestRun.Check(OverlayState.PageVersion == 26, "overlay: PageVersion 已升至 26");
+            TestRun.Check(OverlayState.PageVersion == 27, "overlay: PageVersion 已升至 27");
             var html = OverlayServer.PageHtml;
             TestRun.Check(html.Contains("st.pageVersion !== " + OverlayState.PageVersion), "overlay: 页面版本握手常量与 PageVersion 一致");
             TestRun.Check(html.Contains("?v=" + OverlayState.PageVersion), "overlay: 歌词接口版本与 PageVersion 一致");
@@ -142,6 +142,44 @@ namespace MusicToppin.Tests
                           html.Contains("ext-lg-lens") && html.Contains("url(#hudLiquidRefract)") &&
                           html.Contains("extSetCover('e5Bg', cNonce"),
                 "overlay: 样式 5 液态玻璃封面卡包含 SVG 折射滤镜与封面折射背景层");
+
+            // 浏览器源与桌面 HUD 位置同步（除样式 3 守望先锋外全部支持）
+            var syncMatrixOk = true;
+            for (var s = 0; s <= HudStyleInfo.MaxStyle; s++)
+            {
+                if (HudStyleInfo.SupportsOverlayPositionSync(s) != (s != 3)) syncMatrixOk = false;
+            }
+            TestRun.Check(syncMatrixOk, "pos sync: 0/1/2/4/5–12 支持同步，仅样式 3 守望先锋排除");
+
+            double nx, ny;
+            HudStyleInfo.ComputeNormalizedPosition(0, 0, 388, 160, 0, 0, 1920, 1080, out nx, out ny);
+            TestRun.Check(nx == 0.0 && ny == 0.0, "pos sync: 左上角归一化为 (0, 0)");
+            HudStyleInfo.ComputeNormalizedPosition(1920 - 388, 1080 - 160, 388, 160, 0, 0, 1920, 1080, out nx, out ny);
+            TestRun.Check(Math.Abs(nx - 1.0) < 0.0001 && Math.Abs(ny - 1.0) < 0.0001, "pos sync: 右下角归一化为 (1, 1)");
+            HudStyleInfo.ComputeNormalizedPosition((1920 - 388) / 2, (1080 - 160) / 2, 388, 160, 0, 0, 1920, 1080, out nx, out ny);
+            TestRun.Check(Math.Abs(nx - 0.5) < 0.001 && Math.Abs(ny - 0.5) < 0.001, "pos sync: 居中归一化为 (0.5, 0.5)");
+            HudStyleInfo.ComputeNormalizedPosition(-1920, 1080 - 160, 388, 160, -1920, 0, 1920, 1080, out nx, out ny);
+            TestRun.Check(nx == 0.0 && Math.Abs(ny - 1.0) < 0.0001, "pos sync: 副屏负坐标左下角归一化正确");
+            HudStyleInfo.ComputeNormalizedPosition(-500, 9999, 388, 160, 0, 0, 1920, 1080, out nx, out ny);
+            TestRun.Check(nx == 0.0 && ny == 1.0, "pos sync: 越界坐标夹紧至 [0, 1]");
+            HudStyleInfo.ComputeNormalizedPosition(100, 100, 500, 400, 0, 0, 400, 300, out nx, out ny);
+            TestRun.Check(nx == 0.5 && ny == 0.5, "pos sync: 工作区小于窗口时退化为 (0.5, 0.5)");
+
+            var syncOnJson = Json.Parse(new OverlayState { Style = 5, HudPosSync = true, HudPosX = 0.825, HudPosY = 0.125 }.ToJson());
+            TestRun.Check(syncOnJson["hudPosSync"].AsBool &&
+                          Math.Abs(syncOnJson["hudPosX"].AsDouble - 0.825) < 0.0001 &&
+                          Math.Abs(syncOnJson["hudPosY"].AsDouble - 0.125) < 0.0001,
+                "pos sync json: 样式 5 正确输出 hudPosSync/X/Y");
+            var owForceOff = Json.Parse(new OverlayState { Style = 3, HudPosSync = true, HudPosX = 0.2, HudPosY = 0.8 }.ToJson());
+            TestRun.Check(!owForceOff["hudPosSync"].AsBool, "pos sync json: 样式 3 守望先锋强制输出 hudPosSync=false");
+            var clampedPos = Json.Parse(new OverlayState { Style = 0, HudPosSync = true, HudPosX = 1.8, HudPosY = -0.3 }.ToJson());
+            TestRun.Check(clampedPos["hudPosX"].AsDouble == 1.0 && clampedPos["hudPosY"].AsDouble == 0.0,
+                "pos sync json: 越界 HudPosX/Y 夹紧为 1 与 0");
+            TestRun.Check(html.Contains("hud-pos-sync") && html.Contains("shouldSyncHudPos") &&
+                          html.Contains("applyHudSyncPosition") && html.Contains("synced-pos") &&
+                          html.Contains("'syncPos'") &&
+                          html.Contains("body.hud-pos-sync #extStyle.on{inset:auto;left:var(--hud-left,20px);top:var(--hud-top,20px);"),
+                "overlay: 包含 HUD 位置同步 CSS/JS 契约（且 inset:auto 不覆盖 left/top）");
 
             // 桌面浮窗 GDI+ 渲染器：样式 5 有封面折射与无封面回退须不抛异常且输出像素显著不同
             var sz5 = HudStylesRenderer.MeasureExtended(5, 1f, false);

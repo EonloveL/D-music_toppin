@@ -82,6 +82,28 @@ internal static class HudStyleInfo
         return style >= 5 && style <= MaxStyle;
     }
 
+    /// <summary>除守望先锋模式（样式 3，须锚定游戏大招圆环）外，其余 HUD 样式支持向大画布浏览器源同步拖动位置。</summary>
+    public static bool SupportsOverlayPositionSync(int style)
+    {
+        return Clamp(style) != 3;
+    }
+
+    /// <summary>按工作区可移动范围（edge-to-edge）将桌面 HUD 矩形归一化到 [0, 1]。</summary>
+    public static void ComputeNormalizedPosition(
+        int hudLeft, int hudTop, int hudWidth, int hudHeight,
+        int areaLeft, int areaTop, int areaWidth, int areaHeight,
+        out double normX, out double normY)
+    {
+        var availW = areaWidth - Math.Max(0, hudWidth);
+        var availH = areaHeight - Math.Max(0, hudHeight);
+        normX = availW <= 0 ? 0.5 : (hudLeft - areaLeft) / (double)availW;
+        normY = availH <= 0 ? 0.5 : (hudTop - areaTop) / (double)availH;
+        if (double.IsNaN(normX) || double.IsInfinity(normX)) normX = 0.5;
+        if (double.IsNaN(normY) || double.IsInfinity(normY)) normY = 0.5;
+        if (normX < 0.0) normX = 0.0; else if (normX > 1.0) normX = 1.0;
+        if (normY < 0.0) normY = 0.0; else if (normY > 1.0) normY = 1.0;
+    }
+
     /// <summary>根据歌词快照与当前播放进度提取桌面端所需的单句歌词、下一句与句内进度（0..1）。</summary>
     public static void FillLyrics(LyricsSnapshot snap, TimeSpan position, bool hasTimeline, bool estimated,
         out string currentLine, out string nextLine, out float progress)

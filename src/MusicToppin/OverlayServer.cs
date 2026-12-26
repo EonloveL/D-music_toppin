@@ -94,7 +94,12 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 26;
+    public const int PageVersion = 27;
+
+    /// <summary>桌面 HUD 归一化位置（0..1，按工作区可移动范围映射）；大画布浏览器源同步定位用，样式 3（守望先锋）始终关闭。</summary>
+    public bool HudPosSync;
+    public double HudPosX = 0.5;
+    public double HudPosY = 0.5;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -158,6 +163,9 @@ internal sealed class OverlayState
         builder.Append(",\"toastId\":").Append(ToastId);
         builder.Append(",\"style\":").Append(Style);
         builder.Append(",\"playing\":").Append(Playing ? "true" : "false");
+        builder.Append(",\"hudPosSync\":").Append((HudPosSync && HudStyleInfo.SupportsOverlayPositionSync(Style)) ? "true" : "false");
+        builder.Append(",\"hudPosX\":").Append(ClampUnit(HudPosX).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+        builder.Append(",\"hudPosY\":").Append(ClampUnit(HudPosY).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(",\"hasTimeline\":").Append(HasTimeline ? "true" : "false");
         builder.Append(",\"show\":").Append(Show ? "true" : "false");
         builder.Append(",\"position\":").Append(Position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
@@ -188,6 +196,14 @@ internal sealed class OverlayState
         builder.Append(']');
         builder.Append('}');
         return builder.ToString();
+    }
+
+    private static double ClampUnit(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) return 0.5;
+        if (value < 0.0) return 0.0;
+        if (value > 1.0) return 1.0;
+        return value;
     }
 
     internal static void AppendString(StringBuilder builder, string key, string value)
@@ -2052,19 +2068,19 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=26') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=27') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=26') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=27') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r::before{transform:scaleX(-1);}
   .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:#2b060b;transition:opacity 1.2s ease;}
-  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=26');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
+  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=27');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
   .ot1-closed-glow::before{left:0;}
   .ot1-closed-glow::after{right:0;transform:scaleX(-1);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
@@ -2191,7 +2207,7 @@ internal sealed class OverlayServer : IDisposable
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
   /* ---- 样式 5：中古奇幻 · 冬日壁炉（近景暖光红砖石墙烟囱 + 红砖 D&D 壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=26') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=27') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
   .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,154,42,.36) 0%,rgba(186,68,14,.18) 42%,rgba(28,12,5,.26) 74%,rgba(14,6,2,.54) 100%),linear-gradient(180deg,rgba(20,9,4,.30) 0%,rgba(255,172,64,.06) 50%,rgba(16,7,2,.32) 100%);}
   .ot5-motes{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
@@ -2203,7 +2219,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-motes i:nth-child(5){left:65%;animation-duration:11.5s;animation-delay:-5s;width:3.5px;height:3.5px;}
   .ot5-motes i:nth-child(6){left:74%;animation-duration:14s;animation-delay:-8s;width:4px;height:4px;opacity:.45;}
   @keyframes ot5Mote{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.78;}80%{opacity:.36;}100%{transform:translateY(-64vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=26') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
+  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=27') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
   .ot5-scroll-inner{position:absolute;left:15%;right:15%;top:21.8%;bottom:9%;display:flex;flex-direction:column;overflow:hidden;}
   .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:8px;padding-right:0;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
@@ -2379,6 +2395,11 @@ internal sealed class OverlayServer : IDisposable
    #outroOverlay[data-compact=""2""] .ot5-rule{margin:8px auto;}
    #outroOverlay[data-compact=""2""] .ot5-msg{font-size:clamp(12px,0.8vw,13.5px);line-height:1.42;max-height:calc(1.42em * 5);}
    #outroOverlay[data-compact=""2""] .ot5-pfoot{margin-top:8px;padding-top:6px;font-size:10.5px;}
+   /* 大画布浏览器源同步桌面 HUD 拖动位置（守望先锋样式 3 与小尺寸单卡源不启用） */
+   body.hud-pos-sync #wrap.on{position:fixed;left:var(--hud-left,20px);top:var(--hud-top,20px);transition:left .18s ease-out,top .18s ease-out;}
+   body.hud-pos-sync #vinyl.on{left:var(--hud-left,20px);top:var(--hud-top,20px);right:auto;bottom:auto;width:auto;height:auto;transition:left .18s ease-out,top .18s ease-out;}
+   body.hud-pos-sync #extStyle.on{inset:auto;left:var(--hud-left,20px);top:var(--hud-top,20px);padding:0;transition:left .18s ease-out,top .18s ease-out,transform .18s ease;}
+   body.hud-pos-sync #lyricsGlobal.synced-pos{left:var(--lyr-left,50%);top:var(--lyr-top,50%);bottom:auto;transform:translateX(-50%);transition:left .18s ease-out,top .18s ease-out;}
 </style>
 </head>
 <body>
@@ -2577,7 +2598,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=26"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=27"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -2585,7 +2606,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=26"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=27"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -2811,7 +2832,7 @@ internal sealed class OverlayServer : IDisposable
       var ref=new URL(document.referrer);
       if(ref && ref.search){
         var q=new URLSearchParams(location.search), changed=false;
-        var keys=['ow','align','pet','sc','preview','debug','vinylDir'];
+        var keys=['ow','align','pet','sc','preview','debug','vinylDir','syncPos'];
         for(var i=0;i<keys.length;i++){
           var k=keys[i];
           if(!q.has(k) && ref.searchParams.has(k)){ q.set(k, ref.searchParams.get(k)); changed=true; }
@@ -2952,8 +2973,8 @@ internal sealed class OverlayServer : IDisposable
   var vLastCoverNonce=0;
   var vCoverOk=false;
   if(vCover){
-    vCover.onload=function(){ vCoverOk=true; if(vinyl && vinyl.classList.contains('on')) vinyl.classList.add('has-cover'); };
-    vCover.onerror=function(){ vCoverOk=false; if(vinyl) vinyl.classList.remove('has-cover'); };
+    vCover.onload=function(){ vCoverOk=true; if(vinyl && vinyl.classList.contains('on')) vinyl.classList.add('has-cover'); if(lastHudSyncState) applyHudSyncPosition(lastHudSyncState); };
+    vCover.onerror=function(){ vCoverOk=false; if(vinyl) vinyl.classList.remove('has-cover'); if(lastHudSyncState) applyHudSyncPosition(lastHudSyncState); };
   }
   var vTitle=document.getElementById('vTitle');
   var vArtist=document.getElementById('vArtist');
@@ -2973,12 +2994,87 @@ internal sealed class OverlayServer : IDisposable
   var scLastId=0;
   var scLastSig='';
 
-  // SC 放哪：OW 卡片在下方，SC 放顶部；其他样式卡片在上方，SC 放底部。?sc=top|bottom 可强制。
+  // SC 放哪：OW 卡片在下方，SC 放顶部；大画布同步位置且卡片贴底时放顶部；其他默认底部。?sc=top|bottom 可强制。
+  function clamp01(v){
+    var n = Number(v);
+    if(!isFinite(n)) return 0.5;
+    if(n < 0) return 0;
+    if(n > 1) return 1;
+    return n;
+  }
+  function shouldSyncHudPos(st){
+    if(!st || !st.hudPosSync || st.style === 3 || st.outroMode || !st.show) return false;
+    var sp = '';
+    try { sp = new URLSearchParams(location.search).get('syncPos') || ''; } catch(e) {}
+    if(sp === '0') return false;
+    if(sp === '1') return true;
+    var iw = window.innerWidth || 0, ih = window.innerHeight || 0;
+    return Math.max(iw, ih) >= 640 && Math.min(iw, ih) >= 360;
+  }
+  var lastHudSyncState = null;
+  function applyHudSyncPosition(st){
+    lastHudSyncState = st;
+    var active = shouldSyncHudPos(st);
+    if(document.body) document.body.classList.toggle('hud-pos-sync', active);
+    if(!active){
+      if(lyricsGlobal) lyricsGlobal.classList.remove('synced-pos');
+      var ds = document.documentElement.style;
+      ds.removeProperty('--hud-left');
+      ds.removeProperty('--hud-top');
+      ds.removeProperty('--lyr-left');
+      ds.removeProperty('--lyr-top');
+      return;
+    }
+    var cardEl = null, cardW = 388, cardH = 160;
+    if(st.style === 4){
+      cardEl = (vinyl && vinyl.classList.contains('has-cover')) ? document.getElementById('vPeek') : vCard;
+      cardW = (cardEl && cardEl.offsetWidth) || (vinyl && vinyl.classList.contains('has-cover') ? 424 : 400);
+      cardH = (cardEl && cardEl.offsetHeight) || (vinyl && vinyl.classList.contains('has-cover') ? 212 : 200);
+    } else if(st.style >= 5 && st.style <= 12){
+      cardEl = document.getElementById('ext' + st.style);
+      cardW = (cardEl && cardEl.offsetWidth) || 388;
+      cardH = (cardEl && cardEl.offsetHeight) || 172;
+    } else {
+      cardEl = wrap;
+      cardW = (cardEl && cardEl.offsetWidth) || 388;
+      cardH = (cardEl && cardEl.offsetHeight) || 160;
+    }
+    var vw = window.innerWidth || 1920, vh = window.innerHeight || 1080, pad = 20;
+    var rx = clamp01(st.hudPosX), ry = clamp01(st.hudPosY);
+    var availW = Math.max(0, vw - cardW - pad * 2);
+    var availH = Math.max(0, vh - cardH - pad * 2);
+    var left = Math.round(pad + rx * availW);
+    var top = Math.round(pad + ry * availH);
+    document.documentElement.style.setProperty('--hud-left', left + 'px');
+    document.documentElement.style.setProperty('--hud-top', top + 'px');
+
+    if(lyricsGlobal && !lyricsGlobal.classList.contains('hidden')){
+      lyricsGlobal.classList.add('synced-pos');
+      var lyrW = lyricsGlobal.offsetWidth || 480;
+      var lyrH = lyricsGlobal.offsetHeight || 64;
+      var gap = 12;
+      var minCx = pad + lyrW / 2;
+      var maxCx = Math.max(minCx, vw - pad - lyrW / 2);
+      var cx = Math.round(Math.max(minCx, Math.min(maxCx, left + cardW / 2)));
+      var lyrTop = top + cardH + gap;
+      if(lyrTop + lyrH > vh - pad){
+        lyrTop = Math.max(pad, top - gap - lyrH);
+      }
+      document.documentElement.style.setProperty('--lyr-left', cx + 'px');
+      document.documentElement.style.setProperty('--lyr-top', Math.round(lyrTop) + 'px');
+    } else if(lyricsGlobal){
+      lyricsGlobal.classList.remove('synced-pos');
+    }
+  }
+  window.addEventListener('resize', function(){ if(lastHudSyncState) applyHudSyncPosition(lastHudSyncState); });
+
   function scPlacement(st){
     var pos='';
     try { pos = new URLSearchParams(location.search).get('sc') || ''; } catch(e) {}
     if(pos==='top' || pos==='bottom') return pos;
-    return st && st.style===3 ? 'top' : 'bottom';
+    if(st && st.style===3) return 'top';
+    if(shouldSyncHudPos(st) && clamp01(st.hudPosY) > 0.65) return 'top';
+    return 'bottom';
   }
 
   // 付费留言：按 start/until 时间窗显示，重叠时后出现的优先；进度条每拍更新
@@ -3701,7 +3797,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 26){
+      if(st.pageVersion !== 27){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -3732,6 +3828,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(document.body){ document.body.classList.toggle('style-vinyl', !!(st && st.style === 4)); document.body.classList.toggle('style-ext', !!(st && st.style >= 5 && st.style <= 12)); }
     if(st && st.outroMode){
       hideOverlayToast();
+      applyHudSyncPosition(null);
       wrap.className=''; ow.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       if(lyricsGlobal) lyricsGlobal.className='hidden';
       applyOutro(st);
@@ -3769,6 +3866,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     // 全局叠层：歌词（Style 1 极简除外）和点歌列表（仅浏览器源）
     updateGlobalLyrics(st);
     updateQueueList(st);
+    applyHudSyncPosition(st);
   }
 
   // 普通卡片：样式 0/2（击杀播报 / 环状毛玻璃）
@@ -3949,7 +4047,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=26' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=27' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

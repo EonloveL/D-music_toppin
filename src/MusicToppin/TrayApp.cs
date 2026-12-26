@@ -203,13 +203,27 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _settings.X = _hud.Left;
             _settings.Y = _hud.Top;
             _settings.Save();
+            RefreshOverlaySnapshot();
         };
         _hud.SizeChanged += (_, _) =>
         {
             if (!string.IsNullOrEmpty(_anchor)) MoveHudTo(_anchor, fromUser: false);
             RepositionEditToolbar();
         };
-        _hud.LocationChanged += (_, _) => RepositionEditToolbar();
+        _hud.LocationChanged += (_, _) =>
+        {
+            RepositionEditToolbar();
+            if (_overlay != null && !_hud.IsOffscreen && !_reanchoring &&
+                HudStyleInfo.SupportsOverlayPositionSync(_settings.Style))
+            {
+                var nowUtc = DateTime.UtcNow;
+                if ((nowUtc - _lastHudPosSyncUtc).TotalMilliseconds >= 80)
+                {
+                    _lastHudPosSyncUtc = nowUtc;
+                    RefreshOverlaySnapshot();
+                }
+            }
+        };
 
         PlaceHud();
 
@@ -1109,6 +1123,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private bool _ringReverseOnce;
     private int _ownPlayedCount;
     private volatile OverlayState _overlaySnapshot;
+    private DateTime _lastHudPosSyncUtc;
     private volatile bool _exiting;
     private DateTime _lastSkipCommandUtc;
     private DateTime _lastSkipRemoveUtc;
@@ -1534,6 +1549,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _settings.Y = clamped.Y;
             _settings.Save();
             _hud.Render();
+            RefreshOverlaySnapshot();
         }
         finally
         {
@@ -7555,11 +7571,42 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         return _overlaySnapshot ?? new OverlayState();
     }
 
+    private (double x, double y) ResolveHudNormalizedPosition()
+    {
+        Rectangle rect;
+        if (_hud != null && !_hud.IsOffscreen && _hud.Width > 0 && _hud.Height > 0)
+        {
+            rect = _hud.Bounds;
+        }
+        else
+        {
+            var w = _hud != null && _hud.Width > 0 ? _hud.Width : (int)HudRenderer.DesignWidth;
+            var h = _hud != null && _hud.Height > 0 ? _hud.Height : 180;
+            var x = _settings.X;
+            var y = _settings.Y;
+            rect = new Rectangle(x, y, w, h);
+            if (!IsOnScreen(rect))
+            {
+                var primary = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
+                rect = new Rectangle(primary.Right - w - 24, primary.Top + 110, w, h);
+            }
+            rect = ClampToWorkArea(rect);
+        }
+
+        var screen = Screen.FromRectangle(rect);
+        var area = screen != null ? screen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
+        double nx, ny;
+        HudStyleInfo.ComputeNormalizedPosition(rect.Left, rect.Top, rect.Width, rect.Height,
+            area.Left, area.Top, area.Width, area.Height, out nx, out ny);
+        return (nx, ny);
+    }
+
     /// <summary>在 UI 线程生成不可变快照，供叠加层 HTTP 线程读取。</summary>
     private void RefreshOverlaySnapshot()
     {
         var np = _latest;
         var theme = HudRenderer.Theme;
+        var hudPos = ResolveHudNormalizedPosition();
 
         _overlaySnapshot = new OverlayState
         {
@@ -7626,6 +7673,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             OutroStyle = OutroPolicy.ClampOutroStyle(_settings.OutroStyle),
             OutroCurtainClosed = _outroCurtainClosed,
             OutroDanmaku = new System.Collections.Generic.List<OverlayDanmakuItem>(_outroDanmaku),
+            HudPosSync = HudStyleInfo.SupportsOverlayPositionSync(_settings.Style),
+            HudPosX = hudPos.x,
+            HudPosY = hudPos.y,
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
         };
 
@@ -8881,6 +8931,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _itemLock.Checked = _settings.Locked;
         _settings.Save();
         SyncEditToolbar();
+        if (!_settings.Locked && !_hud.Visible && !BrowserOnly(_settings.Style))
+        {
+            ShowToast("桌面浮窗当前已隐藏，请先勾选「显示浮窗」再解锁拖动定位", 3500);
+        }
     }
 
     private void ToggleGreen()
