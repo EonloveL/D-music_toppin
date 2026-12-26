@@ -357,9 +357,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         styleMenu.DropDownItems.Add(BuildAlignMenu());
         _itemLyricsEnabled = new ToolStripMenuItem("浏览器源显示歌词（极简除外）", null, (_, _) => ToggleLyricsEnabled()) { Checked = _settings.LyricsEnabled };
         _itemQueueListOverlay = new ToolStripMenuItem("浏览器源显示点歌列表", null, (_, _) => ToggleQueueList()) { Checked = _settings.QueueListEnabled };
+        _itemOverlayHudPosSync = new ToolStripMenuItem("同步桌面浮窗位置到大画布源（守望先锋除外）", null, (_, _) => ToggleOverlayHudPosSync()) { Checked = _settings.OverlayHudPosSync };
         styleMenu.DropDownItems.Add(_itemLyricsEnabled);
         styleMenu.DropDownItems.Add(new ToolStripMenuItem("歌词样式…", null, (_, _) => ShowLyricStyleDialog()));
         styleMenu.DropDownItems.Add(_itemQueueListOverlay);
+        styleMenu.DropDownItems.Add(_itemOverlayHudPosSync);
         styleMenu.DropDownItems.Add(BuildQueueListMenu());
 
         var interactMenu = new ToolStripMenuItem("击杀互动");
@@ -1020,6 +1022,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private bool _beatWasPlaying;
     private ToolStripMenuItem _itemBeatSync;
     private ToolStripMenuItem _itemQueueListOverlay;
+    private ToolStripMenuItem _itemOverlayHudPosSync;
     private ToolStripMenuItem _itemLyricsEnabled;
     private ToolStripMenuItem _itemSkipPolicy;
     private readonly VoteSkipTracker _voteSkip = new VoteSkipTracker();
@@ -7574,9 +7577,11 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private (double x, double y) ResolveHudNormalizedPosition()
     {
         Rectangle rect;
-        if (_hud != null && !_hud.IsOffscreen && _hud.Width > 0 && _hud.Height > 0)
+        if (_hud != null && _hud.Width > 0 && _hud.Height > 0)
         {
-            rect = _hud.Bounds;
+            // 离屏采集期间优先用进入离屏前备份的真实逻辑位置，避免跟随屏幕外坐标或旧 _settings.X/Y 漂移
+            var loc = _hud.LogicalLocation;
+            rect = new Rectangle(loc.X, loc.Y, _hud.Width, _hud.Height);
         }
         else
         {
@@ -7585,7 +7590,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var x = _settings.X;
             var y = _settings.Y;
             rect = new Rectangle(x, y, w, h);
-            if (!IsOnScreen(rect))
+            if ((x == -1 && y == -1) || !IsOnScreen(rect))
             {
                 var primary = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
                 rect = new Rectangle(primary.Right - w - 24, primary.Top + 110, w, h);
@@ -7600,7 +7605,6 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             area.Left, area.Top, area.Width, area.Height, out nx, out ny);
         return (nx, ny);
     }
-
     /// <summary>在 UI 线程生成不可变快照，供叠加层 HTTP 线程读取。</summary>
     private void RefreshOverlaySnapshot()
     {
@@ -7673,7 +7677,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             OutroStyle = OutroPolicy.ClampOutroStyle(_settings.OutroStyle),
             OutroCurtainClosed = _outroCurtainClosed,
             OutroDanmaku = new System.Collections.Generic.List<OverlayDanmakuItem>(_outroDanmaku),
-            HudPosSync = HudStyleInfo.SupportsOverlayPositionSync(_settings.Style),
+            HudPosSync = _settings.OverlayHudPosSync && HudStyleInfo.SupportsOverlayPositionSync(_settings.Style),
             HudPosX = hudPos.x,
             HudPosY = hudPos.y,
             Show = np.HasSession && np.Title.Length > 0 && (_hud.Visible || _settings.Overlay)
@@ -8432,6 +8436,19 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _settings.TaskbarLyricsOpacity, _settings.TaskbarLyricsClickThrough);
     }
 
+    private void ToggleOverlayHudPosSync()
+    {
+        _settings.OverlayHudPosSync = !_settings.OverlayHudPosSync;
+        _settings.Save();
+        if (_itemOverlayHudPosSync != null) _itemOverlayHudPosSync.Checked = _settings.OverlayHudPosSync;
+        RefreshOverlaySnapshot();
+        _tray.ShowBalloonTip(_settings.OverlayHudPosSync ? 7000 : 4500, "Music Toppin",
+            _settings.OverlayHudPosSync
+                ? "已开启位置同步：横向大画布源（≥1024×600，如 1920×1080 / 1280×720）跟随桌面浮窗位置（守望先锋与小卡片源除外）。\n请保持「显示浮窗」开启并「锁定浮窗」关闭即可拖动定位；单源可在地址后加 ?syncPos=1 或 ?syncPos=0 覆盖。"
+                : "位置同步已关闭：浏览器源恢复原有居中/原位布局（单个地址仍可用 ?syncPos=1 单独开启）。",
+            ToolTipIcon.Info);
+    }
+
     private void ToggleQueueList()
     {
         _settings.QueueListEnabled = !_settings.QueueListEnabled;
@@ -8685,6 +8702,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _tray.ShowBalloonTip(7000, "Music Toppin",
                 "浮窗已移到屏幕外。\n在直播姬/直播伴侣里添加「窗口采集」，选择窗口「Music Toppin」。\n想恢复：再点一次这个菜单。",
                 ToolTipIcon.Info);
+            RefreshOverlaySnapshot();
             return;
         }
 
@@ -8692,6 +8710,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         UpdateRingSide();
         SyncEditToolbar();
         _tray.ShowBalloonTip(2500, "Music Toppin", "浮窗已回到屏幕", ToolTipIcon.Info);
+        RefreshOverlaySnapshot();
     }
     private void ShowWizard()
     {
@@ -8868,6 +8887,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
         SyncEditToolbar();
         EnsureHotkeys();
+        if (!_settings.Locked) _hud.TouchInteraction();
+        RefreshOverlaySnapshot();
     }
 
     private void HideHud()
@@ -8875,6 +8896,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _hud.CancelDrag();
         _hud.Hide();
         SyncEditToolbar();
+        RefreshOverlaySnapshot();
     }
 
     private void ToggleVisible()
@@ -8933,8 +8955,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         SyncEditToolbar();
         if (!_settings.Locked && !_hud.Visible && !BrowserOnly(_settings.Style))
         {
-            ShowToast("桌面浮窗当前已隐藏，请先勾选「显示浮窗」再解锁拖动定位", 3500);
+            ShowToast("已解锁桌面浮窗，但浮窗当前隐藏：请勾选「显示浮窗」后拖动定位（显示后 12 秒内无操作自动回锁）", 4200);
         }
+        RefreshOverlaySnapshot();
     }
 
     private void ToggleGreen()
@@ -8948,6 +8971,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _hud.SetGreen(green);
         _itemGreen.Checked = green;
         _settings.Save();
+        RefreshOverlaySnapshot();
     }
 
     private void ToggleMediaKeys()
@@ -9079,7 +9103,6 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         }
 
         _itemShow.Checked = _hud.Visible;
-        RefreshOverlaySnapshot();
         SyncEditToolbar();
 
         if (!string.IsNullOrEmpty(_anchor))
@@ -9094,6 +9117,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             UpdateVinylDirection();
             if (_hud.IsRing) _hud.Location = ClampToWorkArea(_hud.Bounds).Location;
         }
+
+        // 在最终尺寸/贴边方向与位置调整全部完成后再发布快照，避免节流窗口内同步位置滞后
+        RefreshOverlaySnapshot();
     }
 
     /// <summary>
@@ -9358,7 +9384,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
 
     private void CheckRelock()
     {
-        if (_settings.Locked || !_hud.IsEditing) return;
+        if (_settings.Locked || !_hud.IsEditing || !_hud.Visible) return;
         if ((DateTime.UtcNow - _lastLockToggleUtc).TotalSeconds < 3) return;   // 解锁后的宽限
         if ((DateTime.UtcNow - _hud.LastInteractionUtc).TotalSeconds < 12) return;
         ToggleLock();

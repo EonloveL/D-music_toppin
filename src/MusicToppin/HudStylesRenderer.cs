@@ -30,7 +30,7 @@ internal static class HudStylesRenderer
         }
     }
 
-    /// <summary>释放静态缓存的 GDI+ 字体句柄（退出或 HUD 销毁时调用，幂等）。</summary>
+    /// <summary>释放静态缓存的 GDI+ 字体句柄（退出或 HUD 销毁时调用，幂等）。必须与 DrawExtended 在同一线程（UI 线程）调用，禁止后台线程并发释放字体。</summary>
     public static void ReleaseResources()
     {
         lock (FontLock)
@@ -49,30 +49,96 @@ internal static class HudStylesRenderer
         }
     }
 
-    private static bool DrawBlurredGlassCover(Graphics g, Bitmap cover, RectangleF r, float s)
+    private static bool IsUsableCoverBitmap(Bitmap cover)
     {
         if (cover == null) return false;
+        try { return cover.Width > 0 && cover.Height > 0; }
+        catch { return false; }
+    }
+
+    // 缓存假定 cover 实例像素不可变（生产 SetVinylCover 每次换封面赋新 Bitmap 实例并 Dispose 旧实例）；原地改像素须传入新实例或调用 ReleaseResources。
+    private static bool DrawBlurredGlassCover(Graphics g, Bitmap cover, RectangleF r, float s)
+    {
+        if (!IsUsableCoverBitmap(cover)) return false;
+
+        var inflateX = r.Width * 0.16f;
+        var inflateY = r.Height * 0.20f;
+        var baseW = Math.Max(8f, r.Width + inflateX * 2f);
+        var baseH = Math.Max(8f, r.Height + inflateY * 2f);
+        var baseRect = new RectangleF(r.X - inflateX, r.Y - inflateY, baseW, baseH);
+
+        // 缓存位图宽高比与目标 baseRect 一致，避免把正方形封面横向拉伸成椭圆；宽高比对应缓存约 48x22，纹素近正方形
+        const int bw = 48;
+        var bh = Math.Max(8, (int)Math.Round(bw * (double)baseH / baseW, MidpointRounding.AwayFromZero));
+
         lock (GlassCacheLock)
         {
             Bitmap prevSrc = null;
-            if (_glassCacheSrc == null || !_glassCacheSrc.TryGetTarget(out prevSrc) || !ReferenceEquals(prevSrc, cover) || _glassCacheBlur == null)
+            bool cacheOk = _glassCacheSrc != null && _glassCacheSrc.TryGetTarget(out prevSrc)
+                && ReferenceEquals(prevSrc, cover) && _glassCacheBlur != null
+                && _glassCacheBlur.Width == bw && _glassCacheBlur.Height == bh;
+
+            if (!cacheOk)
             {
+                Bitmap blur = null;
                 try
                 {
-                    var blur = new Bitmap(18, 18, PixelFormat.Format32bppArgb);
+                    blur = new Bitmap(bw, bh, PixelFormat.Format32bppArgb);
                     using (var bg = Graphics.FromImage(blur))
                     {
                         bg.InterpolationMode = InterpolationMode.HighQualityBicubic;
                         bg.SmoothingMode = SmoothingMode.AntiAlias;
                         bg.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        bg.DrawImage(cover, new Rectangle(0, 0, 18, 18));
+
+                        // object-fit: cover 等比居中裁切源矩形，绝不拉伸形变
+                        double srcAspect = cover.Width / (double)cover.Height;
+                        double dstAspect = bw / (double)bh;
+                        float sx, sy, sw, sh;
+                        if (srcAspect > dstAspect)
+                        {
+                            sh = cover.Height;
+                            sw = (float)(cover.Height * dstAspect);
+                            sx = (float)((cover.Width - sw) / 2.0);
+                            sy = 0f;
+                        }
+                        else
+                        {
+                            sw = cover.Width;
+                            sh = (float)(cover.Width / dstAspect);
+                            sx = 0f;
+                            sy = (float)((cover.Height - sh) / 2.0);
+                        }
+                        bg.DrawImage(cover, new Rectangle(0, 0, bw, bh), sx, sy, sw, sh, GraphicsUnit.Pixel);
+
+                        // 二次偏移焦散层预合成进缓存（仅建缓存时执行一次），每帧只需一次 DrawImage
+                        using (var srcCopy = (Bitmap)blur.Clone())
+                        {
+                            var cm = new ColorMatrix { Matrix33 = 0.30f };
+                            using (var ia = new ImageAttributes())
+                            {
+                                ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                                bg.DrawImage(srcCopy,
+                                    new[]
+                                    {
+                                        new PointF(bw * 0.06f, -bh * 0.05f),
+                                        new PointF(bw + bw * 0.06f, -bh * 0.05f),
+                                        new PointF(bw * 0.06f, bh - bh * 0.05f)
+                                    },
+                                    new RectangleF(0, 0, bw, bh),
+                                    GraphicsUnit.Pixel,
+                                    ia);
+                            }
+                        }
                     }
-                    _glassCacheBlur?.Dispose();
+
+                    try { _glassCacheBlur?.Dispose(); } catch { }
                     _glassCacheBlur = blur;
+                    blur = null;
                     _glassCacheSrc = new WeakReference<Bitmap>(cover);
                 }
                 catch
                 {
+                    try { blur?.Dispose(); } catch { }
                     return false;
                 }
             }
@@ -83,28 +149,7 @@ internal static class HudStylesRenderer
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             try
             {
-                var inflateX = r.Width * 0.16f;
-                var inflateY = r.Height * 0.20f;
-                var baseRect = new RectangleF(r.X - inflateX, r.Y - inflateY, r.Width + inflateX * 2f, r.Height + inflateY * 2f);
                 g.DrawImage(_glassCacheBlur, baseRect);
-
-                // 二次偏移焦散层，模拟液态玻璃内部折射光斑
-                var shiftRect = new RectangleF(baseRect.X + 14f * s, baseRect.Y - 8f * s, baseRect.Width, baseRect.Height);
-                var cm = new ColorMatrix { Matrix33 = 0.32f };
-                using (var ia = new ImageAttributes())
-                {
-                    ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                    g.DrawImage(_glassCacheBlur,
-                        new[]
-                        {
-                            new PointF(shiftRect.Left, shiftRect.Top),
-                            new PointF(shiftRect.Right, shiftRect.Top),
-                            new PointF(shiftRect.Left, shiftRect.Bottom)
-                        },
-                        new RectangleF(0, 0, _glassCacheBlur.Width, _glassCacheBlur.Height),
-                        GraphicsUnit.Pixel,
-                        ia);
-                }
                 return true;
             }
             catch
@@ -117,7 +162,6 @@ internal static class HudStylesRenderer
             }
         }
     }
-
     public static Size MeasureExtended(int style, float s, bool green)
     {
         var pad = green ? 10f * s : 6f * s;
@@ -165,45 +209,44 @@ internal static class HudStylesRenderer
     // ---- 5: 液态玻璃封面卡 ----
     private static void DrawLiquidGlass(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r, bool green)
     {
+        cover = IsUsableCoverBitmap(cover) ? cover : null;
         var rad = 24f * s;
         using (var path = RoundRect(r, rad))
         {
             using (var bg = new LinearGradientBrush(r, BgColor(Color.FromArgb(228, 18, 26, 46), green), BgColor(Color.FromArgb(216, 22, 24, 44), green), 145f))
                 g.FillPath(bg, path);
 
-            using var oldClip = g.Clip;
-            g.SetClip(path, CombineMode.Intersect);
-
-            var hasCovBg = !green && DrawBlurredGlassCover(g, cover, r, s);
-            if (hasCovBg)
+            using (var oldClip = g.Clip)
             {
-                // 半透明暗色玻璃压层，保证亮色封面下文字依然锐利可读
-                using (var scrim = new LinearGradientBrush(r, Color.FromArgb(92, 14, 20, 36), Color.FromArgb(146, 8, 12, 24), 150f))
-                    g.FillRectangle(scrim, r);
-            }
-            else
-            {
-                FillGlow(g, r.X + r.Width * 0.22f, r.Y + r.Height * 0.25f, r.Width * 0.55f, Color.FromArgb(115, 96, 165, 250));
-                FillGlow(g, r.X + r.Width * 0.80f, r.Y + r.Height * 0.72f, r.Width * 0.52f, Color.FromArgb(95, 244, 114, 182));
-                FillGlow(g, r.X + r.Width * 0.52f, r.Y + r.Height * 0.96f, r.Width * 0.44f, Color.FromArgb(72, 56, 189, 248));
-            }
-
-            // 顶部弧面玻璃反光带
-            using (var arcPath = new GraphicsPath())
-            {
-                arcPath.AddEllipse(r.X - r.Width * 0.14f, r.Y - r.Height * 0.52f, r.Width * 1.28f, r.Height * 0.96f);
-                using (var sheen = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width, r.Height * 0.46f),
-                    Color.FromArgb(64, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 95f))
+                try
                 {
-                    g.FillPath(sheen, arcPath);
+                    g.SetClip(path, CombineMode.Intersect);
+
+                    var hasCovBg = !green && DrawBlurredGlassCover(g, cover, r, s);
+                    if (hasCovBg)
+                    {
+                        // 先画柔和弧面反光，再盖较深的压暗 scrim，保证亮色封面下文字区背景亮度稳定偏低
+                        DrawLiquidGlassArcSheen(g, r, 46);
+                        using (var scrim = new LinearGradientBrush(r, Color.FromArgb(176, 10, 15, 28), Color.FromArgb(204, 8, 12, 24), 90f))
+                            g.FillRectangle(scrim, r);
+                    }
+                    else
+                    {
+                        FillGlow(g, r.X + r.Width * 0.22f, r.Y + r.Height * 0.25f, r.Width * 0.55f, Color.FromArgb(115, 96, 165, 250));
+                        FillGlow(g, r.X + r.Width * 0.80f, r.Y + r.Height * 0.72f, r.Width * 0.52f, Color.FromArgb(95, 244, 114, 182));
+                        FillGlow(g, r.X + r.Width * 0.52f, r.Y + r.Height * 0.96f, r.Width * 0.44f, Color.FromArgb(72, 56, 189, 248));
+                        DrawLiquidGlassArcSheen(g, r, 64);
+                    }
+
+                    // 顶部内缘镜面高光细线（贴近上边缘 1px，不压文字带）
+                    using (var specPen = new Pen(Color.FromArgb(168, 255, 255, 255), Math.Max(1f, 1.1f * s)))
+                        g.DrawLine(specPen, r.X + rad * 0.75f, r.Y + 1.2f * s, r.Right - rad * 0.75f, r.Y + 1.2f * s);
+                }
+                finally
+                {
+                    g.Clip = oldClip;
                 }
             }
-
-            // 顶部内缘镜面高光细线
-            using (var specPen = new Pen(Color.FromArgb(168, 255, 255, 255), Math.Max(1f, 1.1f * s)))
-                g.DrawLine(specPen, r.X + rad * 0.75f, r.Y + 1.2f * s, r.Right - rad * 0.75f, r.Y + 1.2f * s);
-
-            g.Clip = oldClip;
 
             // 色散棱镜渐变外框
             using (var rimBrush = new LinearGradientBrush(r, Color.White, Color.FromArgb(140, 244, 114, 182), 140f))
@@ -234,11 +277,11 @@ internal static class HudStylesRenderer
         var tx = covRect.Right + 13f * s;
         var tw = r.Right - 16f * s - tx;
         var meta = string.IsNullOrWhiteSpace(np.Requester) ? (np.Playing ? "正在播放" : "已暂停") : ("点歌 · " + np.Requester);
-        DrawEllipsisText(g, meta, F("Microsoft YaHei UI", 11f * s, FontStyle.Regular), Color.FromArgb(218, 224, 242, 254),
+        DrawEllipsisText(g, meta, F("Microsoft YaHei UI", 11f * s, FontStyle.Regular), Color.FromArgb(240, 224, 242, 254),
             new RectangleF(tx, r.Y + 18f * s, tw, 16f * s), shadow: true);
         DrawEllipsisText(g, SafeTitle(np), F("Microsoft YaHei UI", 17.5f * s, FontStyle.Bold), Color.White,
             new RectangleF(tx, r.Y + 36f * s, tw, 24f * s), shadow: true);
-        DrawEllipsisText(g, SafeArtist(np), F("Microsoft YaHei UI", 12.5f * s, FontStyle.Regular), Color.FromArgb(216, 241, 245, 249),
+        DrawEllipsisText(g, SafeArtist(np), F("Microsoft YaHei UI", 12.5f * s, FontStyle.Regular), Color.FromArgb(238, 241, 245, 249),
             new RectangleF(tx, r.Y + 60f * s, tw, 19f * s), shadow: true);
 
         var curLyr = string.IsNullOrWhiteSpace(np.LyricLine) ? (np.Playing ? "♪ 正在播放…" : "已暂停") : np.LyricLine;
@@ -246,15 +289,27 @@ internal static class HudStylesRenderer
         DrawEllipsisText(g, curLyr, F("Microsoft YaHei UI", 13.5f * s, FontStyle.Bold), Color.White,
             new RectangleF(r.X + 16f * s, r.Y + 90f * s, r.Width - 32f * s, 21f * s), shadow: true);
         if (nxtLyr.Length > 0)
-            DrawEllipsisText(g, nxtLyr, F("Microsoft YaHei UI", 11.5f * s, FontStyle.Regular), Color.FromArgb(186, 255, 255, 255),
+            DrawEllipsisText(g, nxtLyr, F("Microsoft YaHei UI", 11.5f * s, FontStyle.Regular), Color.FromArgb(226, 255, 255, 255),
                 new RectangleF(r.X + 16f * s, r.Y + 112f * s, r.Width - 32f * s, 18f * s), shadow: true);
 
         var barRect = new RectangleF(r.X + 16f * s, r.Bottom - 36f * s, r.Width - 32f * s, 5f * s);
         DrawProgressBar(g, barRect, Progress01(np), Color.FromArgb(62, 255, 255, 255),
             Color.FromArgb(245, 224, 242, 254), Color.FromArgb(255, 255, 255, 255));
-        DrawTimePair(g, s, np, r.X + 16f * s, r.Bottom - 26f * s, r.Width - 32f * s, Color.FromArgb(212, 241, 245, 249));
+        DrawTimePair(g, s, np, r.X + 16f * s, r.Bottom - 26f * s, r.Width - 32f * s, Color.FromArgb(234, 241, 245, 249), shadow: true);
     }
 
+    private static void DrawLiquidGlassArcSheen(Graphics g, RectangleF r, int alpha)
+    {
+        using (var arcPath = new GraphicsPath())
+        {
+            arcPath.AddEllipse(r.X - r.Width * 0.14f, r.Y - r.Height * 0.52f, r.Width * 1.28f, r.Height * 0.96f);
+            using (var sheen = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width, r.Height * 0.46f),
+                Color.FromArgb(alpha, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 95f))
+            {
+                g.FillPath(sheen, arcPath);
+            }
+        }
+    }
     // ---- 6: 灵动岛音浪胶囊 ----
     private static void DrawDynamicIsland(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r, bool green)
     {
@@ -701,18 +756,24 @@ internal static class HudStylesRenderer
     private static void DrawCoverRounded(Graphics g, Bitmap cover, RectangleF r, float radius, Color c1, Color c2)
     {
         using (var path = RoundRect(r, radius))
+        using (var old = g.Clip)
         {
-            using var old = g.Clip;
-            g.SetClip(path, CombineMode.Intersect);
-            if (cover != null) g.DrawImage(cover, r);
-            else
+            try
             {
-                using (var gb = new LinearGradientBrush(r, c1, c2, 135f))
-                    g.FillRectangle(gb, r);
-                using (var b = new SolidBrush(Color.FromArgb(145, 255, 255, 255)))
-                    g.FillEllipse(b, r.X + r.Width * 0.28f, r.Y + r.Height * 0.28f, r.Width * 0.44f, r.Height * 0.44f);
+                g.SetClip(path, CombineMode.Intersect);
+                if (IsUsableCoverBitmap(cover)) g.DrawImage(cover, r);
+                else
+                {
+                    using (var gb = new LinearGradientBrush(r, c1, c2, 135f))
+                        g.FillRectangle(gb, r);
+                    using (var b = new SolidBrush(Color.FromArgb(145, 255, 255, 255)))
+                        g.FillEllipse(b, r.X + r.Width * 0.28f, r.Y + r.Height * 0.28f, r.Width * 0.44f, r.Height * 0.44f);
+                }
             }
-            g.Clip = old;
+            finally
+            {
+                g.Clip = old;
+            }
         }
     }
 
@@ -749,12 +810,12 @@ internal static class HudStylesRenderer
             g.FillPath(fb, fp);
     }
 
-    private static void DrawTimePair(Graphics g, float s, NowPlaying np, float x, float y, float w, Color color)
+    private static void DrawTimePair(Graphics g, float s, NowPlaying np, float x, float y, float w, Color color, bool shadow = false)
     {
         if (!np.HasTimeline) return;
         var font = F("Consolas", 10.5f * s, FontStyle.Regular);
-        DrawEllipsisText(g, Fmt(np.Position), font, color, new RectangleF(x, y, w / 2f, 15f * s));
-        DrawRightText(g, Fmt(np.Duration), font, color, new RectangleF(x + w / 2f, y, w / 2f, 15f * s));
+        DrawEllipsisText(g, Fmt(np.Position), font, color, new RectangleF(x, y, w / 2f, 15f * s), shadow);
+        DrawRightText(g, Fmt(np.Duration), font, color, new RectangleF(x + w / 2f, y, w / 2f, 15f * s), shadow);
     }
 
     private static void DrawEllipsisText(Graphics g, string text, Font font, Color color, RectangleF r, bool shadow = false)
@@ -767,8 +828,7 @@ internal static class HudStylesRenderer
             fmt.LineAlignment = StringAlignment.Center;
             if (shadow)
             {
-                using (var sb = new SolidBrush(Color.FromArgb(165, 0, 0, 0)))
-                    g.DrawString(text, font, sb, new RectangleF(r.X + 1f, r.Y + 1.5f, r.Width, r.Height), fmt);
+                DrawTextHaloShadow(g, text, font, fmt, r);
             }
             using (var b = new SolidBrush(color))
                 g.DrawString(text, font, b, r, fmt);
@@ -794,6 +854,20 @@ internal static class HudStylesRenderer
         }
     }
 
+    private static void DrawTextHaloShadow(Graphics g, string text, Font font, StringFormat fmt, RectangleF r)
+    {
+        var sr = Math.Max(1f, font.Size * 0.07f);
+        using (var glowB = new SolidBrush(Color.FromArgb(135, 0, 0, 0)))
+        {
+            g.DrawString(text, font, glowB, new RectangleF(r.X - sr, r.Y, r.Width, r.Height), fmt);
+            g.DrawString(text, font, glowB, new RectangleF(r.X + sr, r.Y, r.Width, r.Height), fmt);
+            g.DrawString(text, font, glowB, new RectangleF(r.X, r.Y - sr, r.Width, r.Height), fmt);
+            g.DrawString(text, font, glowB, new RectangleF(r.X, r.Y + sr, r.Width, r.Height), fmt);
+        }
+        using (var sb = new SolidBrush(Color.FromArgb(205, 0, 0, 0)))
+            g.DrawString(text, font, sb, new RectangleF(r.X + sr, r.Y + sr, r.Width, r.Height), fmt);
+    }
+
     private static void DrawRightText(Graphics g, string text, Font font, Color color, RectangleF r, bool shadow = false)
     {
         if (string.IsNullOrEmpty(text) || r.Width <= 1 || r.Height <= 1) return;
@@ -805,8 +879,7 @@ internal static class HudStylesRenderer
             fmt.FormatFlags = StringFormatFlags.NoWrap;
             if (shadow)
             {
-                using (var sb = new SolidBrush(Color.FromArgb(165, 0, 0, 0)))
-                    g.DrawString(text, font, sb, new RectangleF(r.X + 1f, r.Y + 1.5f, r.Width, r.Height), fmt);
+                DrawTextHaloShadow(g, text, font, fmt, r);
             }
             using (var b = new SolidBrush(color))
                 g.DrawString(text, font, b, r, fmt);

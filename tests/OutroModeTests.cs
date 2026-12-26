@@ -543,9 +543,26 @@ namespace MusicToppin.Tests
             TestRun.Check(oh.Contains(".ot5-mtag{font-size:10px;letter-spacing:.3px;}") && oh.Contains(".ot5-mtag>span{white-space:nowrap;}"),
                 "outro css: 720p 留音匣标题紧凑字距防孤字换行");
 
-            TestRun.Check(OverlayState.PageVersion == 27 && !oh.Contains("?v=26") &&
-                          oh.Contains("/assets/outro/theater-curtain.jpg?v=27") && oh.Contains("/assets/outro/hearth-parchment.png?v=27"),
-                "outro pageVersion: 已升至 27 且美术与接口缓存参数同步无旧 v=26 残留");
+            TestRun.Check(OverlayState.PageVersion == 28, "outro pageVersion: 已升至 28");
+            var outroUrlCount = 0;
+            var allOutroAssetVerOk = true;
+            var outroPathToken = "/assets/outro/";
+            for (var uIdx = oh.IndexOf(outroPathToken, StringComparison.Ordinal); uIdx >= 0;
+                 uIdx = oh.IndexOf(outroPathToken, uIdx + outroPathToken.Length, StringComparison.Ordinal))
+            {
+                var qMark = oh.IndexOf("?v=", uIdx, StringComparison.Ordinal);
+                var closeQuote = oh.IndexOf('\'', uIdx);
+                outroUrlCount++;
+                if (qMark < 0 || (closeQuote >= 0 && qMark > closeQuote)) { allOutroAssetVerOk = false; continue; }
+                var ns = qMark + 3; var ne = ns;
+                while (ne < oh.Length && char.IsDigit(oh[ne])) ne++;
+                if (oh.Substring(ns, ne - ns) != OverlayState.PageVersion.ToString()) allOutroAssetVerOk = false;
+            }
+            TestRun.Check(outroUrlCount == 7 && allOutroAssetVerOk &&
+                          oh.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") &&
+                          oh.Contains("st.pageVersion !== " + OverlayState.PageVersion) &&
+                          !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27"),
+                "outro pageVersion: 全部 7 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v27 旧残留 (count=" + outroUrlCount + ")");
             TestRun.Check(OverlayServer.OutroAssetPath(" theater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg ") == null &&
                           OverlayServer.OutroAssetPath("\ttheater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg\t") == null &&
                           OverlayServer.OutroAssetPath("theater-bg.jpg") != null,

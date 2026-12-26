@@ -18,7 +18,7 @@ namespace MusicToppin.Tests
             TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion), "OW 页面版本握手（页面常量与服务端一致）");
             TestRun.Check(page.Contains("st.pageVersion !== " + OverlayState.PageVersion) && page.Contains("mtPv !== String(st.pageVersion)"), "OW 页面按版本号只 reload 一次");
             TestRun.Check(page.Contains("try { mtPv = sessionStorage.getItem"), "OW 页面 sessionStorage 读取有兜底");
-            TestRun.Check(page.Contains("?v=" + OverlayState.PageVersion), "OW 页面请求版本参数一致");
+            TestRun.Check(page.Contains("?v=" + OverlayState.PageVersion) && page.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'"), "OW 页面请求版本参数一致");
             // 回归：v1.10.2 全局歌词改造时误删了 ow.className='on'，导致守望先锋样式浏览器源永远不显示
             TestRun.Check(page.Contains("st.style === 3") && page.Contains("ow.className='on'"), "OW 样式会显式显示 ow 容器");
             TestRun.Check(page.Contains("id=\"scBanner\"") && page.Contains("function updateSuperChat"), "付费留言画布元素与渲染函数");

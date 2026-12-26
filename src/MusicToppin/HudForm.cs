@@ -385,6 +385,12 @@ internal sealed class HudForm : Form
     /// <summary>是否处于"移到屏幕外"的采集模式。</summary>
     public bool IsOffscreen { get; private set; }
 
+    /// <summary>桌面逻辑位置：离屏采集期间返回进入离屏前备份的位置，否则返回当前 Location。</summary>
+    public Point LogicalLocation
+    {
+        get { return IsOffscreen && _offscreenBackup != Point.Empty ? _offscreenBackup : Location; }
+    }
+
     /// <summary>
     /// 把浮窗挪到所有显示器之外：主播看不到，但窗口仍然可见（IsWindowVisible），
     /// 直播姬/直播伴侣这类"窗口采集"仍能选到它。

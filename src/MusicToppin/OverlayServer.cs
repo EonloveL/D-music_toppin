@@ -94,7 +94,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 27;
+    public const int PageVersion = 28;
 
     /// <summary>桌面 HUD 归一化位置（0..1，按工作区可移动范围映射）；大画布浏览器源同步定位用，样式 3（守望先锋）始终关闭。</summary>
     public bool HudPosSync;
@@ -1903,7 +1903,8 @@ internal sealed class OverlayServer : IDisposable
   .ext-lg-bg img.ok{opacity:.95;}
   .ext-lg-glow{position:absolute;inset:-35%;z-index:0;background:radial-gradient(circle at 24% 30%,rgba(96,165,250,.50),transparent 44%),radial-gradient(circle at 80% 72%,rgba(244,114,182,.40),transparent 46%),radial-gradient(circle at 52% 95%,rgba(56,189,248,.28),transparent 40%);filter:blur(26px);pointer-events:none;transition:opacity .45s ease;}
   #ext5.has-cov-bg .ext-lg-glow{opacity:.24;}
-  .ext-lg-lens{position:absolute;inset:0;z-index:1;pointer-events:none;border-radius:inherit;background:linear-gradient(150deg,rgba(14,20,36,.34) 0%,rgba(14,20,36,.42) 48%,rgba(8,12,24,.56) 100%);backdrop-filter:url(#hudLiquidRefract) blur(12px) saturate(195%) brightness(1.04);-webkit-backdrop-filter:blur(14px) saturate(195%) brightness(1.04);}
+  .ext-lg-lens{position:absolute;inset:0;z-index:1;pointer-events:none;border-radius:inherit;background:linear-gradient(150deg,rgba(14,20,36,.34) 0%,rgba(14,20,36,.42) 48%,rgba(8,12,24,.56) 100%);-webkit-backdrop-filter:blur(14px) saturate(195%) brightness(.95);backdrop-filter:url(#hudLiquidRefract) blur(12px) saturate(195%) brightness(.95);}
+  #ext5.has-cov-bg .ext-lg-lens{background:linear-gradient(155deg,rgba(10,15,28,.66) 0%,rgba(10,15,28,.72) 50%,rgba(8,12,24,.80) 100%);}
   .ext-lg::before{content:"""";position:absolute;left:-14%;right:-14%;top:-52%;height:96%;border-radius:50%;background:radial-gradient(ellipse at 50% 80%,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 42%,rgba(255,255,255,0) 70%);z-index:2;pointer-events:none;}
   .ext-lg::after{content:"""";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:linear-gradient(140deg,rgba(255,255,255,.78),rgba(255,255,255,.10) 34%,rgba(125,211,252,.38) 68%,rgba(244,114,182,.42));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;z-index:3;pointer-events:none;}
   .ext-lg-top{position:relative;z-index:4;display:flex;align-items:center;gap:13px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
@@ -1911,15 +1912,15 @@ internal sealed class OverlayServer : IDisposable
   .ext-lg-cov img,.ext-di-cov img,.ext-k-cov img{width:100%;height:100%;object-fit:cover;display:none;}
   .ext-lg-cov img.ok,.ext-di-cov img.ok,.ext-k-cov img.ok{display:block;}
   .ext-lg-meta{min-width:0;flex:1;}
-  .ext-lg-tag{font-size:11px;color:rgba(224,242,254,.90);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-tag{font-size:11px;color:rgba(224,242,254,.94);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ext-lg-title{font-size:17px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ext-lg-artist{font-size:12.5px;color:rgba(241,245,249,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-artist{font-size:12.5px;color:rgba(241,245,249,.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ext-lg-lyr{position:relative;z-index:4;margin-top:12px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
   .ext-lg-l1{font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ext-lg-l2{font-size:11.5px;color:rgba(255,255,255,.76);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px;}
+  .ext-lg-l2{font-size:11.5px;color:rgba(255,255,255,.86);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px;}
   .ext-lg-bar{position:relative;z-index:4;height:5px;border-radius:99px;background:rgba(255,255,255,.24);overflow:hidden;margin-top:11px;}
   .ext-lg-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e0f2fe,#fff);}
-  .ext-lg-times{position:relative;z-index:4;display:flex;justify-content:space-between;font-size:11px;font-family:Consolas,monospace;color:rgba(241,245,249,.84);margin-top:4px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
+  .ext-lg-times{position:relative;z-index:4;display:flex;justify-content:space-between;font-size:11px;font-family:Consolas,monospace;color:rgba(241,245,249,.92);margin-top:4px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
   /* 6: 灵动岛音浪胶囊 */
   .ext-di{position:relative;display:none;align-items:center;gap:11px;width:336px;max-width:96vw;height:62px;padding:0 15px 0 11px;border-radius:999px;background:rgba(11,13,19,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 32px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.16);color:#f8fafc;overflow:hidden;}
   .ext-di.on{display:flex !important;}
@@ -2068,19 +2069,19 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=27') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=28') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=27') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=28') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r::before{transform:scaleX(-1);}
   .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:#2b060b;transition:opacity 1.2s ease;}
-  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=27');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
+  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=28');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
   .ot1-closed-glow::before{left:0;}
   .ot1-closed-glow::after{right:0;transform:scaleX(-1);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
@@ -2207,7 +2208,7 @@ internal sealed class OverlayServer : IDisposable
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
   /* ---- 样式 5：中古奇幻 · 冬日壁炉（近景暖光红砖石墙烟囱 + 红砖 D&D 壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=27') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=28') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
   .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,154,42,.36) 0%,rgba(186,68,14,.18) 42%,rgba(28,12,5,.26) 74%,rgba(14,6,2,.54) 100%),linear-gradient(180deg,rgba(20,9,4,.30) 0%,rgba(255,172,64,.06) 50%,rgba(16,7,2,.32) 100%);}
   .ot5-motes{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
@@ -2219,7 +2220,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-motes i:nth-child(5){left:65%;animation-duration:11.5s;animation-delay:-5s;width:3.5px;height:3.5px;}
   .ot5-motes i:nth-child(6){left:74%;animation-duration:14s;animation-delay:-8s;width:4px;height:4px;opacity:.45;}
   @keyframes ot5Mote{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.78;}80%{opacity:.36;}100%{transform:translateY(-64vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=27') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
+  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=28') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
   .ot5-scroll-inner{position:absolute;left:15%;right:15%;top:21.8%;bottom:9%;display:flex;flex-direction:column;overflow:hidden;}
   .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:8px;padding-right:0;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
@@ -2395,11 +2396,14 @@ internal sealed class OverlayServer : IDisposable
    #outroOverlay[data-compact=""2""] .ot5-rule{margin:8px auto;}
    #outroOverlay[data-compact=""2""] .ot5-msg{font-size:clamp(12px,0.8vw,13.5px);line-height:1.42;max-height:calc(1.42em * 5);}
    #outroOverlay[data-compact=""2""] .ot5-pfoot{margin-top:8px;padding-top:6px;font-size:10.5px;}
-   /* 大画布浏览器源同步桌面 HUD 拖动位置（守望先锋样式 3 与小尺寸单卡源不启用） */
+   /* 大画布浏览器源同步桌面 HUD 拖动位置（显式开启；守望先锋样式 3 永不启用，默认全局关时仅 ?syncPos=1 单源开启） */
    body.hud-pos-sync #wrap.on{position:fixed;left:var(--hud-left,20px);top:var(--hud-top,20px);transition:left .18s ease-out,top .18s ease-out;}
    body.hud-pos-sync #vinyl.on{left:var(--hud-left,20px);top:var(--hud-top,20px);right:auto;bottom:auto;width:auto;height:auto;transition:left .18s ease-out,top .18s ease-out;}
    body.hud-pos-sync #extStyle.on{inset:auto;left:var(--hud-left,20px);top:var(--hud-top,20px);padding:0;transition:left .18s ease-out,top .18s ease-out,transform .18s ease;}
-   body.hud-pos-sync #lyricsGlobal.synced-pos{left:var(--lyr-left,50%);top:var(--lyr-top,50%);bottom:auto;transform:translateX(-50%);transition:left .18s ease-out,top .18s ease-out;}
+   body.hud-pos-sync #lyricsGlobal.synced-pos{left:var(--lyr-left,20px);top:var(--lyr-top,20px);bottom:auto;max-width:calc(100vw - 40px);transform:none;transition:left .18s ease-out,top .18s ease-out;}
+   body.hud-pos-sync #overlayToast{transform:none;}
+   body.hud-pos-noanim #wrap,body.hud-pos-noanim #vinyl,body.hud-pos-noanim #extStyle,body.hud-pos-noanim #lyricsGlobal{transition:none !important;}
+   body.hud-pos-sync #lyricsGlobal.lyr-suppressed{display:none !important;}
 </style>
 </head>
 <body>
@@ -2598,7 +2602,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=27"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=28"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -2606,7 +2610,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=27"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=28"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -2847,15 +2851,26 @@ internal sealed class OverlayServer : IDisposable
   var ow=document.getElementById('ow');
   var vinyl=document.getElementById('vinyl');
   var extStyle=document.getElementById('extStyle');
-  var extLastCoverNonce=0;
   function extSetCover(imgId, nonce, onState){
     var im=document.getElementById(imgId);
     if(!im) return;
-    if(!nonce){ im.classList.remove('ok'); im.removeAttribute('src'); if(onState) onState(false); return; }
-    if(extLastCoverNonce!==nonce || !im.getAttribute('src')){
-      im.onload=function(){ im.classList.add('ok'); if(onState) onState(true); };
-      im.onerror=function(){ im.classList.remove('ok'); if(onState) onState(false); };
-      im.src='/cover?n='+encodeURIComponent(String(nonce));
+    var nStr=String(nonce||0);
+    if(!nonce){
+      im.setAttribute('data-cnonce', '0');
+      im.classList.remove('ok');
+      im.removeAttribute('src');
+      if(onState) onState(false);
+      return;
+    }
+    var want='/cover?n='+encodeURIComponent(String(nonce));
+    if(im.getAttribute('src')!==want || im.getAttribute('data-cnonce')!==nStr){
+      im.setAttribute('data-cnonce', nStr);
+      im.onload=function(){ if(im.getAttribute('data-cnonce')!==nStr) return; im.classList.add('ok'); if(onState) onState(true); };
+      im.onerror=function(){ if(im.getAttribute('data-cnonce')!==nStr) return; im.classList.remove('ok'); if(onState) onState(false); };
+      im.src=want;
+    } else if(im.complete && im.naturalWidth>0 && !im.classList.contains('ok')){
+      im.classList.add('ok');
+      if(onState) onState(true);
     }
   }
   function extFindLyrics(st){
@@ -2965,7 +2980,6 @@ internal sealed class OverlayServer : IDisposable
       var q12=Number(st.queueCount)||0;
       setT('e12Meta', (req?('REQ:'+req+' · '):'')+'Q:'+(q12<10?'0':'')+q12);
     }
-    extLastCoverNonce=cNonce;
   }
   var vCard=document.getElementById('vCard');
   var vPanel=document.getElementById('vPanel');
@@ -2994,7 +3008,7 @@ internal sealed class OverlayServer : IDisposable
   var scLastId=0;
   var scLastSig='';
 
-  // SC 放哪：OW 卡片在下方，SC 放顶部；大画布同步位置且卡片贴底时放顶部；其他默认底部。?sc=top|bottom 可强制。
+  // 大画布位置同步：显式开启（托盘开关或 ?syncPos=1），样式 3/下播/未显示永不启用
   function clamp01(v){
     var n = Number(v);
     if(!isFinite(n)) return 0.5;
@@ -3003,69 +3017,405 @@ internal sealed class OverlayServer : IDisposable
     return n;
   }
   function shouldSyncHudPos(st){
-    if(!st || !st.hudPosSync || st.style === 3 || st.outroMode || !st.show) return false;
+    if(!st || st.style === 3 || st.style < 0 || st.style > 12 || st.outroMode || !st.show) return false;
     var sp = '';
     try { sp = new URLSearchParams(location.search).get('syncPos') || ''; } catch(e) {}
     if(sp === '0') return false;
-    if(sp === '1') return true;
     var iw = window.innerWidth || 0, ih = window.innerHeight || 0;
-    return Math.max(iw, ih) >= 640 && Math.min(iw, ih) >= 360;
+    if(sp === '1') return iw >= 640 && ih >= 360;
+    if(!st.hudPosSync) return false;
+    return iw >= 1024 && ih >= 600 && iw > ih;
   }
-  var lastHudSyncState = null;
+
+  // 纯函数同步布局求解器：与 HudStyleInfo.ComputeHudSyncLayout 逐行同构（C#/JS 差分 fuzz 校验一致）
+  function computeHudSyncLayout(inp){
+    var pad=20, gap=12, qMargin=24;
+    function clampU(v){ var n=Number(v); if(!isFinite(n)) return 0.5; return n<0?0:(n>1?1:n); }
+    function posSize(v, fb){ var n=Number(v); if(!isFinite(n) || n<=0) return fb; return n; }
+    function nonNeg(v){ var n=Number(v); if(!isFinite(n) || n<0) return 0; return n; }
+    function iRound(v){ if(v>1000000) return 1000000; if(v<-1000000) return -1000000; return Math.floor(v+0.5); }
+    function addCand(arr, count, val, minV, maxV){
+      if(count>=arr.length) return count;
+      if(val<minV) val=minV; if(val>maxV) val=maxV;
+      val=Math.floor(val+0.5);
+      if(val<minV) val=minV; if(val>maxV) val=maxV;
+      for(var i=0;i<count;i++){ if(Math.abs(arr[i]-val)<0.01) return count; }
+      arr[count]=val; return count+1;
+    }
+    function ovArea(al,at,aw,ah,bl,bt,bw,bh){
+      var ox=Math.min(al+aw,bl+bw)-Math.max(al,bl), oy=Math.min(at+ah,bt+bh)-Math.max(at,bt);
+      return (ox>0 && oy>0) ? ox*oy : 0;
+    }
+    function ovInf(al,at,aw,ah,bl,bt,bw,bh,inf){
+      return ovArea(al,at,aw,ah,bl-inf,bt-inf,bw+2*inf,bh+2*inf);
+    }
+
+    var vw=posSize(inp.vw,1920), vh=posSize(inp.vh,1080);
+    var rx=clampU(inp.rx), ry=clampU(inp.ry);
+    var cardW=posSize(inp.cardW,380), cardH=posSize(inp.cardH,170);
+    var cardOffsetX=nonNeg(inp.cardOffsetX), cardOffsetY=nonNeg(inp.cardOffsetY), stackExtraBottom=nonNeg(inp.stackExtraBottom);
+    var stackTotalH=cardH+stackExtraBottom, stackObsW=cardW+2*cardOffsetX;
+    var effLyrW=Math.max(1,Math.min(posSize(inp.lyrW,480),Math.max(40,vw-2*pad)));
+    var lyrH=posSize(inp.lyrH,64);
+    var scActive=!!inp.scActive, scW=posSize(inp.scW,400), scH=posSize(inp.scH,100), scForce=inp.scForce||'';
+    var lyricsVisible=!!inp.lyricsVisible;
+    var queueVisible=!!inp.queueVisible, qW=posSize(inp.queueW,368), qH=posSize(inp.queueH,160), queuePreferred=inp.queuePreferred||'tr';
+    var toastVisible=!!inp.toastVisible, toastW=posSize(inp.toastW,360), toastH=posSize(inp.toastH,32);
+
+    var maxContL=Math.max(pad,vw-pad-stackObsW);
+    var maxContT=Math.max(pad,vh-pad-(cardOffsetY+stackTotalH));
+    var desiredContL=pad+rx*Math.max(0,vw-stackObsW-2*pad);
+    var desiredContT=(pad+ry*Math.max(0,vh-cardH-2*pad))-cardOffsetY;
+
+    var onlyTop=scActive && scForce==='top', onlyBottom=!scActive || (scActive && scForce==='bottom');
+    var scOptCount=(onlyTop || onlyBottom)?1:2;
+    var prefQ=(queuePreferred==='tl'||queuePreferred==='tr'||queuePreferred==='bl'||queuePreferred==='br')?queuePreferred:'tr';
+    var qOrder=[prefQ,'tr','bl','tl','br'];
+
+    var haveBest=false, bestScore=Infinity;
+    var bestContL=0, bestContT=0, bestLX=0, bestLY=0, bestShowLyr=false, bestScTop=false;
+    var bestQCorner=prefQ, bestQL=qMargin, bestQT=qMargin;
+    var xs=[0,0,0,0,0,0], ys=[0,0,0,0,0], lysX=[0,0,0];
+
+    for(var si=0;si<scOptCount;si++){
+      var isTop=onlyTop?true:(onlyBottom?false:(si===1));
+      var scL=(vw-scW)/2, scT=isTop?20:(vh-16-scH);
+
+      for(var qj=0;qj<qOrder.length;qj++){
+        if(!queueVisible && qj>0) break;
+        var qc=qOrder[qj], dup=false;
+        for(var t=0;t<qj;t++){ if(qOrder[t]===qc){ dup=true; break; } }
+        if(dup) continue;
+
+        var qL=0, qT=0;
+        if(queueVisible){
+          qL=(qc==='tl'||qc==='bl')?qMargin:(vw-qMargin-qW);
+          qT=(qc==='tl'||qc==='tr')?qMargin:(vh-qMargin-qH);
+        }
+
+        var nx=0, ny=0;
+        nx=addCand(xs,nx,desiredContL,pad,maxContL);
+        nx=addCand(xs,nx,pad,pad,maxContL);
+        nx=addCand(xs,nx,maxContL,pad,maxContL);
+        nx=addCand(xs,nx,(vw-stackObsW)/2,pad,maxContL);
+        if(queueVisible){
+          nx=addCand(xs,nx,qL-stackObsW-8,pad,maxContL);
+          nx=addCand(xs,nx,qL+qW+8,pad,maxContL);
+        }
+
+        ny=addCand(ys,ny,desiredContT,pad,maxContT);
+        ny=addCand(ys,ny,pad,pad,maxContT);
+        ny=addCand(ys,ny,maxContT,pad,maxContT);
+        if(queueVisible){
+          ny=addCand(ys,ny,qT-8-cardOffsetY-stackTotalH,pad,maxContT);
+          ny=addCand(ys,ny,qT+qH+8-cardOffsetY,pad,maxContT);
+        }
+
+        for(var xi=0;xi<nx;xi++) for(var yi=0;yi<ny;yi++){
+          var contL=xs[xi], contT=ys[yi];
+          var stackL=contL, stackT=contT+cardOffsetY, stackW=stackObsW, stackH=stackTotalH;
+          var stackBottom=stackT+stackTotalH, cardLeft=contL+cardOffsetX;
+
+          var stackOv=0;
+          if(scActive) stackOv+=ovArea(stackL,stackT,stackW,stackH,scL,scT,scW,scH);
+          if(queueVisible) stackOv+=ovArea(stackL,stackT,stackW,stackH,qL,qT,qW,qH);
+          if(queueVisible && scActive) stackOv+=ovArea(qL,qT,qW,qH,scL,scT,scW,scH);
+
+          var bestLyrOv=Infinity, bestLocalLX=stackL, bestLocalLY=stackBottom+gap;
+          if(lyricsVisible){
+            var lnx=0, lyrMinL=pad, lyrMaxL=Math.max(pad,vw-pad-effLyrW);
+            lnx=addCand(lysX,lnx,cardLeft+cardW/2-effLyrW/2,lyrMinL,lyrMaxL);
+            if(queueVisible){
+              lnx=addCand(lysX,lnx,qL+qW+8,lyrMinL,lyrMaxL);
+              lnx=addCand(lysX,lnx,qL-effLyrW-8,lyrMinL,lyrMaxL);
+            }
+
+            for(var li=0;li<2;li++){
+              var rawLY=li===0?(stackBottom+gap):(stackT-gap-lyrH);
+              for(var lx=0;lx<lnx;lx++){
+                var candLY=rawLY, minLY=8, maxLY=Math.max(minLY,vh-8-lyrH);
+                if(candLY<minLY) candLY=minLY; if(candLY>maxLY) candLY=maxLY;
+                candLY=Math.floor(candLY+0.5);
+                var lyLeft=lysX[lx];
+                var lyOv=ovArea(lyLeft,candLY,effLyrW,lyrH,stackL,stackT,stackW,stackH);
+                if(scActive) lyOv+=ovArea(lyLeft,candLY,effLyrW,lyrH,scL,scT,scW,scH);
+                if(queueVisible) lyOv+=ovArea(lyLeft,candLY,effLyrW,lyrH,qL,qT,qW,qH);
+                if(lyOv<bestLyrOv){ bestLyrOv=lyOv; bestLocalLX=lyLeft; bestLocalLY=candLY; }
+              }
+            }
+          }
+
+          var shift=Math.abs(contL-desiredContL)+Math.abs(contT-desiredContT)+(isTop?0.5:0);
+          var hidePenalty=lyricsVisible?100000:0;
+          var scoreHide=stackOv*1000000+hidePenalty+shift;
+          var scoreShow=lyricsVisible?((stackOv+bestLyrOv)*1000000+shift):Infinity;
+          var useShow=lyricsVisible && scoreShow<=scoreHide;
+          var candScore=useShow?scoreShow:scoreHide;
+
+          if(!haveBest || candScore<bestScore){
+            haveBest=true; bestScore=candScore;
+            bestContL=iRound(contL); bestContT=iRound(contT);
+            bestShowLyr=useShow; bestLX=iRound(bestLocalLX); bestLY=iRound(bestLocalLY);
+            bestScTop=isTop; bestQCorner=qc; bestQL=qL; bestQT=qT;
+          }
+        }
+      }
+    }
+
+    var scLeftF=(vw-scW)/2, scTopYF=bestScTop?20:(vh-16-scH);
+    var toastLeft=0, toastTop=0;
+    if(toastVisible){
+      var stackObsL=bestContL, stackObsW2=stackObsW, stackObsT=bestContT+cardOffsetY, stackObsBottom=stackObsT+stackTotalH;
+      var refBottom=bestShowLyr?Math.max(stackObsBottom,bestLY+lyrH):stackObsBottom;
+      var centerX=bestContL+cardOffsetX+cardW/2, cardCenterY=bestContT+cardOffsetY+cardH/2;
+      var maxTLAll=Math.max(8,vw-8-toastW), maxTTAll=Math.max(8,vh-8-toastH);
+      var tcL=[], tcT=[], tcN=0;
+      function addTC(rawL, rawT){
+        if(tcN>=55) return;
+        var l=rawL, t=rawT;
+        if(l<8) l=8; if(l>maxTLAll) l=maxTLAll;
+        if(t<8) t=8; if(t>maxTTAll) t=maxTTAll;
+        l=Math.floor(l+0.5); t=Math.floor(t+0.5);
+        for(var k=0;k<tcN;k++){ if(Math.abs(tcL[k]-l)<0.01 && Math.abs(tcT[k]-t)<0.01) return; }
+        tcL[tcN]=l; tcT[tcN]=t; tcN++;
+      }
+      addTC(centerX-toastW/2,refBottom+10);
+      addTC(centerX-toastW/2,stackObsT-10-toastH);
+      addTC((vw-toastW)/2,10);
+      addTC((vw-toastW)/2,vh-10-toastH);
+      addTC(stackObsL-12-toastW,cardCenterY-toastH/2);
+      addTC(stackObsL+stackObsW2+12,cardCenterY-toastH/2);
+      for(var gy=0;gy<7;gy++) for(var gx=0;gx<7;gx++) addTC(maxTLAll*gx/6,maxTTAll*gy/6);
+
+      var bestRawOv=Infinity, bestClearOv=Infinity, bestIdx=0;
+      for(var ci=0;ci<tcN;ci++){
+        var tlD=tcL[ci], ttD=tcT[ci];
+        var rawOv=ovArea(tlD,ttD,toastW,toastH,stackObsL,stackObsT,stackObsW2,stackTotalH);
+        var clrOv=ovInf(tlD,ttD,toastW,toastH,stackObsL,stackObsT,stackObsW2,stackTotalH,6);
+        if(bestShowLyr){
+          rawOv+=ovArea(tlD,ttD,toastW,toastH,bestLX,bestLY,effLyrW,lyrH);
+          clrOv+=ovInf(tlD,ttD,toastW,toastH,bestLX,bestLY,effLyrW,lyrH,6);
+        }
+        if(scActive){
+          rawOv+=ovArea(tlD,ttD,toastW,toastH,scLeftF,scTopYF,scW,scH);
+          clrOv+=ovInf(tlD,ttD,toastW,toastH,scLeftF,scTopYF,scW,scH,6);
+        }
+        if(queueVisible){
+          rawOv+=ovArea(tlD,ttD,toastW,toastH,bestQL,bestQT,qW,qH);
+          clrOv+=ovInf(tlD,ttD,toastW,toastH,bestQL,bestQT,qW,qH,6);
+        }
+        if(rawOv<bestRawOv-0.001 || (Math.abs(rawOv-bestRawOv)<0.001 && (clrOv<bestClearOv-0.001 || (Math.abs(clrOv-bestClearOv)<0.001 && ci<bestIdx)))){
+          bestRawOv=rawOv; bestClearOv=clrOv; bestIdx=ci;
+        }
+      }
+      toastLeft=iRound(tcL[bestIdx]); toastTop=iRound(tcT[bestIdx]);
+    }
+
+    return {
+      ContainerLeft:bestContL,
+      ContainerTop:bestContT,
+      CardLeft:iRound(bestContL+cardOffsetX),
+      CardTop:iRound(bestContT+cardOffsetY),
+      LyricsVisible:bestShowLyr,
+      LyricsLeft:bestLX,
+      LyricsTop:bestLY,
+      ScTop:bestScTop,
+      QueueVisible:queueVisible,
+      QueueCorner:bestQCorner,
+      QueueLeft:iRound(bestQL),
+      QueueTop:iRound(bestQT),
+      ToastLeft:toastLeft,
+      ToastTop:toastTop
+    };
+  }
+
+  var lastHudSyncState = null, lastHudSyncActive = false, lastSyncScTop = false, syncNoanimToken = 0;
+  var syncQueueOverridden = false, syncToastOverridden = false;
+
+  function setVarIfChanged(ds, key, val){
+    if(val){
+      if(ds.getPropertyValue(key)!==val) ds.setProperty(key, val);
+    } else if(ds.getPropertyValue(key)){
+      ds.removeProperty(key);
+    }
+  }
+
   function applyHudSyncPosition(st){
-    lastHudSyncState = st;
     var active = shouldSyncHudPos(st);
-    if(document.body) document.body.classList.toggle('hud-pos-sync', active);
+    var ds = document.documentElement.style;
+    var body = document.body;
+
     if(!active){
-      if(lyricsGlobal) lyricsGlobal.classList.remove('synced-pos');
-      var ds = document.documentElement.style;
-      ds.removeProperty('--hud-left');
-      ds.removeProperty('--hud-top');
-      ds.removeProperty('--lyr-left');
-      ds.removeProperty('--lyr-top');
+      if(lastHudSyncActive || (body && body.classList.contains('hud-pos-sync'))){
+        lastHudSyncActive = false;
+        syncNoanimToken++;
+        if(body){
+          body.classList.remove('hud-pos-noanim');
+          body.classList.remove('hud-pos-sync');
+        }
+        if(lyricsGlobal){ lyricsGlobal.classList.remove('synced-pos'); lyricsGlobal.classList.remove('lyr-suppressed'); lyricsGlobal.style.removeProperty('max-width'); }
+        setVarIfChanged(ds, '--hud-left', '');
+        setVarIfChanged(ds, '--hud-top', '');
+        setVarIfChanged(ds, '--lyr-left', '');
+        setVarIfChanged(ds, '--lyr-top', '');
+
+        if(owQueue && syncQueueOverridden){
+          syncQueueOverridden = false;
+          if(!owQueue.classList.contains('hidden')){
+            var prefQ = (st && st.queueListCorner) || 'tr';
+            if(prefQ!=='tl' && prefQ!=='tr' && prefQ!=='bl' && prefQ!=='br') prefQ='tr';
+            var qCls = 'q-' + prefQ;
+            if(owQueue.className !== qCls) owQueue.className = qCls;
+          }
+        }
+        if(overlayToastEl && syncToastOverridden){
+          syncToastOverridden = false;
+          overlayToastEl.style.removeProperty('left');
+          overlayToastEl.style.removeProperty('top');
+          overlayToastEl.style.removeProperty('bottom');
+        }
+
+        var refSt = st || lastHudSyncState;
+        var scOnNow = !!(scBanner && scBanner.classList.contains('on'));
+        var posMode = scPlacement(refSt);
+        if(body){
+          var wantBodyScTop = scOnNow && posMode==='top';
+          if(body.classList.contains('sc-top') !== wantBodyScTop) body.classList.toggle('sc-top', wantBodyScTop);
+        }
+        if(scBanner){
+          var wantScCls = 'sc-banner ' + (posMode==='top' ? 'sc-pos-top' : 'sc-pos-bottom') + (scOnNow ? ' on' : '');
+          if(scBanner.className !== wantScCls) scBanner.className = wantScCls;
+        }
+      }
+      lastHudSyncState = st;
       return;
     }
-    var cardEl = null, cardW = 388, cardH = 160;
-    if(st.style === 4){
-      cardEl = (vinyl && vinyl.classList.contains('has-cover')) ? document.getElementById('vPeek') : vCard;
-      cardW = (cardEl && cardEl.offsetWidth) || (vinyl && vinyl.classList.contains('has-cover') ? 424 : 400);
-      cardH = (cardEl && cardEl.offsetHeight) || (vinyl && vinyl.classList.contains('has-cover') ? 212 : 200);
-    } else if(st.style >= 5 && st.style <= 12){
-      cardEl = document.getElementById('ext' + st.style);
-      cardW = (cardEl && cardEl.offsetWidth) || 388;
-      cardH = (cardEl && cardEl.offsetHeight) || 172;
-    } else {
-      cardEl = wrap;
-      cardW = (cardEl && cardEl.offsetWidth) || 388;
-      cardH = (cardEl && cardEl.offsetHeight) || 160;
-    }
-    var vw = window.innerWidth || 1920, vh = window.innerHeight || 1080, pad = 20;
-    var rx = clamp01(st.hudPosX), ry = clamp01(st.hudPosY);
-    var availW = Math.max(0, vw - cardW - pad * 2);
-    var availH = Math.max(0, vh - cardH - pad * 2);
-    var left = Math.round(pad + rx * availW);
-    var top = Math.round(pad + ry * availH);
-    document.documentElement.style.setProperty('--hud-left', left + 'px');
-    document.documentElement.style.setProperty('--hud-top', top + 'px');
 
-    if(lyricsGlobal && !lyricsGlobal.classList.contains('hidden')){
-      lyricsGlobal.classList.add('synced-pos');
-      var lyrW = lyricsGlobal.offsetWidth || 480;
-      var lyrH = lyricsGlobal.offsetHeight || 64;
-      var gap = 12;
-      var minCx = pad + lyrW / 2;
-      var maxCx = Math.max(minCx, vw - pad - lyrW / 2);
-      var cx = Math.round(Math.max(minCx, Math.min(maxCx, left + cardW / 2)));
-      var lyrTop = top + cardH + gap;
-      if(lyrTop + lyrH > vh - pad){
-        lyrTop = Math.max(pad, top - gap - lyrH);
+    var vw = window.innerWidth || 1920, vh = window.innerHeight || 1080;
+    var cardW = 388, cardH = 172, cardOffX = 0, cardOffY = 0, stackExtraBottom = 0;
+
+    if(st.style === 4){
+      var vCardEl = (vinyl && vinyl.classList.contains('has-cover')) ? document.getElementById('vPeek') : vCard;
+      cardW = (vCardEl && vCardEl.offsetWidth) || (vinyl && vinyl.classList.contains('has-cover') ? 424 : 400);
+      cardH = (vCardEl && vCardEl.offsetHeight) || (vinyl && vinyl.classList.contains('has-cover') ? 212 : 200);
+    } else if(st.style >= 5 && st.style <= 12){
+      var extCardEl = document.getElementById('ext' + st.style);
+      cardW = (extCardEl && extCardEl.offsetWidth) || 388;
+      cardH = (extCardEl && extCardEl.offsetHeight) || 172;
+    } else {
+      var mainCard = document.getElementById('card') || wrap;
+      cardW = (mainCard && mainCard.offsetWidth) || 376;
+      cardH = (mainCard && mainCard.offsetHeight) || 170;
+      if(wrap){
+        var wcs = window.getComputedStyle ? getComputedStyle(wrap) : null;
+        if(wcs){ cardOffX = parseFloat(wcs.paddingLeft) || 0; cardOffY = parseFloat(wcs.paddingTop) || 0; }
+        if(mainCard){
+          var cr = mainCard.getBoundingClientRect();
+          var maxBottom = cr.bottom;
+          var prevEl = document.getElementById('prevCard');
+          if(prevEl && prevEl.classList.contains('on')){ var pr = prevEl.getBoundingClientRect(); if(pr.bottom > maxBottom) maxBottom = pr.bottom; }
+          var innerToast = document.getElementById('toast');
+          if(innerToast && innerToast.classList.contains('on')){ var itr = innerToast.getBoundingClientRect(); if(itr.bottom > maxBottom) maxBottom = itr.bottom; }
+          stackExtraBottom = Math.max(0, maxBottom - cr.bottom);
+        }
       }
-      document.documentElement.style.setProperty('--lyr-left', cx + 'px');
-      document.documentElement.style.setProperty('--lyr-top', Math.round(lyrTop) + 'px');
-    } else if(lyricsGlobal){
-      lyricsGlobal.classList.remove('synced-pos');
     }
+
+    if(lyricsGlobal && lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.remove('lyr-suppressed');
+    var lyrInDom = !!(lyricsGlobal && !lyricsGlobal.classList.contains('hidden'));
+    var lyrW = 480, lyrH = 64;
+    if(lyricsGlobal){
+      if(lyrInDom){
+        lyricsGlobal.style.maxWidth = Math.max(40, vw - 40) + 'px';
+        lyrW = lyricsGlobal.offsetWidth || 480;
+        lyrH = lyricsGlobal.offsetHeight || 64;
+      } else if(lyricsGlobal.style.maxWidth){
+        lyricsGlobal.style.removeProperty('max-width');
+      }
+    }
+
+    var scActiveNow = !!(scBanner && scBanner.classList.contains('on'));
+    var scW = scActiveNow ? (scBanner.offsetWidth || 400) : 400;
+    var scH = scActiveNow ? (scBanner.offsetHeight || 100) : 100;
+    var scForce = '';
+    try { scForce = new URLSearchParams(location.search).get('sc') || ''; } catch(e) {}
+    if(scForce!=='top' && scForce!=='bottom') scForce='';
+
+    var qVis = !!(owQueue && !owQueue.classList.contains('hidden'));
+    var qW = qVis ? (owQueue.offsetWidth || 368) : 368;
+    var qH = qVis ? (owQueue.offsetHeight || 160) : 160;
+
+    var tVis = !!(overlayToastEl && overlayToastEl.classList.contains('on'));
+    var tW = tVis ? (overlayToastEl.offsetWidth || 360) : 360;
+    var tH = tVis ? (overlayToastEl.offsetHeight || 32) : 32;
+
+    var res = computeHudSyncLayout({
+      vw:vw, vh:vh, rx:st.hudPosX, ry:st.hudPosY,
+      cardW:cardW, cardH:cardH, cardOffsetX:cardOffX, cardOffsetY:cardOffY, stackExtraBottom:stackExtraBottom,
+      lyricsVisible:lyrInDom, lyrW:lyrW, lyrH:lyrH,
+      scActive:scActiveNow, scW:scW, scH:scH, scForce:scForce,
+      queueVisible:qVis, queueW:qW, queueH:qH, queuePreferred:(st.queueListCorner || 'tr'),
+      toastVisible:tVis, toastW:tW, toastH:tH
+    });
+
+    // 先写变量、后切启用 class；首次激活带单帧 noanim，杜绝从 fallback 20px 滑翔
+    setVarIfChanged(ds, '--hud-left', res.ContainerLeft + 'px');
+    setVarIfChanged(ds, '--hud-top', res.ContainerTop + 'px');
+    setVarIfChanged(ds, '--lyr-left', res.LyricsVisible ? (res.LyricsLeft + 'px') : '');
+    setVarIfChanged(ds, '--lyr-top', res.LyricsVisible ? (res.LyricsTop + 'px') : '');
+
+    if(body){
+      if(!lastHudSyncActive){
+        body.classList.add('hud-pos-noanim');
+        body.classList.add('hud-pos-sync');
+        var tok = ++syncNoanimToken;
+        setTimeout(function(){ if(tok === syncNoanimToken && document.body) document.body.classList.remove('hud-pos-noanim'); }, 60);
+      } else if(!body.classList.contains('hud-pos-sync')){
+        body.classList.add('hud-pos-sync');
+      }
+    }
+    lastHudSyncActive = true;
+
+    if(lyricsGlobal){
+      if(res.LyricsVisible){
+        if(lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.remove('lyr-suppressed');
+        if(!lyricsGlobal.classList.contains('synced-pos')) lyricsGlobal.classList.add('synced-pos');
+      } else {
+        if(lyricsGlobal.classList.contains('synced-pos')) lyricsGlobal.classList.remove('synced-pos');
+        if(!lyricsGlobal.classList.contains('lyr-suppressed')) lyricsGlobal.classList.add('lyr-suppressed');
+      }
+    }
+
+    if(owQueue){
+      syncQueueOverridden = true;
+      if(qVis){
+        var wantQCls = 'q-' + res.QueueCorner;
+        if(owQueue.className !== wantQCls) owQueue.className = wantQCls;
+      }
+    }
+
+    lastSyncScTop = res.ScTop;
+    if(scBanner){
+      var wantScBase = 'sc-banner ' + (res.ScTop ? 'sc-pos-top' : 'sc-pos-bottom');
+      var wantScCls2 = scActiveNow ? (wantScBase + ' on') : wantScBase;
+      if(scBanner.className !== wantScCls2) scBanner.className = wantScCls2;
+    }
+    if(body){
+      var wantBScTop = scActiveNow && res.ScTop;
+      if(body.classList.contains('sc-top') !== wantBScTop) body.classList.toggle('sc-top', wantBScTop);
+    }
+
+    if(overlayToastEl){
+      var tlStr = res.ToastLeft + 'px', ttStr = res.ToastTop + 'px';
+      if(overlayToastEl.style.left !== tlStr) overlayToastEl.style.left = tlStr;
+      if(overlayToastEl.style.top !== ttStr) overlayToastEl.style.top = ttStr;
+      if(overlayToastEl.style.bottom !== 'auto') overlayToastEl.style.bottom = 'auto';
+      syncToastOverridden = true;
+    }
+
+    lastHudSyncState = st;
   }
+
   window.addEventListener('resize', function(){ if(lastHudSyncState) applyHudSyncPosition(lastHudSyncState); });
 
   function scPlacement(st){
@@ -3073,10 +3423,9 @@ internal sealed class OverlayServer : IDisposable
     try { pos = new URLSearchParams(location.search).get('sc') || ''; } catch(e) {}
     if(pos==='top' || pos==='bottom') return pos;
     if(st && st.style===3) return 'top';
-    if(shouldSyncHudPos(st) && clamp01(st.hudPosY) > 0.65) return 'top';
+    if(shouldSyncHudPos(st)) return lastSyncScTop ? 'top' : 'bottom';
     return 'bottom';
   }
-
   // 付费留言：按 start/until 时间窗显示，重叠时后出现的优先；进度条每拍更新
   function updateSuperChat(st){
     if(!scBanner) return;
@@ -3797,7 +4146,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 27){
+      if(st.pageVersion !== 28){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -4047,7 +4396,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=27' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=28' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

@@ -215,6 +215,7 @@ internal sealed class AppSettings
 
     /// <summary>守望先锋浏览器源显示点歌列表（桌面浮窗不显示）。</summary>
     public bool QueueListEnabled;
+    public bool OverlayHudPosSync;
 
     /// <summary>点歌列表位置：tl / tr / bl / br。</summary>
     public string QueueListCorner = "tr";
@@ -411,6 +412,7 @@ internal sealed class AppSettings
                 s.SpotifyClientId = ReadString(key, "SpotifyClientId", "");
                 s.SpotifyRefreshToken = Secrets.Unprotect(ReadString(key, "SpotifyRefreshToken", ""));
                 s.QueueListEnabled = ReadInt(key, "QueueListEnabled", 0) == 1;
+                s.OverlayHudPosSync = ReadInt(key, "OverlayHudPosSync", 0) == 1;
                 s.QueueListCorner = ReadString(key, "QueueListCorner", "tr");
                 s.QueueListScale = Math.Max(60, Math.Min(180, ReadInt(key, "QueueListScale", 100)));
 
@@ -686,6 +688,7 @@ internal sealed class AppSettings
                 WriteString(key, "SpotifyClientId", SpotifyClientId ?? "");
                 WriteString(key, "SpotifyRefreshToken", Secrets.Protect(SpotifyRefreshToken ?? ""));
                 WriteInt(key, "QueueListEnabled", QueueListEnabled ? 1 : 0);
+                WriteInt(key, "OverlayHudPosSync", OverlayHudPosSync ? 1 : 0);
                 WriteString(key, "QueueListCorner", QueueListCorner ?? "tr");
                 WriteInt(key, "QueueListScale", QueueListScale);
                 WriteInt(key, "SkipPolicy", SkipPolicy);

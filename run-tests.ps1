@@ -14,7 +14,7 @@ $out = Join-Path $PSScriptRoot '.cache\unit-tests.exe'
 
 New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
 
-# 只编译测试用得到的源文件：纯逻辑 + 协议，不拉 WinForms/WebView2
+# 只编译测试用得到的源文件：纯逻辑 + 协议 + 无窗口 GDI+ 离屏绘制（不拉 WinForms 窗体/WebView2）
 $sources = @(
     'GlobalUsings.cs',
     'Logger.cs',
