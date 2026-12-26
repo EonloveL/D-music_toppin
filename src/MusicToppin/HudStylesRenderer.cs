@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 
 namespace MusicToppin;
@@ -10,6 +11,9 @@ internal static class HudStylesRenderer
 {
     private static readonly Dictionary<(string, float, FontStyle), Font> FontCache = new Dictionary<(string, float, FontStyle), Font>();
     private static readonly object FontLock = new object();
+    private static readonly object GlassCacheLock = new object();
+    private static WeakReference<Bitmap> _glassCacheSrc;
+    private static Bitmap _glassCacheBlur;
 
     private static Font F(string family, float px, FontStyle style)
     {
@@ -36,6 +40,81 @@ internal static class HudStylesRenderer
                 try { kv.Value?.Dispose(); } catch { }
             }
             FontCache.Clear();
+        }
+        lock (GlassCacheLock)
+        {
+            try { _glassCacheBlur?.Dispose(); } catch { }
+            _glassCacheBlur = null;
+            _glassCacheSrc = null;
+        }
+    }
+
+    private static bool DrawBlurredGlassCover(Graphics g, Bitmap cover, RectangleF r, float s)
+    {
+        if (cover == null) return false;
+        lock (GlassCacheLock)
+        {
+            Bitmap prevSrc = null;
+            if (_glassCacheSrc == null || !_glassCacheSrc.TryGetTarget(out prevSrc) || !ReferenceEquals(prevSrc, cover) || _glassCacheBlur == null)
+            {
+                try
+                {
+                    var blur = new Bitmap(18, 18, PixelFormat.Format32bppArgb);
+                    using (var bg = Graphics.FromImage(blur))
+                    {
+                        bg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        bg.SmoothingMode = SmoothingMode.AntiAlias;
+                        bg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        bg.DrawImage(cover, new Rectangle(0, 0, 18, 18));
+                    }
+                    _glassCacheBlur?.Dispose();
+                    _glassCacheBlur = blur;
+                    _glassCacheSrc = new WeakReference<Bitmap>(cover);
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            if (_glassCacheBlur == null) return false;
+
+            var prevInterp = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            try
+            {
+                var inflateX = r.Width * 0.16f;
+                var inflateY = r.Height * 0.20f;
+                var baseRect = new RectangleF(r.X - inflateX, r.Y - inflateY, r.Width + inflateX * 2f, r.Height + inflateY * 2f);
+                g.DrawImage(_glassCacheBlur, baseRect);
+
+                // 二次偏移焦散层，模拟液态玻璃内部折射光斑
+                var shiftRect = new RectangleF(baseRect.X + 14f * s, baseRect.Y - 8f * s, baseRect.Width, baseRect.Height);
+                var cm = new ColorMatrix { Matrix33 = 0.32f };
+                using (var ia = new ImageAttributes())
+                {
+                    ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+                    g.DrawImage(_glassCacheBlur,
+                        new[]
+                        {
+                            new PointF(shiftRect.Left, shiftRect.Top),
+                            new PointF(shiftRect.Right, shiftRect.Top),
+                            new PointF(shiftRect.Left, shiftRect.Bottom)
+                        },
+                        new RectangleF(0, 0, _glassCacheBlur.Width, _glassCacheBlur.Height),
+                        GraphicsUnit.Pixel,
+                        ia);
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                g.InterpolationMode = prevInterp;
+            }
         }
     }
 
@@ -86,27 +165,63 @@ internal static class HudStylesRenderer
     // ---- 5: 液态玻璃封面卡 ----
     private static void DrawLiquidGlass(Graphics g, float s, NowPlaying np, Bitmap cover, RectangleF r, bool green)
     {
-        var rad = 22f * s;
+        var rad = 24f * s;
         using (var path = RoundRect(r, rad))
         {
-            using (var bg = new LinearGradientBrush(r, BgColor(Color.FromArgb(228, 22, 30, 50), green), BgColor(Color.FromArgb(210, 26, 28, 48), green), 140f))
+            using (var bg = new LinearGradientBrush(r, BgColor(Color.FromArgb(228, 18, 26, 46), green), BgColor(Color.FromArgb(216, 22, 24, 44), green), 145f))
                 g.FillPath(bg, path);
 
             using var oldClip = g.Clip;
             g.SetClip(path, CombineMode.Intersect);
-            FillGlow(g, r.X + r.Width * 0.22f, r.Y + r.Height * 0.25f, r.Width * 0.55f, Color.FromArgb(115, 96, 165, 250));
-            FillGlow(g, r.X + r.Width * 0.80f, r.Y + r.Height * 0.72f, r.Width * 0.52f, Color.FromArgb(95, 244, 114, 182));
-            FillGlow(g, r.X + r.Width * 0.52f, r.Y + r.Height * 0.96f, r.Width * 0.44f, Color.FromArgb(72, 56, 189, 248));
 
-            using (var sheen = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width, r.Height * 0.48f),
-                Color.FromArgb(78, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 95f))
+            var hasCovBg = !green && DrawBlurredGlassCover(g, cover, r, s);
+            if (hasCovBg)
             {
-                g.FillRectangle(sheen, r.X, r.Y, r.Width, r.Height * 0.48f);
+                // 半透明暗色玻璃压层，保证亮色封面下文字依然锐利可读
+                using (var scrim = new LinearGradientBrush(r, Color.FromArgb(92, 14, 20, 36), Color.FromArgb(146, 8, 12, 24), 150f))
+                    g.FillRectangle(scrim, r);
             }
+            else
+            {
+                FillGlow(g, r.X + r.Width * 0.22f, r.Y + r.Height * 0.25f, r.Width * 0.55f, Color.FromArgb(115, 96, 165, 250));
+                FillGlow(g, r.X + r.Width * 0.80f, r.Y + r.Height * 0.72f, r.Width * 0.52f, Color.FromArgb(95, 244, 114, 182));
+                FillGlow(g, r.X + r.Width * 0.52f, r.Y + r.Height * 0.96f, r.Width * 0.44f, Color.FromArgb(72, 56, 189, 248));
+            }
+
+            // 顶部弧面玻璃反光带
+            using (var arcPath = new GraphicsPath())
+            {
+                arcPath.AddEllipse(r.X - r.Width * 0.14f, r.Y - r.Height * 0.52f, r.Width * 1.28f, r.Height * 0.96f);
+                using (var sheen = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width, r.Height * 0.46f),
+                    Color.FromArgb(64, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 95f))
+                {
+                    g.FillPath(sheen, arcPath);
+                }
+            }
+
+            // 顶部内缘镜面高光细线
+            using (var specPen = new Pen(Color.FromArgb(168, 255, 255, 255), Math.Max(1f, 1.1f * s)))
+                g.DrawLine(specPen, r.X + rad * 0.75f, r.Y + 1.2f * s, r.Right - rad * 0.75f, r.Y + 1.2f * s);
+
             g.Clip = oldClip;
 
-            using (var border = new Pen(Color.FromArgb(112, 255, 255, 255), Math.Max(1f, 1.2f * s)))
-                g.DrawPath(border, path);
+            // 色散棱镜渐变外框
+            using (var rimBrush = new LinearGradientBrush(r, Color.White, Color.FromArgb(140, 244, 114, 182), 140f))
+            {
+                rimBrush.InterpolationColors = new ColorBlend
+                {
+                    Positions = new[] { 0f, 0.34f, 0.68f, 1f },
+                    Colors = new[]
+                    {
+                        Color.FromArgb(205, 255, 255, 255),
+                        Color.FromArgb(46, 255, 255, 255),
+                        Color.FromArgb(128, 125, 211, 252),
+                        Color.FromArgb(142, 244, 114, 182)
+                    }
+                };
+                using (var border = new Pen(rimBrush, Math.Max(1.2f, 1.4f * s)))
+                    g.DrawPath(border, path);
+            }
         }
 
         var covSize = 62f * s;
@@ -119,25 +234,25 @@ internal static class HudStylesRenderer
         var tx = covRect.Right + 13f * s;
         var tw = r.Right - 16f * s - tx;
         var meta = string.IsNullOrWhiteSpace(np.Requester) ? (np.Playing ? "正在播放" : "已暂停") : ("点歌 · " + np.Requester);
-        DrawEllipsisText(g, meta, F("Microsoft YaHei UI", 11f * s, FontStyle.Regular), Color.FromArgb(205, 224, 242, 254),
-            new RectangleF(tx, r.Y + 18f * s, tw, 16f * s));
+        DrawEllipsisText(g, meta, F("Microsoft YaHei UI", 11f * s, FontStyle.Regular), Color.FromArgb(218, 224, 242, 254),
+            new RectangleF(tx, r.Y + 18f * s, tw, 16f * s), shadow: true);
         DrawEllipsisText(g, SafeTitle(np), F("Microsoft YaHei UI", 17.5f * s, FontStyle.Bold), Color.White,
-            new RectangleF(tx, r.Y + 36f * s, tw, 24f * s));
-        DrawEllipsisText(g, SafeArtist(np), F("Microsoft YaHei UI", 12.5f * s, FontStyle.Regular), Color.FromArgb(205, 241, 245, 249),
-            new RectangleF(tx, r.Y + 60f * s, tw, 19f * s));
+            new RectangleF(tx, r.Y + 36f * s, tw, 24f * s), shadow: true);
+        DrawEllipsisText(g, SafeArtist(np), F("Microsoft YaHei UI", 12.5f * s, FontStyle.Regular), Color.FromArgb(216, 241, 245, 249),
+            new RectangleF(tx, r.Y + 60f * s, tw, 19f * s), shadow: true);
 
         var curLyr = string.IsNullOrWhiteSpace(np.LyricLine) ? (np.Playing ? "♪ 正在播放…" : "已暂停") : np.LyricLine;
         var nxtLyr = np.NextLyricLine ?? "";
         DrawEllipsisText(g, curLyr, F("Microsoft YaHei UI", 13.5f * s, FontStyle.Bold), Color.White,
-            new RectangleF(r.X + 16f * s, r.Y + 90f * s, r.Width - 32f * s, 21f * s));
+            new RectangleF(r.X + 16f * s, r.Y + 90f * s, r.Width - 32f * s, 21f * s), shadow: true);
         if (nxtLyr.Length > 0)
-            DrawEllipsisText(g, nxtLyr, F("Microsoft YaHei UI", 11.5f * s, FontStyle.Regular), Color.FromArgb(165, 255, 255, 255),
-                new RectangleF(r.X + 16f * s, r.Y + 112f * s, r.Width - 32f * s, 18f * s));
+            DrawEllipsisText(g, nxtLyr, F("Microsoft YaHei UI", 11.5f * s, FontStyle.Regular), Color.FromArgb(186, 255, 255, 255),
+                new RectangleF(r.X + 16f * s, r.Y + 112f * s, r.Width - 32f * s, 18f * s), shadow: true);
 
         var barRect = new RectangleF(r.X + 16f * s, r.Bottom - 36f * s, r.Width - 32f * s, 5f * s);
         DrawProgressBar(g, barRect, Progress01(np), Color.FromArgb(62, 255, 255, 255),
             Color.FromArgb(245, 224, 242, 254), Color.FromArgb(255, 255, 255, 255));
-        DrawTimePair(g, s, np, r.X + 16f * s, r.Bottom - 26f * s, r.Width - 32f * s, Color.FromArgb(195, 241, 245, 249));
+        DrawTimePair(g, s, np, r.X + 16f * s, r.Bottom - 26f * s, r.Width - 32f * s, Color.FromArgb(212, 241, 245, 249));
     }
 
     // ---- 6: 灵动岛音浪胶囊 ----

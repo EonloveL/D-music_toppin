@@ -94,7 +94,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 25;
+    public const int PageVersion = 26;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -1881,22 +1881,29 @@ internal sealed class OverlayServer : IDisposable
   #extStyle.is-paused .ext-anim{animation-play-state:paused !important;}
   #extStyle.is-paused .ext-eq-bar{transform:scaleY(.2) !important;}
   /* 5: 液态玻璃封面卡 */
-  .ext-lg{position:relative;width:388px;max-width:96vw;border-radius:22px;padding:15px 16px 14px;background:linear-gradient(145deg,rgba(20,28,48,.82),rgba(24,26,46,.76));backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);border:1px solid rgba(255,255,255,.38);box-shadow:0 18px 40px rgba(8,12,26,.45),inset 0 1px 0 rgba(255,255,255,.58);overflow:hidden;color:#fff;}
-  .ext-lg-glow{position:absolute;inset:-35%;background:radial-gradient(circle at 24% 30%,rgba(96,165,250,.50),transparent 44%),radial-gradient(circle at 80% 72%,rgba(244,114,182,.40),transparent 46%),radial-gradient(circle at 52% 95%,rgba(56,189,248,.28),transparent 40%);filter:blur(26px);pointer-events:none;}
-  .ext-lg-top{position:relative;z-index:1;display:flex;align-items:center;gap:13px;}
+  .ext-lg{position:relative;isolation:isolate;width:388px;max-width:96vw;border-radius:24px;padding:15px 16px 14px;background:linear-gradient(145deg,rgba(18,26,46,.82),rgba(22,24,44,.78));border:1px solid rgba(255,255,255,.36);box-shadow:0 20px 46px rgba(6,10,24,.48),inset 0 1.5px 0 rgba(255,255,255,.78),inset 0 -1px 0 rgba(255,255,255,.20),inset 1px 0 0 rgba(255,255,255,.30);overflow:hidden;color:#fff;}
+  .ext-lg-bg{position:absolute;inset:-24px;z-index:0;pointer-events:none;overflow:hidden;}
+  .ext-lg-bg img{width:100%;height:100%;object-fit:cover;transform:scale(1.36);opacity:0;transition:opacity .45s ease;filter:saturate(140%) contrast(1.04) brightness(.88);}
+  .ext-lg-bg img.ok{opacity:.95;}
+  .ext-lg-glow{position:absolute;inset:-35%;z-index:0;background:radial-gradient(circle at 24% 30%,rgba(96,165,250,.50),transparent 44%),radial-gradient(circle at 80% 72%,rgba(244,114,182,.40),transparent 46%),radial-gradient(circle at 52% 95%,rgba(56,189,248,.28),transparent 40%);filter:blur(26px);pointer-events:none;transition:opacity .45s ease;}
+  #ext5.has-cov-bg .ext-lg-glow{opacity:.24;}
+  .ext-lg-lens{position:absolute;inset:0;z-index:1;pointer-events:none;border-radius:inherit;background:linear-gradient(150deg,rgba(14,20,36,.34) 0%,rgba(14,20,36,.42) 48%,rgba(8,12,24,.56) 100%);backdrop-filter:url(#hudLiquidRefract) blur(12px) saturate(195%) brightness(1.04);-webkit-backdrop-filter:blur(14px) saturate(195%) brightness(1.04);}
+  .ext-lg::before{content:"""";position:absolute;left:-14%;right:-14%;top:-52%;height:96%;border-radius:50%;background:radial-gradient(ellipse at 50% 80%,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 42%,rgba(255,255,255,0) 70%);z-index:2;pointer-events:none;}
+  .ext-lg::after{content:"""";position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:linear-gradient(140deg,rgba(255,255,255,.78),rgba(255,255,255,.10) 34%,rgba(125,211,252,.38) 68%,rgba(244,114,182,.42));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;z-index:3;pointer-events:none;}
+  .ext-lg-top{position:relative;z-index:4;display:flex;align-items:center;gap:13px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
   .ext-lg-cov{width:62px;height:62px;border-radius:14px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#38bdf8,#6366f1 55%,#ec4899);box-shadow:0 8px 20px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.4);}
   .ext-lg-cov img,.ext-di-cov img,.ext-k-cov img{width:100%;height:100%;object-fit:cover;display:none;}
   .ext-lg-cov img.ok,.ext-di-cov img.ok,.ext-k-cov img.ok{display:block;}
   .ext-lg-meta{min-width:0;flex:1;}
-  .ext-lg-tag{font-size:11px;color:rgba(224,242,254,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-tag{font-size:11px;color:rgba(224,242,254,.90);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ext-lg-title{font-size:17px;font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ext-lg-artist{font-size:12.5px;color:rgba(241,245,249,.80);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ext-lg-lyr{position:relative;z-index:1;margin-top:12px;}
+  .ext-lg-artist{font-size:12.5px;color:rgba(241,245,249,.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ext-lg-lyr{position:relative;z-index:4;margin-top:12px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
   .ext-lg-l1{font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ext-lg-l2{font-size:11.5px;color:rgba(255,255,255,.65);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px;}
-  .ext-lg-bar{position:relative;z-index:1;height:5px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden;margin-top:11px;}
+  .ext-lg-l2{font-size:11.5px;color:rgba(255,255,255,.76);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px;}
+  .ext-lg-bar{position:relative;z-index:4;height:5px;border-radius:99px;background:rgba(255,255,255,.24);overflow:hidden;margin-top:11px;}
   .ext-lg-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#e0f2fe,#fff);}
-  .ext-lg-times{position:relative;z-index:1;display:flex;justify-content:space-between;font-size:11px;font-family:Consolas,monospace;color:rgba(241,245,249,.78);margin-top:4px;}
+  .ext-lg-times{position:relative;z-index:4;display:flex;justify-content:space-between;font-size:11px;font-family:Consolas,monospace;color:rgba(241,245,249,.84);margin-top:4px;text-shadow:0 1px 10px rgba(0,0,0,.72),0 0 2px rgba(0,0,0,.45);}
   /* 6: 灵动岛音浪胶囊 */
   .ext-di{position:relative;display:none;align-items:center;gap:11px;width:336px;max-width:96vw;height:62px;padding:0 15px 0 11px;border-radius:999px;background:rgba(11,13,19,.94);border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 32px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.16);color:#f8fafc;overflow:hidden;}
   .ext-di.on{display:flex !important;}
@@ -2045,19 +2052,19 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=25') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=26') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=25') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=26') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r::before{transform:scaleX(-1);}
   .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:#2b060b;transition:opacity 1.2s ease;}
-  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=25');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
+  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=26');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
   .ot1-closed-glow::before{left:0;}
   .ot1-closed-glow::after{right:0;transform:scaleX(-1);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
@@ -2184,7 +2191,7 @@ internal sealed class OverlayServer : IDisposable
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
   /* ---- 样式 5：中古奇幻 · 冬日壁炉（近景暖光红砖石墙烟囱 + 红砖 D&D 壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=25') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=26') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
   .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,154,42,.36) 0%,rgba(186,68,14,.18) 42%,rgba(28,12,5,.26) 74%,rgba(14,6,2,.54) 100%),linear-gradient(180deg,rgba(20,9,4,.30) 0%,rgba(255,172,64,.06) 50%,rgba(16,7,2,.32) 100%);}
   .ot5-motes{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
@@ -2196,7 +2203,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-motes i:nth-child(5){left:65%;animation-duration:11.5s;animation-delay:-5s;width:3.5px;height:3.5px;}
   .ot5-motes i:nth-child(6){left:74%;animation-duration:14s;animation-delay:-8s;width:4px;height:4px;opacity:.45;}
   @keyframes ot5Mote{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.78;}80%{opacity:.36;}100%{transform:translateY(-64vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=25') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
+  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=26') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
   .ot5-scroll-inner{position:absolute;left:15%;right:15%;top:21.8%;bottom:9%;display:flex;flex-direction:column;overflow:hidden;}
   .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:8px;padding-right:0;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
@@ -2382,6 +2389,11 @@ internal sealed class OverlayServer : IDisposable
       <feGaussianBlur in=""noise"" stdDeviation=""2"" result=""softNoise""/>
       <feDisplacementMap in=""SourceGraphic"" in2=""softNoise"" scale=""18"" xChannelSelector=""R"" yChannelSelector=""G""/>
     </filter>
+    <filter id=""hudLiquidRefract"" x=""-12%"" y=""-12%"" width=""124%"" height=""124%"" color-interpolation-filters=""sRGB"">
+      <feTurbulence type=""fractalNoise"" baseFrequency=""0.018 0.026"" numOctaves=""2"" seed=""11"" result=""noise""/>
+      <feGaussianBlur in=""noise"" stdDeviation=""1.4"" result=""softNoise""/>
+      <feDisplacementMap in=""SourceGraphic"" in2=""softNoise"" scale=""24"" xChannelSelector=""R"" yChannelSelector=""G""/>
+    </filter>
   </defs>
 </svg>
 <div id=""outroOverlay"" data-ostyle=""0"" data-curtain=""open"">
@@ -2565,7 +2577,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=25"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=26"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -2573,7 +2585,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=25"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=26"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -2679,7 +2691,9 @@ internal sealed class OverlayServer : IDisposable
 </div>
 <div id=""extStyle"">
   <div class=""ext-card ext-lg"" id=""ext5"">
+    <div class=""ext-lg-bg"" aria-hidden=""true""><img id=""e5Bg"" alt="""" /></div>
     <div class=""ext-lg-glow""></div>
+    <div class=""ext-lg-lens"" aria-hidden=""true""></div>
     <div class=""ext-lg-top"">
       <div class=""ext-lg-cov""><img id=""e5Cov"" alt="""" /></div>
       <div class=""ext-lg-meta"">
@@ -2813,13 +2827,13 @@ internal sealed class OverlayServer : IDisposable
   var vinyl=document.getElementById('vinyl');
   var extStyle=document.getElementById('extStyle');
   var extLastCoverNonce=0;
-  function extSetCover(imgId, nonce){
+  function extSetCover(imgId, nonce, onState){
     var im=document.getElementById(imgId);
     if(!im) return;
-    if(!nonce){ im.classList.remove('ok'); im.removeAttribute('src'); return; }
+    if(!nonce){ im.classList.remove('ok'); im.removeAttribute('src'); if(onState) onState(false); return; }
     if(extLastCoverNonce!==nonce || !im.getAttribute('src')){
-      im.onload=function(){ im.classList.add('ok'); };
-      im.onerror=function(){ im.classList.remove('ok'); };
+      im.onload=function(){ im.classList.add('ok'); if(onState) onState(true); };
+      im.onerror=function(){ im.classList.remove('ok'); if(onState) onState(false); };
       im.src='/cover?n='+encodeURIComponent(String(nonce));
     }
   }
@@ -2872,6 +2886,10 @@ internal sealed class OverlayServer : IDisposable
     var setW=function(id,val){ var e=document.getElementById(id); if(e) e.style.width=val.toFixed(1)+'%'; };
     if(s===5){
       extSetCover('e5Cov', cNonce);
+      extSetCover('e5Bg', cNonce, function(ok){
+        var c5=document.getElementById('ext5');
+        if(c5) c5.classList.toggle('has-cov-bg', !!ok);
+      });
       setT('e5Tag', req?('点歌 · '+req):(st.playing?'正在播放':'已暂停'));
       setT('e5Title', title); setT('e5Artist', artist);
       setT('e5L1', lyr.l1||(st.playing?'♪ 正在播放…':'已暂停'));
@@ -3683,7 +3701,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 25){
+      if(st.pageVersion !== 26){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -3931,7 +3949,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=25' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=26' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

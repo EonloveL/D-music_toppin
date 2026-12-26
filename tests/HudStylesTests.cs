@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 
 namespace MusicToppin.Tests
 {
@@ -125,7 +126,7 @@ namespace MusicToppin.Tests
                           lj["playedCount"].AsInt == 23 && lj["timelineEstimated"].AsBool,
                 "overlay json: playedCount/timelineEstimated/lyricsEnabled/lines 字段真实存在且值一致");
 
-            TestRun.Check(OverlayState.PageVersion == 25, "overlay: PageVersion 已升至 25");
+            TestRun.Check(OverlayState.PageVersion == 26, "overlay: PageVersion 已升至 26");
             var html = OverlayServer.PageHtml;
             TestRun.Check(html.Contains("st.pageVersion !== " + OverlayState.PageVersion), "overlay: 页面版本握手常量与 PageVersion 一致");
             TestRun.Check(html.Contains("?v=" + OverlayState.PageVersion), "overlay: 歌词接口版本与 PageVersion 一致");
@@ -137,6 +138,54 @@ namespace MusicToppin.Tests
             TestRun.Check(html.Contains("ext-lg") && html.Contains("ext-di") && html.Contains("ext-cine") &&
                           html.Contains("ext-ed") && html.Contains("ext-karaoke") && html.Contains("ext-led") &&
                           html.Contains("ext-gb") && html.Contains("ext-vfd"), "overlay: 8 款新样式 CSS 齐全");
+            TestRun.Check(html.Contains("id=\"hudLiquidRefract\"") && html.Contains("id=\"e5Bg\"") &&
+                          html.Contains("ext-lg-lens") && html.Contains("url(#hudLiquidRefract)") &&
+                          html.Contains("extSetCover('e5Bg', cNonce"),
+                "overlay: 样式 5 液态玻璃封面卡包含 SVG 折射滤镜与封面折射背景层");
+
+            // 桌面浮窗 GDI+ 渲染器：样式 5 有封面折射与无封面回退须不抛异常且输出像素显著不同
+            var sz5 = HudStylesRenderer.MeasureExtended(5, 1f, false);
+            var np5 = new NowPlaying
+            {
+                Title = "液态玻璃测试曲目",
+                Artist = "测试歌手",
+                Requester = "房管",
+                LyricLine = "折射一束晚霞光",
+                NextLyricLine = "落在微光玻璃上",
+                HasTimeline = true,
+                Playing = true,
+                Position = TimeSpan.FromSeconds(42),
+                Duration = TimeSpan.FromSeconds(180)
+            };
+            using (var bmpNull = new Bitmap(sz5.Width, sz5.Height))
+            using (var bmpCov = new Bitmap(sz5.Width, sz5.Height))
+            using (var cov = new Bitmap(64, 64))
+            {
+                using (var cg = Graphics.FromImage(cov))
+                {
+                    cg.Clear(Color.FromArgb(255, 255, 128, 32));
+                    using (var cb = new SolidBrush(Color.FromArgb(255, 255, 210, 80)))
+                        cg.FillEllipse(cb, 12, 12, 40, 40);
+                }
+                using (var g0 = Graphics.FromImage(bmpNull))
+                    HudStylesRenderer.DrawExtended(g0, 5, 1f, np5, null, sz5.Width, sz5.Height, false);
+                using (var g1 = Graphics.FromImage(bmpCov))
+                    HudStylesRenderer.DrawExtended(g1, 5, 1f, np5, cov, sz5.Width, sz5.Height, false);
+
+                var diff = 0;
+                for (var y = 20; y < sz5.Height - 20; y += 8)
+                {
+                    for (var x = 100; x < sz5.Width - 20; x += 8)
+                    {
+                        var c0 = bmpNull.GetPixel(x, y);
+                        var c1 = bmpCov.GetPixel(x, y);
+                        if (Math.Abs(c0.R - c1.R) + Math.Abs(c0.G - c1.G) + Math.Abs(c0.B - c1.B) > 24)
+                            diff++;
+                    }
+                }
+                TestRun.Check(diff > 10, "hud renderer: 样式 5 液态玻璃封面折射与无封面回退像素显著不同 (diff=" + diff + ")");
+            }
+            HudStylesRenderer.ReleaseResources();
         }
     }
 }

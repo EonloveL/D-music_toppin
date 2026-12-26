@@ -31,6 +31,7 @@ $sources = @(
     'ResolvedSong.cs',
     'NowPlaying.cs',
     'HudStyleInfo.cs',
+    'HudStylesRenderer.cs',
     'SmtcTimeline.cs',
     'TaskbarLyricsModel.cs',
     'TrayClickState.cs',
