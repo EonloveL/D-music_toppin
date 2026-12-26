@@ -37,6 +37,7 @@ $sources = @(
     'UiScrollMath.cs',
     'SongBlacklist.cs',
     'RequestHistory.cs',
+    'RequestStats.cs',
     'SongDurationLimit.cs',
     'LocalAudioTags.cs',
     'LocalAudioDuration.cs',

@@ -31,7 +31,8 @@ internal sealed class RequestHistoryForm : Form
         SongBlacklist blacklist,
         Action onBlacklistChanged,
         Action onHistoryChanged,
-        Action openBlacklist)
+        Action openBlacklist,
+        Action openStats = null)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _blacklist = blacklist ?? throw new ArgumentNullException(nameof(blacklist));
@@ -197,6 +198,10 @@ internal sealed class RequestHistoryForm : Form
         var manageBtn = MakeBarBtn("黑名单管理…", UiButtonKind.Secondary, 106, () => _openBlacklist?.Invoke());
         _clearBtn = MakeBarBtn("清空历史", UiButtonKind.Secondary, 82, ClearAllHistory);
         leftBar.Controls.AddRange(new Control[] { _addBtn, _removeBtn, manageBtn, _clearBtn });
+        if (openStats != null)
+        {
+            leftBar.Controls.Add(MakeBarBtn("统计 / AI 报告…", UiButtonKind.Secondary, 118, () => openStats()));
+        }
 
         var closeBtn = MakeBarBtn("关闭", UiButtonKind.Secondary, 76, Close);
         closeBtn.Margin = new Padding(0);

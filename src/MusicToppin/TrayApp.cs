@@ -35,6 +35,7 @@ internal sealed class TrayApp : ApplicationContext
     private BlacklistForm _blacklistForm;
     private readonly SongBlacklist _blacklist = new SongBlacklist();
     private RequestHistoryForm _requestHistoryForm;
+    private RequestStatsForm _requestStatsForm;
     private readonly RequestHistoryStore _requestHistory = new RequestHistoryStore();
     private int _requestResultEpoch;
     private DateTime _lastBlacklistNoticeUtc = DateTime.MinValue;
@@ -242,6 +243,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _itemQueueList,
             _itemBlacklistMenu = BuildBlacklistMenu(),
             new ToolStripMenuItem("点歌历史追溯（快捷拉黑）…", null, (_, _) => ShowRequestHistoryForm()),
+            new ToolStripMenuItem("点歌数据统计与 AI 报告…", null, (_, _) => ShowRequestStatsForm()),
             _itemDurationLimitMenu = BuildDurationLimitMenu(),
             _itemLocalLibraryMenu = BuildLocalLibraryMenu(),
             new ToolStripMenuItem("点歌口令与别名设置…", null, (_, _) => ShowRequestCommandForm()),
@@ -1143,6 +1145,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         // 非模态单例窗口开着时换配色也整窗刷新强调色按钮/滑块
         if (_queueManager != null && !_queueManager.IsDisposed) _queueManager.Invalidate(true);
         if (_requestHistoryForm != null && !_requestHistoryForm.IsDisposed) _requestHistoryForm.Invalidate(true);
+        if (_requestStatsForm != null && !_requestStatsForm.IsDisposed) _requestStatsForm.Invalidate(true);
         if (_quickPanel != null && !_quickPanel.IsDisposed) _quickPanel.Invalidate(true);
         if (_liveConsole != null && !_liveConsole.IsDisposed) _liveConsole.Invalidate(true);
         if (_editToolbar != null && !_editToolbar.IsDisposed)
@@ -5730,6 +5733,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (entry == null) return;
             _requestHistory.SaveToFile();
             _requestHistoryForm?.Reload();
+            _requestStatsForm?.Reload();
         }
         catch (Exception ex)
         {
@@ -5756,6 +5760,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             item.HistoryEntry = entry;
             _requestHistory.SaveToFile();
             _requestHistoryForm?.Reload();
+            _requestStatsForm?.Reload();
         }
         catch (Exception ex)
         {
@@ -5783,6 +5788,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             _requestHistory.SaveToFile();
             _requestHistoryForm?.Reload();
+            _requestStatsForm?.Reload();
         }
         catch (Exception ex)
         {
@@ -5804,13 +5810,32 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _requestHistory,
             _blacklist,
             () => { PersistBlacklist(); _blacklistForm?.Reload(); },
-            () => _requestHistory.SaveToFile(),
-            ShowBlacklistForm);
+            () => { _requestHistory.SaveToFile(); _requestStatsForm?.Reload(); },
+            ShowBlacklistForm,
+            ShowRequestStatsForm);
         _requestHistoryForm.FormClosed += (sender, _) =>
         {
             if (ReferenceEquals(_requestHistoryForm, sender)) _requestHistoryForm = null;
         };
         _requestHistoryForm.Show();
+    }
+
+    private void ShowRequestStatsForm()
+    {
+        if (_requestStatsForm != null && !_requestStatsForm.IsDisposed)
+        {
+            _requestStatsForm.WindowState = FormWindowState.Normal;
+            _requestStatsForm.Reload();
+            _requestStatsForm.BringToFront();
+            _requestStatsForm.Activate();
+            return;
+        }
+        _requestStatsForm = new RequestStatsForm(_requestHistory, ShowRequestHistoryForm);
+        _requestStatsForm.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(_requestStatsForm, sender)) _requestStatsForm = null;
+        };
+        _requestStatsForm.Show();
     }
 
     private ToolStripMenuItem BuildLocalLibraryMenu()
@@ -9615,6 +9640,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             var liveConsole = _liveConsole; _liveConsole = null;
             var blacklistForm = _blacklistForm; _blacklistForm = null;
             var requestHistoryForm = _requestHistoryForm; _requestHistoryForm = null;
+            var requestStatsForm = _requestStatsForm; _requestStatsForm = null;
             var localLibraryForm = _localLibraryForm; _localLibraryForm = null;
             var requestCommandForm = _requestCommandForm; _requestCommandForm = null;
             var playlistManagerForm = _playlistManagerForm; _playlistManagerForm = null;
@@ -9625,6 +9651,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             try { playlistManagerForm?.Close(); playlistManagerForm?.Dispose(); } catch { }
             try { requestCommandForm?.Close(); requestCommandForm?.Dispose(); } catch { }
             try { localLibraryForm?.Close(); localLibraryForm?.Dispose(); } catch { }
+            try { requestStatsForm?.Close(); requestStatsForm?.Dispose(); } catch { }
             try { requestHistoryForm?.Close(); requestHistoryForm?.Dispose(); } catch { }
             try { blacklistForm?.Close(); blacklistForm?.Dispose(); } catch { }
             try { _localAudioServer?.Dispose(); } catch { }
