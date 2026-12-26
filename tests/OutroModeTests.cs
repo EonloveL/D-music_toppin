@@ -285,11 +285,24 @@ namespace MusicToppin.Tests
                           oh.Contains("data-ot=\"2\"") && oh.Contains("data-ot=\"3\"") &&
                           oh.Contains("data-ot=\"4\"") && oh.Contains("data-ot=\"5\"") &&
                           oh.Contains("data-curtain") && oh.Contains("outroCurtainClosed") &&
-                          oh.Contains("ot5-hearth") && oh.Contains("ot5-gramo") && oh.Contains("ot5-parchment") &&
+                          oh.Contains("/assets/outro/theater-curtain.jpg") &&
+                          oh.Contains("/assets/outro/hearth-fireplace.png") &&
+                          oh.Contains("/assets/outro/hearth-parchment.png") &&
+                          oh.Contains("/assets/outro/hearth-musicbox.jpg") &&
+                          oh.Contains("ot5-musicbox") && oh.Contains("ot5-medallion") && oh.Contains("ot5-rune-ring") &&
+                          oh.Contains("has-custom-bg") &&
+                          !oh.Contains("ot5-gramo") && !oh.Contains("GRAMOPHONE") &&
                           oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&
                           oh.Contains("ot2-disc") && oh.Contains("ot3-pill") && oh.Contains("ot4-polaroid") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
-                "overlay H5: 包含 6 套下播风格（含复古影院幕布开关与中古奇幻冬日炉火）、循环视频背景与退出清理");
+                "overlay H5: 包含 6 套写实下播风格（影院幕布开关 + 冬日炉火/附魔留音匣）、循环视频背景与退出清理");
+            TestRun.Check(OverlayServer.OutroAssetPath("theater-curtain.jpg") != null &&
+                          OverlayServer.OutroAssetPath("hearth-fireplace.png") != null &&
+                          OverlayServer.OutroAssetPath("../evil.png") == null &&
+                          OverlayServer.OutroAssetPath("a/b.png") == null &&
+                          OverlayServer.OutroAssetPath("bad.exe") == null &&
+                          OverlayServer.OutroAssetPath("x:y.jpg") == null,
+                "overlay /assets/outro/: 安全白名单校验（放行合法 jpg/png，拒绝穿越/子路径/非法扩展名）");
             var idxApply = oh.IndexOf("function apply(st)", StringComparison.Ordinal);
             var idxOutroFn = oh.IndexOf("function applyOutro(st)", StringComparison.Ordinal);
             var idxNonceDecl = oh.IndexOf("var outroBgLastNonce=-1;", StringComparison.Ordinal);

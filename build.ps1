@@ -127,6 +127,11 @@ $themeOut = Join-Path $appOut 'assets\themes'
 New-Item -ItemType Directory -Force -Path $themeOut | Out-Null
 Copy-Item (Join-Path $root 'src\MusicToppin\Assets\themes\*.png') $themeOut -Force
 
+# 下播感谢模式写实美术资源放安装目录 assets/outro
+$outroAssetOut = Join-Path $appOut 'assets\outro'
+New-Item -ItemType Directory -Force -Path $outroAssetOut | Out-Null
+Copy-Item (Join-Path $root 'src\MusicToppin\Assets\outro\*') $outroAssetOut -Force
+
 # 许可证随安装包一起分发
 Copy-Item (Join-Path $root 'LICENSE') $appOut -Force
 
@@ -155,10 +160,15 @@ Write-Host ("   payload.zip = " + [math]::Round((Get-Item $payload).Length / 1KB
 $zip = [System.IO.Compression.ZipFile]::OpenRead($payload)
 try
 {
-    $names = @($zip.Entries | ForEach-Object { $_.FullName })
+    $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+    if (($names | Where-Object { $_ -like 'assets/outro/*' }).Count -lt 6)
+    {
+        throw 'payload.zip 缺少 assets/outro 写实美术资源（应至少包含 6 个文件）'
+    }
     foreach ($required in @('MusicToppin.exe', 'Uninstall.exe', 'BrotliSharpLib.dll',
                             'LICENSE', 'Microsoft.Web.WebView2.Core.dll',
-                            'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'))
+                            'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll',
+                            'assets/outro/theater-curtain.jpg', 'assets/outro/hearth-fireplace.png'))
     {
         if ($names -notcontains $required)
         {

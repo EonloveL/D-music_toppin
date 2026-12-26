@@ -94,7 +94,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 21;
+    public const int PageVersion = 22;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -595,6 +595,12 @@ internal sealed class OverlayServer : IDisposable
                 {
                     var name = path.Substring("/assets/themes/".Length);
                     ServeThemeAsset(stream, name, includeBody);
+                    return;
+                }
+                else if (path.StartsWith("/assets/outro/", StringComparison.OrdinalIgnoreCase))
+                {
+                    var name = path.Substring("/assets/outro/".Length);
+                    ServeOutroAsset(stream, name, includeBody);
                     return;
                 }
                 else if (path == "/cover")
@@ -1398,6 +1404,43 @@ internal sealed class OverlayServer : IDisposable
         return path;
     }
 
+    private static void ServeOutroAsset(Stream client, string name, bool includeBody)
+    {
+        var file = OutroAssetPath(name);
+        if (file == null || !File.Exists(file))
+        {
+            WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "not found", includeBody);
+            return;
+        }
+
+        var bytes = AssetCache.GetOrAdd(file, File.ReadAllBytes);
+        var ct = OutroPolicy.ContentTypeForExtension(file);
+        var header =
+            "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: " + ct + "\r\n" +
+            "Content-Length: " + bytes.Length + "\r\n" +
+            "Cache-Control: public, max-age=86400\r\n" +
+            "Connection: close\r\n\r\n";
+        var headerBytes = Encoding.ASCII.GetBytes(header);
+        client.Write(headerBytes, 0, headerBytes.Length);
+        if (!includeBody) return;
+        client.Write(bytes, 0, bytes.Length);
+    }
+
+    internal static string OutroAssetPath(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        name = name.Trim();
+        if (name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name.Contains("..")) return null;
+        var ext = OutroPolicy.SafeExtensionOrEmpty(name).ToLowerInvariant();
+        if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp") return null;
+        var baseName = name.Substring(0, name.Length - ext.Length);
+        if (!RegexSafeName(baseName)) return null;
+
+        var baseDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "outro");
+        return Path.Combine(baseDir, baseName + ext);
+    }
+
     private static bool RegexSafeName(string name)
     {
         if (name.Length == 0 || name.Length > 40) return false;
@@ -1932,38 +1975,43 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-row.cur{background:rgba(56,189,248,.22);border-color:rgba(186,230,253,.48);}
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  /* ---- 样式 1：复古影院剧场（天鹅绒幕布可拉开/合上 + 灯泡门楣 + 银幕留白） ---- */
-  .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.26) 26%,rgba(8,3,3,.70) 100%);pointer-events:none;z-index:1;}
-  .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10.5%;right:10.5%;border:1px solid rgba(251,191,36,.32);box-shadow:inset 0 0 80px rgba(0,0,0,.55);pointer-events:none;z-index:1;}
-  .ot1-curtain{position:absolute;top:64px;bottom:76px;width:51%;z-index:4;pointer-events:none;background:repeating-linear-gradient(90deg,#260509 0px,#5a0e18 18px,#831826 32px,#4b0b13 50px,#220408 66px);box-shadow:inset 0 24px 48px rgba(0,0,0,.55),inset 0 -24px 48px rgba(0,0,0,.62),0 0 42px rgba(0,0,0,.80);transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,rgba(255,215,150,.08) 28%,rgba(0,0,0,.05) 55%,rgba(0,0,0,.58) 100%);}
-  .ot1-curtain-l{left:0;border-right:3px solid rgba(251,191,36,.68);transform:translateX(-80%);box-shadow:inset -22px 0 44px rgba(0,0,0,.6),0 0 42px rgba(0,0,0,.82);}
-  .ot1-curtain-r{right:0;border-left:3px solid rgba(251,191,36,.68);transform:translateX(80%);box-shadow:inset 22px 0 44px rgba(0,0,0,.6),0 0 42px rgba(0,0,0,.82);}
-  .ot1-curtain::after{content:"""";position:absolute;left:0;right:0;top:62%;height:14px;background:linear-gradient(180deg,#fde68a,#b45309,#fef08a);box-shadow:0 4px 12px rgba(0,0,0,.65);}
-  .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 44%,rgba(18,6,8,.56) 0%,rgba(124,22,34,.18) 38%,rgba(0,0,0,.48) 80%);transition:opacity 1.2s ease;}
-  #outroOverlay[data-curtain=""closed""] .ot1-curtain-l,#outroOverlay[data-curtain=""closed""] .ot1-curtain-r{transform:translateX(0);border-color:rgba(180,120,28,.35);}
+  /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=22') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
+  .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
+  .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
+  .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=22') right center/cover no-repeat;}
+  .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
+  .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
+  .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
+  .ot1-curtain-r::before{transform:scaleX(-1);}
+  .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
+  .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 44%,rgba(16,5,7,.64) 0%,rgba(110,18,28,.22) 42%,rgba(0,0,0,.52) 84%);transition:opacity 1.2s ease;}
+  #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
+  #outroOverlay[data-curtain=""closed""] .ot1-curtain-r{transform:translateX(-12%);}
   #outroOverlay[data-curtain=""closed""] .ot1-closed-glow{opacity:1;}
   #outroOverlay[data-curtain=""closed""] .ot1-dm{opacity:0;pointer-events:none;}
-  #outroOverlay[data-curtain=""closed""] .ot1-center{left:14%;width:72%;bottom:136px;}
-  .ot1-top{position:absolute;top:0;left:0;right:0;height:78px;z-index:6;background:linear-gradient(180deg,#1c0508 0%,#3e0a11 72%,#260509 100%);border-bottom:2px solid rgba(251,191,36,.65);display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 10px 34px rgba(0,0,0,.75);}
-  .ot1-bulbs{position:absolute;top:7px;left:24px;right:24px;height:10px;background:radial-gradient(circle,#fef3c7 0 2.5px,rgba(245,158,11,.55) 3.5px,transparent 5.5px) repeat-x;background-size:32px 10px;opacity:.92;}
-  .ot1-bulbs-bot{top:auto;bottom:6px;}
-  .ot1-marquee{font-family:""Georgia"",""Songti SC"",serif;font-size:15px;font-weight:700;letter-spacing:4.5px;color:#fef3c7;text-shadow:0 0 14px rgba(251,191,36,.72),0 2px 6px rgba(0,0,0,.85);}
-  .ot1-marquee-sub{font-family:Consolas,monospace;font-size:10.5px;letter-spacing:2.4px;color:rgba(253,230,138,.74);margin-top:2px;}
-  .ot1-dm{position:absolute;left:11.5%;top:102px;bottom:104px;width:20%;max-width:300px;min-height:0;z-index:3;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;overflow:hidden;transition:opacity .65s ease;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);}
+  #outroOverlay[data-curtain=""closed""] .ot1-center{left:14%;width:72%;bottom:124px;}
+  .ot1-top{position:absolute;top:0;left:0;right:0;height:78px;z-index:6;background:linear-gradient(180deg,#140406 0%,#2d080d 62%,#1b0407 100%);border-bottom:2px solid #b8893a;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 12px 36px rgba(0,0,0,.82),inset 0 -1px 0 rgba(254,240,138,.45);}
+  .ot1-bulbs{position:absolute;top:6px;left:24px;right:24px;height:12px;background:radial-gradient(circle,#fffbeb 0 2px,#fde68a 3.2px,rgba(245,158,11,.36) 5px,transparent 6.8px) repeat-x;background-size:34px 12px;opacity:.95;}
+  .ot1-bulbs-bot{top:auto;bottom:5px;}
+  .ot1-marquee{font-family:""Georgia"",""Songti SC"",serif;font-size:16px;font-weight:700;letter-spacing:4.8px;color:#fef3c7;text-shadow:0 0 18px rgba(251,191,36,.78),0 2px 6px rgba(0,0,0,.92);}
+  .ot1-marquee-sub{font-family:Consolas,monospace;font-size:10.5px;letter-spacing:2.4px;color:rgba(253,230,138,.78);margin-top:2px;}
+  .ot1-dm{position:absolute;left:13.5%;top:102px;bottom:104px;width:20%;max-width:300px;min-height:0;z-index:3;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;overflow:hidden;transition:opacity .65s ease;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);mask-image:linear-gradient(180deg,transparent 0%,#000 28%,#000 100%);}
   .ot1-dm-row{flex-shrink:0;font-size:13.5px;line-height:1.42;color:#fffbeb;text-shadow:0 2px 10px rgba(0,0,0,.92);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot1-dm-row b{color:#fde68a;margin-right:6px;font-weight:700;}
-  .ot1-center{position:absolute;left:33%;top:90px;bottom:96px;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;width:55%;max-width:none;padding:8px 24px;overflow:hidden;box-sizing:border-box;transition:left 1.15s cubic-bezier(.42,0,.18,1),width 1.15s cubic-bezier(.42,0,.18,1);}
-  .ot1-kicker{font-family:""Georgia"",serif;font-size:13.5px;letter-spacing:6px;color:#fde68a;text-shadow:0 2px 14px rgba(0,0,0,.85);}
-  .ot1-rule{width:84px;height:1px;background:linear-gradient(90deg,transparent,#fbbf24,transparent);margin:16px auto;}
-  .ot1-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(28px,2.5vw,50px);font-weight:700;letter-spacing:2px;line-height:1.26;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fffdf5;text-shadow:0 6px 28px rgba(0,0,0,.88);word-break:break-word;}
-  .ot1-msg{font-size:clamp(15px,1.05vw,20px);line-height:1.62;max-height:calc(1.62em * 5);overflow:hidden;color:rgba(255,248,232,.94);margin-top:16px;white-space:pre-wrap;text-shadow:0 3px 18px rgba(0,0,0,.90);word-break:break-word;}
-  .ot1-note{display:inline-block;margin-top:16px;padding:5px 12px;border-radius:999px;background:rgba(18,7,5,.58);font-size:12.5px;letter-spacing:2px;color:#fde68a;text-shadow:0 2px 10px rgba(0,0,0,.85);}
-  .ot1-bot{position:absolute;left:0;right:0;bottom:0;height:86px;z-index:6;background:linear-gradient(180deg,#1a0608 0%,#0f0405 100%);border-top:2px solid rgba(251,191,36,.62);padding:0 44px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:28px;box-shadow:0 -12px 34px rgba(0,0,0,.78);}
+  .ot1-center{position:absolute;left:34%;top:90px;bottom:96px;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;width:51%;max-width:none;padding:8px 24px;overflow:hidden;box-sizing:border-box;transition:left 1.15s cubic-bezier(.42,0,.18,1),width 1.15s cubic-bezier(.42,0,.18,1);}
+  .ot1-kicker{font-family:""Georgia"",serif;font-size:13.5px;letter-spacing:6px;color:#fde68a;text-shadow:0 2px 14px rgba(0,0,0,.92);}
+  .ot1-rule{width:96px;height:1px;background:linear-gradient(90deg,transparent,#e6b85c,transparent);margin:16px auto;}
+  .ot1-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(28px,2.5vw,52px);font-weight:700;letter-spacing:2px;line-height:1.26;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fffdf5;text-shadow:0 6px 32px rgba(0,0,0,.94),0 2px 8px rgba(0,0,0,.85);word-break:break-word;}
+  .ot1-msg{font-size:clamp(15px,1.05vw,20px);line-height:1.64;max-height:calc(1.64em * 5);overflow:hidden;color:rgba(255,248,232,.95);margin-top:16px;white-space:pre-wrap;text-shadow:0 3px 20px rgba(0,0,0,.95);word-break:break-word;}
+  .ot1-note{display:inline-block;margin-top:16px;padding:6px 15px;border-radius:999px;background:rgba(16,5,5,.66);border:1px solid rgba(217,169,89,.36);font-size:12.5px;letter-spacing:2px;color:#fde68a;text-shadow:0 2px 10px rgba(0,0,0,.85);}
+  .ot1-bot{position:absolute;left:0;right:0;bottom:0;height:86px;z-index:6;background:linear-gradient(180deg,#1c0608 0%,#0d0304 100%);border-top:2px solid #b8893a;padding:0 44px;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:28px;box-shadow:0 -12px 36px rgba(0,0,0,.82),inset 0 1px 0 rgba(254,240,138,.42);}
   .ot1-pbox{display:flex;align-items:center;gap:14px;min-width:260px;max-width:34%;}
-  .ot1-cov{width:52px;height:52px;border-radius:6px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#b45309,#7c1622);border:1px solid rgba(251,191,36,.52);box-shadow:0 4px 14px rgba(0,0,0,.6);}
-  .ot1-cov img,.ot2-cov img,.ot2-dlabel img,.ot3-cov img,.ot4-pcov img,.ot5-dlabel img{width:100%;height:100%;object-fit:cover;display:none;}
-  .ot1-cov img.ok,.ot2-cov img.ok,.ot2-dlabel img.ok,.ot3-cov img.ok,.ot4-pcov img.ok,.ot5-dlabel img.ok{display:block;}
+  .ot1-cov{width:54px;height:54px;border-radius:6px;overflow:hidden;flex-shrink:0;background:linear-gradient(135deg,#b45309,#7c1622);border:1.5px solid #d9a959;box-shadow:0 4px 14px rgba(0,0,0,.68);}
+  .ot1-cov img,.ot2-cov img,.ot2-dlabel img,.ot3-cov img,.ot4-pcov img,.ot5-medallion img{width:100%;height:100%;object-fit:cover;display:none;}
+  .ot1-cov img.ok,.ot2-cov img.ok,.ot2-dlabel img.ok,.ot3-cov img.ok,.ot4-pcov img.ok,.ot5-medallion img.ok{display:block;}
   .ot1-pmeta{min-width:0;flex:1;}
   .ot1-psong{font-size:16px;font-weight:700;color:#fffdf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot1-part{font-size:12px;color:rgba(253,230,138,.78);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -2063,59 +2111,63 @@ internal sealed class OverlayServer : IDisposable
   .ot4-ptit span:last-child{font-size:11.5px;font-weight:400;color:#78716c;flex-shrink:0;}
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
-  /* ---- 样式 5：中古奇幻 · 冬日炉火（羊皮卷弹幕 + 石砌火炉 + 黄铜留声机） ---- */
-  .ot5-scrim{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 94%,rgba(245,130,32,.34) 0%,rgba(146,56,14,.20) 28%,rgba(14,10,8,.38) 62%,rgba(8,10,18,.68) 100%),linear-gradient(180deg,rgba(15,23,42,.56) 0%,transparent 28%,rgba(12,6,3,.26) 72%,rgba(12,5,2,.72) 100%);}
-  .ot5-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1;}
+  /* ---- 样式 5：中古奇幻 · 冬日炉火（写实木屋雪景 + 石砌壁炉 + 羊皮卷火漆 + 附魔留音匣） ---- */
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=22') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
+  .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 90%,rgba(245,130,32,.26) 0%,rgba(120,42,10,.12) 32%,rgba(10,8,6,.24) 68%,rgba(6,8,14,.56) 100%),linear-gradient(180deg,rgba(8,10,18,.34) 0%,transparent 32%,rgba(10,5,2,.38) 100%);}
+  .ot5-snow{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
   .ot5-snow i{position:absolute;top:-10px;width:5px;height:5px;border-radius:50%;background:rgba(241,245,249,.65);box-shadow:0 0 8px rgba(224,242,254,.6);animation:ot5Snow 11s linear infinite;}
-  .ot5-snow i:nth-child(1){left:14%;animation-duration:12s;animation-delay:-1s;width:4px;height:4px;}
-  .ot5-snow i:nth-child(2){left:31%;animation-duration:15s;animation-delay:-4s;width:6px;height:6px;opacity:.5;}
-  .ot5-snow i:nth-child(3){left:48%;animation-duration:10s;animation-delay:-7s;width:3px;height:3px;}
-  .ot5-snow i:nth-child(4){left:64%;animation-duration:14s;animation-delay:-2s;width:5px;height:5px;opacity:.55;}
-  .ot5-snow i:nth-child(5){left:79%;animation-duration:13s;animation-delay:-5s;width:4px;height:4px;}
-  .ot5-snow i:nth-child(6){left:91%;animation-duration:16s;animation-delay:-9s;width:6px;height:6px;opacity:.4;}
-  @keyframes ot5Snow{0%{transform:translateY(0) translateX(0);opacity:0;}12%{opacity:.75;}85%{opacity:.4;}100%{transform:translateY(82vh) translateX(28px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:42px;top:68px;bottom:68px;width:23.5%;max-width:348px;z-index:3;display:flex;flex-direction:column;filter:drop-shadow(0 20px 36px rgba(0,0,0,.58));}
-  .ot5-rod{height:18px;margin:0 -8px;border-radius:999px;position:relative;z-index:2;flex-shrink:0;background:linear-gradient(180deg,#8b5a2b 0%,#5c3518 52%,#3a1f0c 100%);border:1px solid rgba(251,191,36,.38);box-shadow:0 4px 10px rgba(0,0,0,.55);}
-  .ot5-rod::before,.ot5-rod::after{content:"""";position:absolute;top:-3px;width:16px;height:22px;border-radius:4px;background:linear-gradient(180deg,#fde68a 0%,#b45309 50%,#78350f 100%);border:1px solid rgba(255,248,214,.55);box-shadow:0 2px 6px rgba(0,0,0,.5);}
-  .ot5-rod::before{left:-4px;}.ot5-rod::after{right:-4px;}
-  .ot5-parchment{position:relative;flex:1;min-height:0;padding:20px 20px 18px;box-sizing:border-box;display:flex;flex-direction:column;background:radial-gradient(circle at 20% 15%,rgba(255,248,225,.68),transparent 52%),linear-gradient(180deg,#f5e6c4 0%,#ecd3a4 55%,#dfbf84 100%);border-left:2px solid #9a6b32;border-right:2px solid #9a6b32;box-shadow:inset 0 18px 26px rgba(101,56,16,.28),inset 0 -18px 26px rgba(101,56,16,.32),inset 12px 0 18px rgba(120,70,22,.16),inset -12px 0 18px rgba(120,70,22,.16);color:#3a2414;overflow:hidden;}
-  .ot5-wax{position:absolute;top:12px;right:14px;width:36px;height:36px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#dc2626 0%,#991b1b 55%,#5c0c0c 100%);border:2px solid rgba(254,202,202,.32);box-shadow:0 4px 10px rgba(70,10,10,.55),inset 0 2px 3px rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;color:#fde68a;font-size:15px;transform:rotate(-8deg);pointer-events:none;}
-  .ot5-shead{font-family:""Songti SC"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.8px;color:#5b2e12;padding-bottom:11px;padding-right:42px;border-bottom:1.5px solid rgba(120,64,20,.38);flex-shrink:0;}
-  .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:11px;margin-top:14px;}
-  .ot5-dm-row{flex-shrink:0;font-size:14.5px;line-height:1.5;color:#3b2314;padding:9px 11px;border-radius:7px;background:rgba(120,68,20,.09);border-left:3px solid rgba(153,27,27,.48);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
-  .ot5-dm-row b{color:#8c2d19;font-weight:700;margin-right:6px;}
-  .ot5-plaque{position:absolute;left:50%;top:116px;transform:translateX(-50%);width:42%;max-width:620px;max-height:calc(100vh - 410px);z-index:3;box-sizing:border-box;padding:34px 40px 28px;text-align:center;border-radius:16px;background:linear-gradient(160deg,rgba(38,23,15,.84) 0%,rgba(20,12,8,.80) 100%);backdrop-filter:blur(14px);border:1.5px solid rgba(217,169,89,.66);box-shadow:0 26px 64px rgba(0,0,0,.62),inset 0 0 0 4px rgba(15,9,6,.55),inset 0 0 0 5px rgba(245,198,108,.28);overflow:hidden;}
-  .ot5-kicker{font-family:""Georgia"",""Songti SC"",serif;font-size:12.5px;letter-spacing:3.4px;color:#fcd34d;text-shadow:0 2px 10px rgba(0,0,0,.7);}
-  .ot5-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(26px,2.3vw,44px);font-weight:700;line-height:1.25;letter-spacing:1.4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fff7e6;margin-top:16px;text-shadow:0 4px 18px rgba(0,0,0,.78);word-break:break-word;}
-  .ot5-rule{width:130px;height:2px;margin:18px auto;background:linear-gradient(90deg,transparent,#d9a959,#fef08a,#d9a959,transparent);}
-  .ot5-msg{font-size:clamp(15px,1.08vw,20px);line-height:1.68;max-height:calc(1.68em * 5);overflow:hidden;color:rgba(255,244,220,.94);white-space:pre-wrap;text-shadow:0 2px 12px rgba(0,0,0,.75);word-break:break-word;}
-  .ot5-pfoot{margin-top:20px;padding-top:12px;border-top:1px dashed rgba(217,169,89,.36);font-size:12.5px;letter-spacing:1px;color:rgba(253,224,171,.84);display:flex;justify-content:space-between;gap:12px;}
-  .ot5-hearth{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:46%;max-width:740px;height:278px;z-index:3;pointer-events:none;filter:drop-shadow(0 -16px 46px rgba(245,120,24,.40));}
-  .ot5-hearth svg{width:100%;height:100%;display:block;overflow:visible;}
-  .ot5-flame-main{transform-box:fill-box;transform-origin:center bottom;animation:ot5Flame 1.5s ease-in-out infinite alternate;}
-  .ot5-flame-mid{transform-box:fill-box;transform-origin:center bottom;animation:ot5Flame 1.05s ease-in-out infinite alternate-reverse;}
-  @keyframes ot5Flame{0%{transform:scaleY(.92) scaleX(.97) skewX(-2deg);opacity:.92;}50%{transform:scaleY(1.06) scaleX(1.02) skewX(1.5deg);opacity:1;}100%{transform:scaleY(.96) scaleX(.99) skewX(-1deg);opacity:.95;}}
-  .ot5-ember{animation:ot5Ember 3.4s ease-out infinite;}
-  .ot5-ember-2{animation-delay:-1.1s;animation-duration:4.1s;}
-  .ot5-ember-3{animation-delay:-2.3s;animation-duration:3.7s;}
-  .ot5-ember-4{animation-delay:-0.6s;animation-duration:4.6s;}
-  @keyframes ot5Ember{0%{transform:translateY(0) translateX(0);opacity:0;}15%{opacity:1;}75%{opacity:.7;}100%{transform:translateY(-86px) translateX(10px);opacity:0;}}
-  .ot5-right{position:absolute;right:42px;top:68px;bottom:68px;width:24.5%;max-width:368px;z-index:3;display:flex;flex-direction:column;justify-content:center;gap:20px;overflow:hidden;}
-  .ot5-gramo{position:relative;flex:0 0 auto;border-radius:16px;padding:18px 20px 16px;box-sizing:border-box;background:linear-gradient(155deg,rgba(48,28,16,.90) 0%,rgba(24,14,9,.88) 100%);backdrop-filter:blur(14px);border:1.5px solid rgba(217,169,89,.62);box-shadow:0 22px 54px rgba(0,0,0,.62),inset 0 1px 0 rgba(254,240,138,.30);}
-  .ot5-gtag{font-family:""Georgia"",""Songti SC"",serif;font-size:11.5px;letter-spacing:1.8px;color:#fcd34d;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;}
-  .ot5-gstage{position:relative;display:flex;align-items:center;justify-content:flex-start;height:158px;margin:4px 0 10px;padding-left:14px;}
-  .ot5-gsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;}
-  .ot5-disc{position:relative;z-index:1;width:128px;height:128px;margin-top:20px;border-radius:50%;background:radial-gradient(circle,#140f0c 0 14%,#d9a959 14.5% 16%,#1a1411 16.5% 32%,rgba(255,235,190,.08) 33%,transparent 34%),repeating-radial-gradient(circle,#15110e 0 3.5px,#241d18 4px 5.5px);box-shadow:0 12px 28px rgba(0,0,0,.76),0 0 0 2px rgba(217,169,89,.38);animation:otSpin 18s linear infinite;display:flex;align-items:center;justify-content:center;}
-  .ot5-dlabel{width:48px;height:48px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#b45309,#7c2d12);border:2px solid rgba(253,230,138,.82);}
+  .ot5-snow i:nth-child(1){left:28%;animation-duration:12s;animation-delay:-1s;width:4px;height:4px;}
+  .ot5-snow i:nth-child(2){left:39%;animation-duration:15s;animation-delay:-4s;width:5px;height:5px;opacity:.48;}
+  .ot5-snow i:nth-child(3){left:49%;animation-duration:10s;animation-delay:-7s;width:3px;height:3px;}
+  .ot5-snow i:nth-child(4){left:58%;animation-duration:14s;animation-delay:-2s;width:5px;height:5px;opacity:.52;}
+  .ot5-snow i:nth-child(5){left:66%;animation-duration:13s;animation-delay:-5s;width:4px;height:4px;}
+  .ot5-snow i:nth-child(6){left:73%;animation-duration:16s;animation-delay:-9s;width:4px;height:4px;opacity:.38;}
+  @keyframes ot5Snow{0%{transform:translateY(0) translateX(0);opacity:0;}12%{opacity:.72;}78%{opacity:.36;}100%{transform:translateY(62vh) translateX(22px);opacity:0;}}
+  .ot5-scroll-wrap{position:absolute;left:36px;top:56px;bottom:56px;width:24%;max-width:400px;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=22') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.68));color:#2f1b0e;}
+  .ot5-scroll-inner{position:absolute;left:15.5%;right:15.5%;top:12%;bottom:11.5%;display:flex;flex-direction:column;overflow:hidden;}
+  .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:10px;padding-right:48px;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
+  .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
+  .ot5-dm-row{flex-shrink:0;font-size:14.5px;line-height:1.48;color:#301b0e;padding:7px 10px;border-radius:5px;background:rgba(120,66,18,.08);border-left:2.5px solid rgba(138,34,20,.52);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .ot5-dm-row b{color:#7c2314;font-weight:700;margin-right:6px;}
+  .ot5-plaque{position:absolute;left:50%;top:72px;transform:translateX(-50%);width:41.5%;max-width:640px;max-height:calc(100vh - 460px);z-index:3;box-sizing:border-box;padding:30px 38px 26px;text-align:center;border-radius:14px;background:linear-gradient(160deg,rgba(28,16,10,.78) 0%,rgba(16,9,6,.74) 100%);backdrop-filter:blur(12px);border:1.5px solid rgba(217,169,89,.68);box-shadow:0 24px 58px rgba(0,0,0,.64),inset 0 0 0 4px rgba(12,7,4,.58),inset 0 0 0 5px rgba(245,198,108,.30);overflow:hidden;}
+  .ot5-kicker{font-family:""Georgia"",""Songti SC"",serif;font-size:12px;letter-spacing:3.2px;color:#fcd34d;text-shadow:0 2px 10px rgba(0,0,0,.8);}
+  .ot5-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(26px,2.2vw,42px);font-weight:700;line-height:1.25;letter-spacing:1.4px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#fff7e6;margin-top:14px;text-shadow:0 4px 18px rgba(0,0,0,.84);word-break:break-word;}
+  .ot5-rule{width:130px;height:1.5px;margin:16px auto;background:linear-gradient(90deg,transparent,#d9a959,#fef08a,#d9a959,transparent);}
+  .ot5-msg{font-size:clamp(14.5px,1.04vw,19.5px);line-height:1.66;max-height:calc(1.66em * 5);overflow:hidden;color:rgba(255,244,220,.94);white-space:pre-wrap;text-shadow:0 2px 12px rgba(0,0,0,.82);word-break:break-word;}
+  .ot5-pfoot{margin-top:18px;padding-top:11px;border-top:1px dashed rgba(217,169,89,.38);font-size:12px;letter-spacing:1px;color:rgba(253,224,171,.84);display:flex;justify-content:space-between;gap:12px;}
+  .ot5-hearth{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:45%;max-width:680px;height:405px;z-index:3;pointer-events:none;display:flex;align-items:flex-end;justify-content:center;}
+  .ot5-hearth-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;object-position:bottom center;filter:drop-shadow(0 8px 34px rgba(0,0,0,.62));}
+  .ot5-fire-pulse{position:absolute;left:50%;bottom:14%;width:58%;height:48%;transform:translateX(-50%);z-index:2;pointer-events:none;mix-blend-mode:screen;background:radial-gradient(ellipse at 50% 70%,rgba(255,190,64,.52) 0%,rgba(234,88,12,.26) 42%,transparent 72%);animation:ot5Pulse 2.4s ease-in-out infinite alternate;}
+  @keyframes ot5Pulse{0%{opacity:.45;transform:translateX(-50%) scale(.94);}50%{opacity:.82;transform:translateX(-50%) scale(1.04);}100%{opacity:.56;transform:translateX(-50%) scale(.98);}}
+  .ot5-sparks{position:absolute;left:50%;bottom:24%;width:32%;height:44%;transform:translateX(-50%);z-index:2;pointer-events:none;overflow:visible;}
+  .ot5-sparks i{position:absolute;bottom:0;width:4px;height:4px;border-radius:50%;background:#fef08a;box-shadow:0 0 8px #fb923c;animation:ot5Spark 3.4s ease-out infinite;}
+  .ot5-sparks i:nth-child(1){left:24%;animation-duration:3.2s;animation-delay:-0.4s;}
+  .ot5-sparks i:nth-child(2){left:42%;animation-duration:4.1s;animation-delay:-1.7s;width:3px;height:3px;}
+  .ot5-sparks i:nth-child(3){left:58%;animation-duration:3.6s;animation-delay:-2.4s;}
+  .ot5-sparks i:nth-child(4){left:74%;animation-duration:4.5s;animation-delay:-0.9s;width:3px;height:3px;}
+  .ot5-sparks i:nth-child(5){left:34%;animation-duration:3.9s;animation-delay:-2.8s;width:2.5px;height:2.5px;}
+  .ot5-sparks i:nth-child(6){left:64%;animation-duration:4.3s;animation-delay:-1.2s;width:2.5px;height:2.5px;}
+  @keyframes ot5Spark{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.95;}78%{opacity:.6;}100%{transform:translateY(-150px) translateX(18px);opacity:0;}}
+  .ot5-right{position:absolute;right:40px;top:60px;bottom:60px;width:24.2%;max-width:390px;z-index:3;display:flex;flex-direction:column;justify-content:center;gap:18px;overflow:hidden;}
+  .ot5-musicbox{position:relative;flex:0 0 auto;border-radius:15px;padding:15px 17px 15px;box-sizing:border-box;background:linear-gradient(155deg,rgba(42,24,14,.88) 0%,rgba(20,12,8,.86) 100%);backdrop-filter:blur(12px);border:1.5px solid rgba(217,169,89,.62);box-shadow:0 22px 54px rgba(0,0,0,.64),inset 0 1px 0 rgba(254,240,138,.28);}
+  .ot5-mtag{font-family:""Georgia"",""Songti SC"",serif;font-size:11px;letter-spacing:.9px;color:#fcd34d;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+  .ot5-mtag small{font-family:""Microsoft YaHei UI"",sans-serif;font-size:10.5px;letter-spacing:.6px;color:rgba(253,224,171,.78);white-space:nowrap;}
+  .ot5-mb-stage{position:relative;width:100%;aspect-ratio:1/1;max-height:290px;margin:0 auto 12px;border-radius:10px;overflow:hidden;border:1.5px solid rgba(217,169,89,.58);box-shadow:inset 0 0 28px rgba(0,0,0,.65),0 10px 26px rgba(0,0,0,.55);background:#1a0f09;}
+  .ot5-mb-bg{width:100%;height:100%;object-fit:cover;display:block;}
+  .ot5-rune-wrap{position:absolute;left:49.5%;top:47.5%;width:43%;aspect-ratio:1/1;transform:translate(-50%,-50%) scaleY(0.67);pointer-events:none;z-index:2;}
+  .ot5-rune-ring{width:100%;height:100%;border-radius:50%;border:1.5px dashed rgba(254,240,138,.78);box-shadow:0 0 16px rgba(251,191,36,.52),inset 0 0 12px rgba(251,191,36,.36);animation:otSpin 24s linear infinite;}
+  .ot5-medallion{position:absolute;left:49.5%;top:45.6%;width:24.5%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;overflow:hidden;z-index:3;background:radial-gradient(circle at 32% 28%,#fde68a 0%,#d97706 42%,#78350f 100%);border:2.5px solid #fef08a;box-shadow:0 0 22px rgba(251,191,36,.72),0 8px 18px rgba(0,0,0,.78);animation:ot5Hover 3.8s ease-in-out infinite alternate;}
+  @keyframes ot5Hover{0%{transform:translate(-50%,-50%) translateY(0);}100%{transform:translate(-50%,-50%) translateY(-5px);}}
   .ot5-song{font-family:""Songti SC"",""Microsoft YaHei UI"",serif;font-size:18px;font-weight:700;color:#fff7e6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot5-art{font-size:12.5px;color:rgba(253,224,171,.82);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ot5-lyr{font-size:13px;color:#fde68a;margin-top:9px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ot5-bar{height:4px;border-radius:99px;background:rgba(217,169,89,.22);overflow:hidden;margin-top:10px;}
-  .ot5-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#b45309,#fbbf24,#fef08a);}
+  .ot5-lyr{font-size:13px;color:#fde68a;margin-top:8px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot5-bar{height:4px;border-radius:99px;background:rgba(217,169,89,.22);overflow:hidden;margin-top:9px;}
+  .ot5-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#b45309,#fbbf24,#fef08a);box-shadow:0 0 8px rgba(251,191,36,.55);}
   .ot5-times{display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:11.5px;color:rgba(253,224,171,.74);margin-top:5px;}
-  .ot5-queue{flex:0 1 auto;min-height:0;max-height:360px;overflow:hidden;border-radius:14px;padding:15px 18px;box-sizing:border-box;background:linear-gradient(160deg,rgba(32,19,12,.86) 0%,rgba(18,11,7,.84) 100%);backdrop-filter:blur(12px);border:1px solid rgba(217,169,89,.48);box-shadow:0 18px 44px rgba(0,0,0,.52);display:flex;flex-direction:column;}
-  .ot5-qhead{font-family:""Songti SC"",""Georgia"",serif;font-size:13px;font-weight:700;letter-spacing:1.5px;color:#fcd34d;padding-bottom:8px;border-bottom:1px solid rgba(217,169,89,.28);display:flex;justify-content:space-between;flex-shrink:0;}
-  .ot5-qlist{flex:0 1 auto;min-height:0;overflow:hidden;margin-top:8px;display:flex;flex-direction:column;gap:5px;}
+  .ot5-queue{flex:0 1 auto;min-height:0;max-height:310px;overflow:hidden;border-radius:14px;padding:14px 17px;box-sizing:border-box;background:linear-gradient(160deg,rgba(30,17,10,.86) 0%,rgba(16,9,6,.84) 100%);backdrop-filter:blur(12px);border:1.5px solid rgba(180,130,62,.52);box-shadow:0 18px 44px rgba(0,0,0,.58),inset 0 0 0 2px rgba(10,6,3,.5);display:flex;flex-direction:column;}
+  .ot5-qhead{font-family:""Songti SC"",""Georgia"",serif;font-size:13px;font-weight:700;letter-spacing:1.4px;color:#fcd34d;padding-bottom:8px;border-bottom:1px solid rgba(217,169,89,.28);display:flex;justify-content:space-between;flex-shrink:0;}
+  .ot5-qlist{flex:0 1 auto;min-height:0;overflow:hidden;margin-top:7px;display:flex;flex-direction:column;gap:4px;}
   .ot5-qrow{flex-shrink:0;display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed rgba(217,169,89,.18);font-size:13.5px;color:#fef3c7;}
   .ot5-qrow:last-child{border-bottom:none;}
   .ot5-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -2169,17 +2221,17 @@ internal sealed class OverlayServer : IDisposable
      .ot4-sticky{top:32px;right:32px;width:240px;padding:12px 14px;}
      .ot4-polaroid{bottom:30px;right:32px;width:220px;padding:10px 10px 12px;}
      .ot4-pcov{height:120px;}
-     .ot5-scroll-wrap{top:26px;bottom:24px;left:24px;width:23.5%;}
-     .ot5-plaque{top:34px;padding:20px 26px 18px;max-height:calc(100vh - 250px);}
+     .ot5-scroll-wrap{top:26px;bottom:24px;left:22px;width:23.5%;}
+     .ot5-shead{font-size:13.5px;padding-right:34px;}
+     .ot5-dm-row{font-size:12.5px;padding:5px 8px;}
+     .ot5-plaque{top:28px;padding:20px 26px 18px;max-height:calc(100vh - 300px);}
      .ot5-title{font-size:clamp(22px,1.9vw,32px);margin-top:10px;}
      .ot5-msg{font-size:14px;line-height:1.5;max-height:calc(1.5em * 4);}
      .ot5-rule{margin:10px auto;}
      .ot5-pfoot{margin-top:10px;padding-top:8px;}
-     .ot5-hearth{height:192px;}
-     .ot5-right{top:26px;bottom:24px;right:24px;gap:12px;}
-     .ot5-gstage{height:132px;}
-     .ot5-disc{width:104px;height:104px;margin-top:16px;}
-     .ot5-dlabel{width:38px;height:38px;}
+     .ot5-hearth{height:256px;}
+     .ot5-right{top:26px;bottom:24px;right:22px;gap:12px;}
+     .ot5-mb-stage{max-height:200px;}
    }
    /* 超长文案自适应（data-compact=1/2 放在媒体查询之后以确保优先；标题用整行 line-clamp，正文用整行 line-height 倍数避免半行切字） */
    #outroOverlay[data-compact=""1""] .outro-pill{padding:5px 12px;font-size:12px;}
@@ -2295,6 +2347,7 @@ internal sealed class OverlayServer : IDisposable
   </div>
   <!-- 样式 1：复古影院剧场 -->
   <div class=""o-theme"" data-ot=""1"">
+    <div class=""ot1-default-bg""></div>
     <div class=""ot1-vignette""></div>
     <div class=""ot1-screen-frame""></div>
     <div class=""ot1-curtain ot1-curtain-l""></div>
@@ -2414,16 +2467,14 @@ internal sealed class OverlayServer : IDisposable
   </div>
   <!-- 样式 5：中古奇幻 · 冬日炉火 -->
   <div class=""o-theme"" data-ot=""5"">
+    <div class=""ot5-default-bg""></div>
     <div class=""ot5-scrim""></div>
     <div class=""ot5-snow"" aria-hidden=""true""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class=""ot5-scroll-wrap"">
-      <div class=""ot5-rod""></div>
-      <div class=""ot5-parchment"">
-        <div class=""ot5-wax"">✦</div>
+      <div class=""ot5-scroll-inner"">
         <div class=""ot5-shead"">✦ 羊皮卷 · 旅人留言</div>
         <div class=""ot5-dm-list"" id=""o5Dm""></div>
       </div>
-      <div class=""ot5-rod""></div>
     </div>
     <div class=""ot5-plaque"">
       <div class=""ot5-kicker"">✦ WINTER HEARTH · 冬日炉火夜话 ✦</div>
@@ -2433,117 +2484,17 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <svg viewBox=""0 0 640 260"" preserveAspectRatio=""xMidYMax meet"">
-        <defs>
-          <radialGradient id=""ot5Glow"" cx=""50%"" cy=""78%"" r=""52%"">
-            <stop offset=""0%"" stop-color=""#fbbf24"" stop-opacity="".78""/>
-            <stop offset=""42%"" stop-color=""#ea580c"" stop-opacity="".42""/>
-            <stop offset=""100%"" stop-color=""#7c2d12"" stop-opacity=""0""/>
-          </radialGradient>
-          <linearGradient id=""ot5Stone"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#5e5953""/>
-            <stop offset=""100%"" stop-color=""#262220""/>
-          </linearGradient>
-          <linearGradient id=""ot5Wood"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#854d23""/>
-            <stop offset=""100%"" stop-color=""#3a1d0b""/>
-          </linearGradient>
-          <linearGradient id=""ot5FlOut"" x1=""0"" y1=""1"" x2=""0"" y2=""0"">
-            <stop offset=""0%"" stop-color=""#b91c1c""/>
-            <stop offset=""50%"" stop-color=""#f97316""/>
-            <stop offset=""100%"" stop-color=""#fde047""/>
-          </linearGradient>
-          <linearGradient id=""ot5FlIn"" x1=""0"" y1=""1"" x2=""0"" y2=""0"">
-            <stop offset=""0%"" stop-color=""#f59e0b""/>
-            <stop offset=""100%"" stop-color=""#fef9c3""/>
-          </linearGradient>
-        </defs>
-        <ellipse cx=""320"" cy=""195"" rx=""310"" ry=""145"" fill=""url(#ot5Glow)""/>
-        <!-- 两侧石墩（砌砖纹理） -->
-        <rect x=""90"" y=""74"" width=""86"" height=""172"" rx=""6"" fill=""url(#ot5Stone)"" stroke=""#1c1917"" stroke-width=""2""/>
-        <rect x=""464"" y=""74"" width=""86"" height=""172"" rx=""6"" fill=""url(#ot5Stone)"" stroke=""#1c1917"" stroke-width=""2""/>
-        <g stroke=""#1c1917"" stroke-width=""1.6"" opacity="".8"">
-          <line x1=""90"" y1=""108"" x2=""176"" y2=""108""/><line x1=""90"" y1=""144"" x2=""176"" y2=""144""/><line x1=""90"" y1=""180"" x2=""176"" y2=""180""/><line x1=""90"" y1=""214"" x2=""176"" y2=""214""/>
-          <line x1=""134"" y1=""74"" x2=""134"" y2=""108""/><line x1=""118"" y1=""108"" x2=""118"" y2=""144""/><line x1=""146"" y1=""144"" x2=""146"" y2=""180""/><line x1=""126"" y1=""180"" x2=""126"" y2=""214""/>
-          <line x1=""464"" y1=""108"" x2=""550"" y2=""108""/><line x1=""464"" y1=""144"" x2=""550"" y2=""144""/><line x1=""464"" y1=""180"" x2=""550"" y2=""180""/><line x1=""464"" y1=""214"" x2=""550"" y2=""214""/>
-          <line x1=""506"" y1=""74"" x2=""506"" y2=""108""/><line x1=""522"" y1=""108"" x2=""522"" y2=""144""/><line x1=""494"" y1=""144"" x2=""494"" y2=""180""/><line x1=""514"" y1=""180"" x2=""514"" y2=""214""/>
-        </g>
-        <!-- 拱形石炉膛与内壁火光 -->
-        <rect x=""174"" y=""76"" width=""292"" height=""170"" fill=""#1a100c""/>
-        <ellipse cx=""320"" cy=""190"" rx=""118"" ry=""62"" fill=""#7c2d12"" opacity="".45""/>
-        <path d=""M174,76 Q320,38 466,76 L466,114 Q320,74 174,114 Z"" fill=""url(#ot5Stone)"" stroke=""#1c1917"" stroke-width=""2""/>
-        <path d=""M296,60 L344,60 L338,88 L302,88 Z"" fill=""#6b655e"" stroke=""#1c1917"" stroke-width=""1.8""/>
-        <!-- 壁炉雕花木梁与冬青装饰 -->
-        <rect x=""66"" y=""52"" width=""508"" height=""26"" rx=""5"" fill=""url(#ot5Wood)"" stroke=""#d9a959"" stroke-width=""1.4"" stroke-opacity="".68""/>
-        <path d=""M192,76 Q256,104 320,84 Q384,104 448,76"" fill=""none"" stroke=""#166534"" stroke-width=""7"" stroke-linecap=""round"" opacity="".85""/>
-        <circle cx=""228"" cy=""86"" r=""4"" fill=""#dc2626""/><circle cx=""286"" cy=""88"" r=""3.5"" fill=""#dc2626""/><circle cx=""354"" cy=""88"" r=""3.5"" fill=""#dc2626""/><circle cx=""412"" cy=""86"" r=""4"" fill=""#dc2626""/>
-        <!-- 左右黄铜烛台与摇曳蜡烛 -->
-        <rect x=""106"" y=""44"" width=""36"" height=""8"" rx=""3"" fill=""#b45309"" stroke=""#fef08a"" stroke-width="".8""/>
-        <rect x=""114"" y=""24"" width=""12"" height=""20"" rx=""2"" fill=""#fef3c7""/>
-        <ellipse class=""ot5-flame-mid"" cx=""120"" cy=""17"" rx=""4.5"" ry=""7.5"" fill=""#fbbf24""/>
-        <rect x=""130"" y=""31"" width=""9"" height=""13"" rx=""2"" fill=""#fde68a""/>
-        <ellipse class=""ot5-flame-mid"" cx=""134.5"" cy=""25"" rx=""3.2"" ry=""5.5"" fill=""#f59e0b""/>
-        <rect x=""498"" y=""44"" width=""36"" height=""8"" rx=""3"" fill=""#b45309"" stroke=""#fef08a"" stroke-width="".8""/>
-        <rect x=""514"" y=""24"" width=""12"" height=""20"" rx=""2"" fill=""#fef3c7""/>
-        <ellipse class=""ot5-flame-mid"" cx=""520"" cy=""17"" rx=""4.5"" ry=""7.5"" fill=""#fbbf24""/>
-        <rect x=""501"" y=""31"" width=""9"" height=""13"" rx=""2"" fill=""#fde68a""/>
-        <ellipse class=""ot5-flame-mid"" cx=""505.5"" cy=""25"" rx=""3.2"" ry=""5.5"" fill=""#f59e0b""/>
-        <!-- 余烬床 -->
-        <ellipse cx=""320"" cy=""228"" rx=""118"" ry=""20"" fill=""#9a3412"" opacity="".88""/>
-        <ellipse cx=""320"" cy=""226"" rx=""82"" ry=""11"" fill=""#f97316"" opacity="".55""/>
-        <!-- 交错木柴 -->
-        <g stroke=""#1f120b"" stroke-width=""1.8"">
-          <rect x=""232"" y=""208"" width=""168"" height=""20"" rx=""9"" fill=""#451a03"" transform=""rotate(-8 316 218)""/>
-          <rect x=""240"" y=""210"" width=""166"" height=""19"" rx=""9"" fill=""#3b1506"" transform=""rotate(7 323 219)""/>
-        </g>
-        <!-- 动态火焰（更大更暖） -->
-        <path class=""ot5-flame-main"" d=""M262,224 C252,178 282,150 288,116 C306,142 316,104 328,88 C342,126 362,140 370,114 C382,152 390,184 378,224 Z"" fill=""url(#ot5FlOut)""/>
-        <path class=""ot5-flame-mid"" d=""M286,224 C282,190 302,168 310,142 C324,162 336,132 342,118 C356,154 360,192 352,224 Z"" fill=""url(#ot5FlIn)""/>
-        <!-- 锻铁炉栅 -->
-        <g stroke=""#1c1917"" stroke-width=""5"" stroke-linecap=""round"">
-          <line x1=""216"" y1=""232"" x2=""424"" y2=""232""/>
-          <line x1=""244"" y1=""190"" x2=""244"" y2=""242""/>
-          <line x1=""290"" y1=""184"" x2=""290"" y2=""242""/>
-          <line x1=""350"" y1=""184"" x2=""350"" y2=""242""/>
-          <line x1=""396"" y1=""190"" x2=""396"" y2=""242""/>
-        </g>
-        <!-- 炉底石台 -->
-        <rect x=""74"" y=""244"" width=""492"" height=""16"" rx=""4"" fill=""#44403c"" stroke=""#1c1917"" stroke-width=""1.8""/>
-        <!-- 飘升火星 -->
-        <circle class=""ot5-ember"" cx=""286"" cy=""172"" r=""3.0"" fill=""#fef08a""/>
-        <circle class=""ot5-ember ot5-ember-2"" cx=""318"" cy=""150"" r=""2.4"" fill=""#fbbf24""/>
-        <circle class=""ot5-ember ot5-ember-3"" cx=""352"" cy=""164"" r=""2.8"" fill=""#fdba74""/>
-        <circle class=""ot5-ember ot5-ember-4"" cx=""330"" cy=""132"" r=""2.2"" fill=""#fef9c3""/>
-        <circle class=""ot5-ember ot5-ember-2"" cx=""268"" cy=""184"" r=""2.1"" fill=""#fde047""/>
-        <circle class=""ot5-ember ot5-ember-3"" cx=""374"" cy=""176"" r=""2.3"" fill=""#fb923c""/>
-      </svg>
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=22"" alt="""" />
+      <div class=""ot5-fire-pulse""></div>
+      <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
     <div class=""ot5-right"">
-      <div class=""ot5-gramo"">
-        <div class=""ot5-gtag""><span>♪ GRAMOPHONE · 炉边留声机</span><span>33⅓ RPM</span></div>
-        <div class=""ot5-gstage"">
-          <div class=""ot5-disc""><div class=""ot5-dlabel""><img class=""js-ocov"" alt="""" /></div></div>
-          <svg class=""ot5-gsvg"" viewBox=""0 0 320 158"" aria-hidden=""true"">
-            <defs>
-              <linearGradient id=""ot5Brass"" x1=""0"" y1=""0"" x2=""1"" y2=""1"">
-                <stop offset=""0%"" stop-color=""#fef08a""/>
-                <stop offset=""45%"" stop-color=""#d99733""/>
-                <stop offset=""100%"" stop-color=""#78350f""/>
-              </linearGradient>
-              <linearGradient id=""ot5HornIn"" x1=""0"" y1=""0"" x2=""1"" y2=""1"">
-                <stop offset=""0%"" stop-color=""#451a03""/>
-                <stop offset=""100%"" stop-color=""#92400e""/>
-              </linearGradient>
-            </defs>
-            <!-- 黄铜曲颈与朝左斜上张开的喇叭（不遮挡黑胶唱片中心） -->
-            <path d=""M272,118 C286,84 282,42 252,28 C236,20 220,24 206,34"" fill=""none"" stroke=""url(#ot5Brass)"" stroke-width=""9"" stroke-linecap=""round""/>
-            <path d=""M214,38 C194,10 154,2 134,20 C116,36 126,74 166,76 C188,78 206,56 214,38 Z"" fill=""url(#ot5Brass)"" stroke=""#451a03"" stroke-width=""1.6""/>
-            <ellipse cx=""160"" cy=""38"" rx=""24"" ry=""32"" transform=""rotate(-34 160 38)"" fill=""url(#ot5HornIn)"" stroke=""#fef08a"" stroke-width=""1.5"" stroke-opacity="".78""/>
-            <!-- 底座与落在唱片右侧边缘的唱臂 -->
-            <circle cx=""272"" cy=""118"" r=""11"" fill=""url(#ot5Brass)"" stroke=""#451a03"" stroke-width=""1.5""/>
-            <path d=""M272,118 L124,96"" stroke=""url(#ot5Brass)"" stroke-width=""4"" stroke-linecap=""round""/>
-            <circle cx=""122"" cy=""96"" r=""4.5"" fill=""#fef08a"" stroke=""#451a03"" stroke-width=""1""/>
-          </svg>
+      <div class=""ot5-musicbox"">
+        <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
+        <div class=""ot5-mb-stage"">
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=22"" alt="""" />
+          <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
+          <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
         <div class=""ot5-song js-osong"">当前没有播放</div>
         <div class=""ot5-art js-oart""></div>
@@ -2552,7 +2503,7 @@ internal sealed class OverlayServer : IDisposable
         <div class=""ot5-times""><span class=""js-opos"">0:00</span><span class=""js-odur"">0:00</span></div>
       </div>
       <div class=""ot5-queue"">
-        <div class=""ot5-qhead""><span>✦ 待播乐谱</span><span class=""js-oqcnt"">0</span></div>
+        <div class=""ot5-qhead""><span>✦ 吟游诗人点歌册</span><span class=""js-oqcnt"">0</span></div>
         <div class=""ot5-qlist"" id=""o5QList""></div>
       </div>
     </div>
@@ -3291,6 +3242,13 @@ var lastGlLyricKey='', lastOwLyricKey='';
       if(window.fetch) fetch('/outro-video-error?n='+encodeURIComponent(String(nonce))+'&c='+String(code)+'&t='+Date.now(),{cache:'no-store'}).catch(function(){});
     }catch(e){}
   }
+  function syncOutroCustomBg(){
+    if(!outroOverlay) return;
+    var bi=document.getElementById('outroBgImg');
+    var bv=document.getElementById('outroBgVid');
+    var hasCustom=!!((bi && bi.classList.contains('ok')) || (bv && bv.classList.contains('ok')));
+    outroOverlay.classList.toggle('has-custom-bg', hasCustom);
+  }
   function applyOutro(st){
     if(!outroOverlay) return;
     if(!st || !st.outroMode){
@@ -3306,7 +3264,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       }
       return;
     }
-    if(outroOverlay.className!=='on') outroOverlay.className='on';
+    if(!outroOverlay.classList.contains('on')) outroOverlay.classList.add('on');
     var oStyle=Number(st.outroStyle)||0;
     if(oStyle<0 || oStyle>5) oStyle=0;
     if(outroOverlay.getAttribute('data-ostyle')!==String(oStyle)) outroOverlay.setAttribute('data-ostyle', String(oStyle));
@@ -3350,24 +3308,27 @@ var lastGlLyricKey='', lastOwLyricKey='';
           bgVid.loop=true;
           bgVid.playsInline=true;
           var vidNonce=bgNonce;
-          var showVid=function(){ if(outroBgLastKind==='video' && outroBgLastNonce===vidNonce) bgVid.classList.add('ok'); };
+          var showVid=function(){ if(outroBgLastKind==='video' && outroBgLastNonce===vidNonce){ bgVid.classList.add('ok'); syncOutroCustomBg(); } };
           bgVid.onloadeddata=showVid;
           bgVid.oncanplay=showVid;
-          bgVid.onerror=function(){ bgVid.classList.remove('ok'); reportOutroVideoError(bgVid, vidNonce); };
+          bgVid.onerror=function(){ bgVid.classList.remove('ok'); syncOutroCustomBg(); reportOutroVideoError(bgVid, vidNonce); };
           bgVid.src=bgUrl;
           try{ bgVid.load(); }catch(e){}
           try{ var p0=bgVid.play(); if(p0&&p0.catch) p0.catch(function(){}); }catch(e){}
         }
+        syncOutroCustomBg();
       } else if(bgNonce>0 && bgKind==='image'){
         clearOutroBgVideo(bgVid);
         if(bgImg){
-          bgImg.onload=function(){ bgImg.classList.add('ok'); };
-          bgImg.onerror=function(){ bgImg.classList.remove('ok'); };
+          bgImg.onload=function(){ bgImg.classList.add('ok'); syncOutroCustomBg(); };
+          bgImg.onerror=function(){ bgImg.classList.remove('ok'); syncOutroCustomBg(); };
           bgImg.src=bgUrl;
         }
+        syncOutroCustomBg();
       } else {
         clearOutroBgVideo(bgVid);
         if(bgImg){ bgImg.onload=null; bgImg.onerror=null; bgImg.classList.remove('ok'); if(bgImg.getAttribute('src')) bgImg.removeAttribute('src'); }
+        syncOutroCustomBg();
       }
     }
     var cNonce=Number(st.coverNonce)||0;
@@ -3641,7 +3602,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 21){
+      if(st.pageVersion !== 22){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -3889,7 +3850,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=21' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=22' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
