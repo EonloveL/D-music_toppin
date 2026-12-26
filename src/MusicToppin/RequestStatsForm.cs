@@ -1,4 +1,4 @@
-using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace MusicToppin;
@@ -51,8 +51,24 @@ internal sealed class RequestStatsForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(880, 660);
-        MinimumSize = new Size(720, 560);
+        MinimumSize = new Size(760, 580);
         UiTheme.ApplyForm(this);
+
+        var cardLayouts = new List<Action>();
+        var layoutAllGuard = new bool[1];
+        void RunAllCardLayouts()
+        {
+            if (layoutAllGuard[0]) return;
+            layoutAllGuard[0] = true;
+            try
+            {
+                for (var i = 0; i < cardLayouts.Count; i++)
+                {
+                    try { cardLayouts[i](); } catch { }
+                }
+            }
+            finally { layoutAllGuard[0] = false; }
+        }
 
         var header = UiTheme.MakeHeader(
             "年度点歌数据统计与 AI 报告",
@@ -104,16 +120,33 @@ internal sealed class RequestStatsForm : Form
         var refreshBtn = UiTheme.MakeButton("刷新", UiButtonKind.Secondary, new Size(72, 29), new Point(656, 29));
         refreshBtn.Click += (_, _) => Reload();
 
+        var filterGuard = new bool[1];
         void LayoutFilter()
         {
+            if (filterGuard[0]) return;
             var cw = filterCard.ClientSize.Width;
             if (cw <= 0) return;
-            refreshBtn.Left = cw - 14 - refreshBtn.Width;
-            nameHost.Width = Math.Max(100, refreshBtn.Left - nameHost.Left - 10);
+            filterGuard[0] = true;
+            try
+            {
+                filterCard.SuspendLayout();
+                var newLeft = Math.Max(nameHost.Left + 60, cw - 14 - refreshBtn.Width);
+                if (refreshBtn.Left != newLeft) refreshBtn.Left = newLeft;
+                var newW = Math.Max(80, refreshBtn.Left - nameHost.Left - 10);
+                if (nameHost.Width != newW) nameHost.Width = newW;
+            }
+            finally
+            {
+                filterCard.ResumeLayout(false);
+                filterGuard[0] = false;
+            }
         }
         filterCard.Resize += (_, _) => LayoutFilter();
+        filterCard.ClientSizeChanged += (_, _) => LayoutFilter();
+        filterCard.Layout += (_, _) => LayoutFilter();
         filterCard.HandleCreated += (_, _) => LayoutFilter();
         filterCard.Controls.AddRange(new Control[] { rangeLbl, _rangeCombo, nameLbl, nameHost, refreshBtn });
+        cardLayouts.Add(LayoutFilter);
         LayoutFilter();
 
         var filterWrap = new Panel
@@ -140,10 +173,10 @@ internal sealed class RequestStatsForm : Form
 
         var kpiFont = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold);
         _ownedFonts.Add(kpiFont);
-        kpiRow.Controls.Add(MakeKpiCard("总点歌 / 直播场次", kpiFont, out _kpiTotalVal), 0, 0);
-        kpiRow.Controls.Add(MakeKpiCard("去重曲目 / 歌手", kpiFont, out _kpiUniqueVal), 1, 0);
-        kpiRow.Controls.Add(MakeKpiCard("活跃观众（UID 锚定）", kpiFont, out _kpiUsersVal), 2, 0);
-        kpiRow.Controls.Add(MakeKpiCard("最热时段 / BV 视频", kpiFont, out _kpiPeakVal), 3, 0);
+        kpiRow.Controls.Add(MakeKpiCard("总点歌 / 直播场次", kpiFont, out _kpiTotalVal, cardLayouts), 0, 0);
+        kpiRow.Controls.Add(MakeKpiCard("去重曲目 / 歌手", kpiFont, out _kpiUniqueVal, cardLayouts), 1, 0);
+        kpiRow.Controls.Add(MakeKpiCard("活跃观众（UID/昵称去重）", kpiFont, out _kpiUsersVal, cardLayouts), 2, 0);
+        kpiRow.Controls.Add(MakeKpiCard("最热时段 / BV 视频", kpiFont, out _kpiPeakVal, cardLayouts), 3, 0);
 
         // 视图切换按钮条
         var tabBar = new Panel
@@ -190,10 +223,10 @@ internal sealed class RequestStatsForm : Form
         rankGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
         rankGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
 
-        rankGrid.Controls.Add(MakeTextCard("热门歌曲 / BV 解析标题 Top 10", monoFont, out _songsBox), 0, 0);
-        rankGrid.Controls.Add(MakeTextCard("热门歌手 / UP主 Top 10", monoFont, out _artistsBox), 1, 0);
-        rankGrid.Controls.Add(MakeTextCard("头号点歌观众 Top 10（锚定 B 站 UID）", monoFont, out _usersBox), 0, 1);
-        rankGrid.Controls.Add(MakeTextCard("平台分布、BV 与直播场次概况", monoFont, out _metaBox), 1, 1);
+        rankGrid.Controls.Add(MakeTextCard("热门歌曲 / BV 解析标题 Top 10", monoFont, out _songsBox, cardLayouts), 0, 0);
+        rankGrid.Controls.Add(MakeTextCard("热门歌手 / UP主 Top 10", monoFont, out _artistsBox, cardLayouts), 1, 0);
+        rankGrid.Controls.Add(MakeTextCard("头号点歌观众 Top 10（已锚定 UID 观众）", monoFont, out _usersBox, cardLayouts), 0, 1);
+        rankGrid.Controls.Add(MakeTextCard("平台分布、BV 与直播场次概况", monoFont, out _metaBox, cardLayouts), 1, 1);
         _rankPanel.Controls.Add(rankGrid);
 
         _promptBox = MakeFullTextBox(monoFont);
@@ -251,17 +284,38 @@ internal sealed class RequestStatsForm : Form
         closeBtn.Dock = DockStyle.Right;
         CancelButton = closeBtn;
 
+        var bottomGuard = new bool[1];
         void LayoutBottomBar()
         {
+            if (bottomGuard[0]) return;
             var avail = bottom.ClientSize.Width - bottom.Padding.Horizontal;
-            var maxLeftW = Math.Max(160, avail - closeBtn.Width - 10);
-            if (leftBar.Width != maxLeftW) leftBar.Width = maxLeftW;
+            if (avail <= 0) return;
+            bottomGuard[0] = true;
+            try
+            {
+                bottom.SuspendLayout();
+                var maxLeftW = Math.Max(120, avail - closeBtn.Width - closeBtn.Margin.Horizontal - 8);
+                if (leftBar.Width != maxLeftW) leftBar.Width = maxLeftW;
+            }
+            finally
+            {
+                bottom.ResumeLayout(false);
+                bottomGuard[0] = false;
+            }
         }
         bottom.Resize += (_, _) => LayoutBottomBar();
+        bottom.ClientSizeChanged += (_, _) => LayoutBottomBar();
+        bottom.Layout += (_, _) => LayoutBottomBar();
         bottom.HandleCreated += (_, _) => LayoutBottomBar();
         bottom.Controls.Add(leftBar);
         bottom.Controls.Add(closeBtn);
+        cardLayouts.Add(LayoutBottomBar);
         LayoutBottomBar();
+
+        Layout += (_, _) => RunAllCardLayouts();
+        SizeChanged += (_, _) => RunAllCardLayouts();
+        ClientSizeChanged += (_, _) => RunAllCardLayouts();
+        DpiChanged += (_, _) => RunAllCardLayouts();
 
         Controls.Add(contentWrap);
         Controls.Add(_statusLabel);
@@ -282,6 +336,7 @@ internal sealed class RequestStatsForm : Form
             _promptBox.SelectionLength = 0;
             _summaryBox.SelectionLength = 0;
             _rangeCombo.Focus();
+            RunAllCardLayouts();
         };
     }
 
@@ -301,7 +356,7 @@ internal sealed class RequestStatsForm : Form
         return btn;
     }
 
-    private static Panel MakeKpiCard(string title, Font valFont, out Label valLabel)
+    private static Panel MakeKpiCard(string title, Font valFont, out Label valLabel, List<Action> cardLayouts)
     {
         var card = new UiCard
         {
@@ -328,13 +383,40 @@ internal sealed class RequestStatsForm : Form
             AutoEllipsis = true
         };
         var vRef = valLabel;
-        card.Resize += (_, _) => { vRef.Width = Math.Max(60, card.ClientSize.Width - 20); };
+        var guard = new bool[1];
+        void LayoutVal()
+        {
+            if (guard[0]) return;
+            var cw = card.ClientSize.Width;
+            var ch = card.ClientSize.Height;
+            if (cw <= 0 || ch <= 0) return;
+            guard[0] = true;
+            try
+            {
+                var left = vRef.Left;
+                var top = vRef.Top;
+                var rightPad = Math.Max(6, left / 2);
+                var bottomPad = Math.Max(4, top / 7);
+                var w = Math.Max(20, cw - left - rightPad);
+                var h = Math.Max(16, ch - top - bottomPad);
+                if (w > cw - left) w = Math.Max(1, cw - left);
+                if (h > ch - top) h = Math.Max(1, ch - top);
+                if (vRef.Width != w || vRef.Height != h) vRef.Size = new Size(w, h);
+            }
+            finally { guard[0] = false; }
+        }
+        card.Resize += (_, _) => LayoutVal();
+        card.ClientSizeChanged += (_, _) => LayoutVal();
+        card.Layout += (_, _) => LayoutVal();
+        card.HandleCreated += (_, _) => LayoutVal();
         card.Controls.Add(cap);
         card.Controls.Add(valLabel);
+        cardLayouts?.Add(LayoutVal);
+        LayoutVal();
         return card;
     }
 
-    private static UiCard MakeTextCard(string title, Font font, out TextBox box)
+    private static UiCard MakeTextCard(string title, Font font, out TextBox box, List<Action> cardLayouts)
     {
         var card = new UiCard
         {
@@ -358,17 +440,35 @@ internal sealed class RequestStatsForm : Form
             Size = new Size(200, 100)
         };
         var bRef = box;
+        var guard = new bool[1];
         void LayoutBox()
         {
+            if (guard[0]) return;
             var cw = card.ClientSize.Width;
             var ch = card.ClientSize.Height;
             if (cw <= 0 || ch <= 0) return;
-            bRef.Width = Math.Max(80, cw - 20);
-            bRef.Height = Math.Max(40, ch - 38);
+            guard[0] = true;
+            try
+            {
+                var left = bRef.Left;
+                var top = bRef.Top;
+                var rightPad = Math.Max(8, left);
+                var bottomPad = Math.Max(8, top / 3);
+                var w = Math.Max(20, cw - left - rightPad);
+                var h = Math.Max(20, ch - top - bottomPad);
+                if (w > cw - left) w = Math.Max(1, cw - left);
+                if (h > ch - top) h = Math.Max(1, ch - top);
+                if (bRef.Width != w || bRef.Height != h) bRef.Size = new Size(w, h);
+            }
+            finally { guard[0] = false; }
         }
         card.Resize += (_, _) => LayoutBox();
+        card.ClientSizeChanged += (_, _) => LayoutBox();
+        card.Layout += (_, _) => LayoutBox();
         card.HandleCreated += (_, _) => LayoutBox();
         card.Controls.Add(box);
+        cardLayouts?.Add(LayoutBox);
+        LayoutBox();
         return card;
     }
 
@@ -411,7 +511,12 @@ internal sealed class RequestStatsForm : Form
 
     public void Reload()
     {
-        if (IsDisposed) return;
+        if (IsDisposed || Disposing) return;
+        if (IsHandleCreated && InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Reload)); } catch { }
+            return;
+        }
         var range = SelectedRange();
         var now = DateTime.Now;
 
@@ -441,8 +546,8 @@ internal sealed class RequestStatsForm : Form
 
         UpdateTextOutputs();
 
-        var scope = "当前口径：" + _currentReport.RangeLabel + "，共 " + _currentReport.TotalRequests +
-                    " 条（UID 锚定 " + _currentReport.UidAnchoredCount + " 条）";
+        var scope = "当前口径：成功起播，" + _currentReport.RangeLabel + "，共 " + _currentReport.TotalRequests +
+                    " 条（UID 记录 " + _currentReport.UidAnchoredCount + " 条）";
         if (_currentReport.HistoryCapped)
             scope += " · 已达日志容量上限";
         SetStatus(scope, UiTheme.TextSecondary);
@@ -487,11 +592,11 @@ internal sealed class RequestStatsForm : Form
         }
         sb.AppendLine();
         sb.AppendLine("【直播与 BV 概况】");
-        sb.AppendLine("• BV 视频点播：" + report.VideoCount + " 次");
-        sb.AppendLine("• 主播手动点播：" + report.ManualCount + " 次");
+        sb.AppendLine("• BV 视频点播：" + report.VideoCount + " 次（与手动口径可重叠）");
+        sb.AppendLine("• 主播手动点播发起：" + report.ManualCount + " 次");
         if (report.LiveSessionCount > 0)
         {
-            sb.AppendLine("• 直播场次：" + report.LiveSessionCount + " 场（场均 " + report.AvgRequestsPerSession.ToString("0.0") + " 次）");
+            sb.AppendLine("• 直播场次：" + report.LiveSessionCount + " 场（场均 " + report.AvgRequestsPerSession.ToString("0.0") + " 次，按有场次记录算）");
             sb.AppendLine("• 最热场次：" + report.BusiestSessionLabel);
         }
         if (report.PeakMonth >= 1)
@@ -506,7 +611,7 @@ internal sealed class RequestStatsForm : Form
         try
         {
             var text = RequestStatsBuilder.BuildAiPrompt(_currentReport, _nameBox.Text);
-            Clipboard.SetText(text);
+            SetClipboardTextFast(text);
             SetStatus("✓ 已复制 AI 年度报告提示词，直接粘贴给任意 AI 即可生成报告！", UiTheme.Success);
             UiToast.ShowMessage("已复制 AI 年度报告提示词", 2200, false);
         }
@@ -521,7 +626,7 @@ internal sealed class RequestStatsForm : Form
         try
         {
             var text = RequestStatsBuilder.BuildSummaryText(_currentReport);
-            Clipboard.SetText(text);
+            SetClipboardTextFast(text);
             SetStatus("✓ 已复制点歌统计摘要到剪贴板", UiTheme.Success);
         }
         catch (Exception ex)
@@ -529,6 +634,52 @@ internal sealed class RequestStatsForm : Form
             SetStatus("复制失败：" + ex.Message, UiTheme.Danger);
         }
     }
+
+    /// <summary>快速剪贴板写入：最多约 5 次短重试（总阻塞 <150ms），避免 WinForms 默认 1s 重试卡 UI。</summary>
+    private void SetClipboardTextFast(string text)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            if (OpenClipboard(IsHandleCreated ? Handle : IntPtr.Zero))
+            {
+                try
+                {
+                    EmptyClipboard();
+                    var data = (text ?? "") + " ";
+                    var bytes = System.Text.Encoding.Unicode.GetBytes(data);
+                    IntPtr hMem = GlobalAlloc(0x0042 /* GMEM_MOVEABLE | GMEM_ZEROINIT */, (UIntPtr)bytes.Length);
+                    if (hMem == IntPtr.Zero) throw new ExternalException("无法分配剪贴板内存");
+                    var ptr = GlobalLock(hMem);
+                    if (ptr != IntPtr.Zero)
+                    {
+                        Marshal.Copy(bytes, 0, ptr, bytes.Length);
+                        GlobalUnlock(hMem);
+                    }
+                    if (SetClipboardData(13 /* CF_UNICODETEXT */, hMem) == IntPtr.Zero)
+                    {
+                        GlobalFree(hMem);
+                        throw new ExternalException("写入剪贴板失败");
+                    }
+                    return;
+                }
+                finally
+                {
+                    CloseClipboard();
+                }
+            }
+            if (attempt < 4) Thread.Sleep(20);
+        }
+        throw new ExternalException("剪贴板正被其他程序占用，请稍后重试");
+    }
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool EmptyClipboard();
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool CloseClipboard();
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalLock(IntPtr hMem);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GlobalUnlock(IntPtr hMem);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GlobalFree(IntPtr hMem);
 
     private void ExportMarkdown()
     {

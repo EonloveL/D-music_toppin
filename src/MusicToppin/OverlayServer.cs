@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -94,7 +94,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 24;
+    public const int PageVersion = 25;
 
     /// <summary>黑胶专辑封面：变更时 /cover 刷新，0 表示无封面（回退经典黑胶）。</summary>
     public int CoverNonce;
@@ -475,7 +475,8 @@ internal sealed class OverlayServer : IDisposable
                 }
 
                 // 只接受本机回环 Host，挡住 DNS rebinding（外部页面把域名解析到 127.0.0.1 来读 /state）
-                if (!IsAllowedHost(request.Host))
+                if (!IsAllowedHost(request.Host) ||
+                    (string.IsNullOrWhiteSpace(request.Host) && path.StartsWith("/assets/outro/", StringComparison.OrdinalIgnoreCase)))
                 {
                     WriteResponse(stream, "403 Forbidden", "text/plain; charset=utf-8", "forbidden",
                         !string.Equals(request.Method, "HEAD", StringComparison.OrdinalIgnoreCase));
@@ -1363,7 +1364,8 @@ internal sealed class OverlayServer : IDisposable
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> AssetCache =
-        new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
+        new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+    private const int MaxCachedAssets = 512;
 
     private static void ServeThemeAsset(Stream client, string name, bool includeBody)
     {
@@ -1379,12 +1381,23 @@ internal sealed class OverlayServer : IDisposable
             return;
         }
 
-        var bytes = AssetCache.GetOrAdd(file, File.ReadAllBytes);
+        byte[] bytes;
+        if (!AssetCache.TryGetValue(file, out bytes))
+        {
+            try { bytes = File.ReadAllBytes(file); }
+            catch
+            {
+                WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "not found", includeBody);
+                return;
+            }
+            if (AssetCache.Count < MaxCachedAssets) AssetCache.TryAdd(file, bytes);
+        }
         var header =
             "HTTP/1.1 200 OK\r\n" +
             "Content-Type: image/png\r\n" +
             "Content-Length: " + bytes.Length + "\r\n" +
             "Cache-Control: public, max-age=86400\r\n" +
+            "X-Content-Type-Options: nosniff\r\n" +
             "Connection: close\r\n\r\n";
         var headerBytes = Encoding.ASCII.GetBytes(header);
         client.Write(headerBytes, 0, headerBytes.Length);
@@ -1413,24 +1426,71 @@ internal sealed class OverlayServer : IDisposable
             return;
         }
 
-        var bytes = AssetCache.GetOrAdd(file, File.ReadAllBytes);
+        byte[] bytes;
+        if (!AssetCache.TryGetValue(file, out bytes))
+        {
+            // 冷读竞争/独占锁/半截文件：回干净 404（no-store）且不污染缓存，绝不 0 字节空断连
+            try { bytes = File.ReadAllBytes(file); }
+            catch
+            {
+                WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "not found", includeBody);
+                return;
+            }
+            if (!IsCompleteOutroImage(file, bytes))
+            {
+                WriteResponse(client, "404 Not Found", "text/plain; charset=utf-8", "not found", includeBody);
+                return;
+            }
+            if (AssetCache.Count < MaxCachedAssets) AssetCache.TryAdd(file, bytes);
+        }
+
         var ct = OutroPolicy.ContentTypeForExtension(file);
         var header =
             "HTTP/1.1 200 OK\r\n" +
             "Content-Type: " + ct + "\r\n" +
             "Content-Length: " + bytes.Length + "\r\n" +
             "Cache-Control: public, max-age=86400\r\n" +
+            "X-Content-Type-Options: nosniff\r\n" +
             "Connection: close\r\n\r\n";
         var headerBytes = Encoding.ASCII.GetBytes(header);
         client.Write(headerBytes, 0, headerBytes.Length);
         if (!includeBody) return;
         client.Write(bytes, 0, bytes.Length);
+        client.Flush();
+    }
+
+    private static bool IsCompleteOutroImage(string path, byte[] b)
+    {
+        if (b == null || b.Length < 16) return false;
+        var ext = Path.GetExtension(path ?? "").ToLowerInvariant();
+        if (ext == ".jpg" || ext == ".jpeg")
+        {
+            if (b.Length < 128 || b[0] != 0xFF || b[1] != 0xD8 || b[2] != 0xFF) return false;
+            var start = Math.Max(0, b.Length - 32);
+            for (var i = start; i + 1 < b.Length; i++)
+                if (b[i] == 0xFF && b[i + 1] == 0xD9) return true;
+            return false;
+        }
+        if (ext == ".png")
+        {
+            if (b.Length < 64 || b[0] != 0x89 || b[1] != 0x50 || b[2] != 0x4E || b[3] != 0x47) return false;
+            var pStart = Math.Max(0, b.Length - 24);
+            for (var i = pStart; i + 3 < b.Length; i++)
+                if (b[i] == (byte)'I' && b[i + 1] == (byte)'E' && b[i + 2] == (byte)'N' && b[i + 3] == (byte)'D') return true;
+            return false;
+        }
+        if (ext == ".webp")
+        {
+            return b.Length >= 16 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
+                   b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P';
+        }
+        return false;
     }
 
     internal static string OutroAssetPath(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
-        name = name.Trim();
+        if (!string.Equals(name, name.Trim(), StringComparison.Ordinal)) return null;
         if (name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name.Contains("..")) return null;
         var ext = OutroPolicy.SafeExtensionOrEmpty(name).ToLowerInvariant();
         if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp") return null;
@@ -1471,15 +1531,24 @@ internal sealed class OverlayServer : IDisposable
         var length = 0;
         while (length < buffer.Length)
         {
+            var oldLength = length;
             var read = stream.Read(buffer, length, Math.Min(512, buffer.Length - length));
             if (read <= 0) break;
             length += read;
-            if (length >= 4 &&
-                buffer[length - 4] == (byte)'\r' && buffer[length - 3] == (byte)'\n' &&
-                buffer[length - 2] == (byte)'\r' && buffer[length - 1] == (byte)'\n')
+            // 滑窗检查本次新增与上次末尾交界区域，防止头与 body 一次到达时漏判 \r\n\r\n
+            var scanStart = Math.Max(0, oldLength - 3);
+            var headerEnd = false;
+            for (var i = scanStart; i + 3 < length; i++)
             {
-                break;
+                if (buffer[i] == (byte)'\r' && buffer[i + 1] == (byte)'\n' &&
+                    buffer[i + 2] == (byte)'\r' && buffer[i + 3] == (byte)'\n')
+                {
+                    length = i + 4;
+                    headerEnd = true;
+                    break;
+                }
             }
+            if (headerEnd) break;
         }
 
         if (length == 0) return null;
@@ -1976,18 +2045,21 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=24') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=25') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=24') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=25') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r::before{transform:scaleX(-1);}
   .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
-  .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 44%,rgba(16,5,7,.64) 0%,rgba(110,18,28,.22) 42%,rgba(0,0,0,.52) 84%);transition:opacity 1.2s ease;}
+  .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:#2b060b;transition:opacity 1.2s ease;}
+  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=25');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
+  .ot1-closed-glow::before{left:0;}
+  .ot1-closed-glow::after{right:0;transform:scaleX(-1);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-r{transform:translateX(-12%);}
   #outroOverlay[data-curtain=""closed""] .ot1-closed-glow{opacity:1;}
@@ -2079,12 +2151,12 @@ internal sealed class OverlayServer : IDisposable
   .ot3-status{margin-top:12px;font-size:12.5px;color:rgba(255,255,255,.72);display:flex;align-items:center;gap:10px;}
   .ot3-status i{width:7px;height:7px;border-radius:50%;background:#fbbf24;}
   .ot3-dm{position:absolute;right:46px;bottom:52px;top:168px;width:24%;max-width:320px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;gap:8px;text-align:right;overflow:hidden;}
-  .ot3-dm-row{flex-shrink:0;box-sizing:border-box;max-width:100%;font-size:13px;color:rgba(255,255,255,.96);background:rgba(12,16,28,.50);backdrop-filter:blur(8px);padding:7px 11px;border-radius:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;}
+  .ot3-dm-row{flex-shrink:0;box-sizing:border-box;max-width:100%;font-size:13px;color:rgba(255,255,255,.96);background:rgba(12,16,28,.50);backdrop-filter:blur(8px);padding:0 11px;border-top:7px solid transparent;border-bottom:7px solid transparent;border-radius:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;}
   .ot3-dm-row b{color:#bae6fd;margin-left:6px;}
   /* ---- 样式 4：日系明信片 / 拍立得 ---- */
   .ot4-scrim{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(255,248,240,.06),rgba(18,16,28,.40));pointer-events:none;}
   .ot4-notes{position:absolute;left:44px;top:52px;bottom:52px;width:22%;max-width:320px;z-index:2;display:flex;flex-direction:column;justify-content:center;gap:12px;overflow:hidden;}
-  .ot4-note{flex-shrink:0;padding:10px 14px;border-radius:14px;font-size:13px;color:#2c2520;background:rgba(255,250,242,.85);backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.9);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;box-sizing:border-box;max-width:100%;}
+  .ot4-note{flex-shrink:0;padding:0 5px;border-top:11px solid transparent;border-bottom:11px solid transparent;border-left:10px solid transparent;border-right:10px solid transparent;border-radius:14px;font-size:13px;color:#2c2520;background:rgba(255,250,242,.85);backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(0,0,0,.22),0 0 0 1px rgba(255,255,255,.9);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;box-sizing:border-box;max-width:100%;}
   .ot4-note:nth-child(odd){transform:rotate(-1.4deg);}
   .ot4-note:nth-child(even){transform:rotate(1.3deg);margin-left:8px;background:rgba(240,249,255,.85);width:calc(100% - 8px);}
   .ot4-note b{color:#0369a1;margin-right:6px;}
@@ -2112,7 +2184,7 @@ internal sealed class OverlayServer : IDisposable
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
   /* ---- 样式 5：中古奇幻 · 冬日壁炉（近景暖光红砖石墙烟囱 + 红砖 D&D 壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=24') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=25') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
   .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,154,42,.36) 0%,rgba(186,68,14,.18) 42%,rgba(28,12,5,.26) 74%,rgba(14,6,2,.54) 100%),linear-gradient(180deg,rgba(20,9,4,.30) 0%,rgba(255,172,64,.06) 50%,rgba(16,7,2,.32) 100%);}
   .ot5-motes{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
@@ -2124,11 +2196,11 @@ internal sealed class OverlayServer : IDisposable
   .ot5-motes i:nth-child(5){left:65%;animation-duration:11.5s;animation-delay:-5s;width:3.5px;height:3.5px;}
   .ot5-motes i:nth-child(6){left:74%;animation-duration:14s;animation-delay:-8s;width:4px;height:4px;opacity:.45;}
   @keyframes ot5Mote{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.78;}80%{opacity:.36;}100%{transform:translateY(-64vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:28px;top:52px;bottom:52px;width:22.8%;max-width:390px;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=24') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
-  .ot5-scroll-inner{position:absolute;left:15.5%;right:15.5%;top:12%;bottom:11.5%;display:flex;flex-direction:column;overflow:hidden;}
-  .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:10px;padding-right:48px;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
+  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=25') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
+  .ot5-scroll-inner{position:absolute;left:15%;right:15%;top:21.8%;bottom:9%;display:flex;flex-direction:column;overflow:hidden;}
+  .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:8px;padding-right:0;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
-  .ot5-dm-row{flex-shrink:0;font-size:14.5px;line-height:1.48;color:#301b0e;padding:7px 10px;border-radius:5px;background:rgba(120,66,18,.08);border-left:2.5px solid rgba(138,34,20,.52);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .ot5-dm-row{flex-shrink:0;font-size:14.5px;line-height:1.48;color:#301b0e;padding:0 10px;border-top:7px solid transparent;border-bottom:7px solid transparent;border-radius:5px;background:rgba(120,66,18,.08);border-left:2.5px solid rgba(138,34,20,.52);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot5-dm-row b{color:#7c2314;font-weight:700;margin-right:6px;}
   .ot5-plaque{position:absolute;left:50%;top:40px;transform:translateX(-50%);width:41.5%;max-width:660px;max-height:calc(100vh - 615px);z-index:3;box-sizing:border-box;padding:24px 34px 20px;text-align:center;border-radius:14px;background:linear-gradient(160deg,rgba(26,13,7,.76) 0%,rgba(16,9,6,.72) 100%);backdrop-filter:blur(10px);border:1.5px solid rgba(217,169,89,.68);box-shadow:0 24px 58px rgba(0,0,0,.62),0 0 42px rgba(245,148,38,.18),inset 0 0 0 4px rgba(18,10,5,.56),inset 0 0 0 5px rgba(251,191,36,.32);overflow:hidden;}
   .ot5-kicker{font-family:""Georgia"",""Songti SC"",serif;font-size:12px;letter-spacing:3.2px;color:#fcd34d;text-shadow:0 2px 10px rgba(0,0,0,.8);}
@@ -2173,6 +2245,12 @@ internal sealed class OverlayServer : IDisposable
   .ot5-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot5-qrow small{color:rgba(253,224,171,.66);flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
    #o2QList{max-height:20vh;overflow:hidden;}
+   /* 自定义亮背景下的可读性增强（仅 has-custom-bg 生效，不影响默认美术底通透感） */
+   #outroOverlay.has-custom-bg[data-ostyle=""0""] #outroBgScrim{background:radial-gradient(circle at 50% 45%,rgba(8,12,24,.62),rgba(5,8,16,.78));}
+   #outroOverlay.has-custom-bg[data-ostyle=""0""] .outro-center.apple-glass{background:rgba(12,18,32,.62);}
+   #outroOverlay.has-custom-bg[data-ostyle=""1""] .ot1-vignette{background:radial-gradient(ellipse at 50% 48%,rgba(12,6,6,.66) 30%,rgba(8,3,3,.82) 100%);}
+   #outroOverlay.has-custom-bg[data-ostyle=""1""] .ot1-dm-row{padding:0 9px;border-radius:8px;background:rgba(14,6,6,.80);}
+
    /* 视口高度紧凑（如 1280×720） */
    @media (max-height:800px){
      .outro-grid{padding:24px 32px;gap:20px;}
@@ -2221,9 +2299,12 @@ internal sealed class OverlayServer : IDisposable
      .ot4-sticky{top:32px;right:32px;width:240px;padding:12px 14px;}
      .ot4-polaroid{bottom:30px;right:32px;width:220px;padding:10px 10px 12px;}
      .ot4-pcov{height:120px;}
-     .ot5-scroll-wrap{top:24px;bottom:24px;left:20px;width:22.8%;}
-     .ot5-shead{font-size:13.5px;padding-right:34px;}
-     .ot5-dm-row{font-size:12.5px;padding:5px 8px;}
+     .ot5-scroll-wrap{left:max(14px,1.25vw);top:50%;width:min(340px,28vw,calc(50vw - 36px - min(20.75vw,330px)),calc((100vh - 56px)*0.6407));}
+     .ot5-shead{font-size:13px;line-height:18px;padding-bottom:5px;padding-right:0;}
+     .ot5-dm-list{gap:4px;margin-top:8px;}
+     .ot5-dm-row{font-size:11.5px;line-height:15px;padding:0 8px;border-top:3px solid transparent;border-bottom:3px solid transparent;}
+     .ot5-mtag{font-size:10px;letter-spacing:.3px;}
+     .ot5-mtag>span{white-space:nowrap;}
      .ot5-plaque{top:20px;padding:16px 24px 14px;max-height:calc(100vh - 415px);}
      .ot5-title{font-size:clamp(22px,1.9vw,32px);margin-top:10px;}
      .ot5-msg{font-size:14px;line-height:1.5;max-height:calc(1.5em * 4);}
@@ -2484,7 +2565,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=24"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=25"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -2492,7 +2573,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=24"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=25"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -3602,7 +3683,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 24){
+      if(st.pageVersion !== 25){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -3850,7 +3931,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=24' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=25' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

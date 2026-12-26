@@ -506,6 +506,105 @@ namespace MusicToppin.Tests
                     try { if (File.Exists(vidFile)) File.Delete(vidFile); } catch { }
                 }
             }
+
+            TestOutroCssAndHttpFixes();
+        }
+
+        private static string FirstCssRule(string page, string selectorWithBrace)
+        {
+            var idx = page.IndexOf(selectorWithBrace, StringComparison.Ordinal);
+            if (idx < 0) return "";
+            var end = page.IndexOf('}', idx);
+            return end > idx ? page.Substring(idx, end - idx) : "";
+        }
+
+        private static void TestOutroCssAndHttpFixes()
+        {
+            var oh = OverlayServer.PageHtml;
+            var r5 = FirstCssRule(oh, ".ot5-dm-row{");
+            TestRun.Check(r5.Contains("padding:0 10px") && r5.Contains("border-top:7px solid transparent") && r5.Contains("border-bottom:7px solid transparent") &&
+                          !r5.Contains("padding:7px 10px") && r5.Contains("border-left:2.5px solid"),
+                "outro css: 风格5弹幕行垂直透明 border 替代 padding 且保留左侧酒红描边");
+            var r3 = FirstCssRule(oh, ".ot3-dm-row{");
+            TestRun.Check(r3.Contains("padding:0 11px") && r3.Contains("border-bottom:7px solid transparent"), "outro css: 风格3弹幕行垂直透明 border 防露字");
+            var r4 = FirstCssRule(oh, ".ot4-note{");
+            TestRun.Check(r4.Contains("border-bottom:11px solid transparent") && r4.Contains("box-shadow") && r4.Contains("255,255,255,.9"), "outro css: 明信片弹幕防露字且保留白色描边视觉");
+
+            var rw = FirstCssRule(oh, ".ot5-scroll-wrap{");
+            TestRun.Check(rw.Contains("aspect-ratio:551 / 860") && FirstCssRule(oh, ".ot5-scroll-inner{").Contains("top:21.8%"),
+                "outro css: 羊皮卷按 551:860 原比例显示不拉伸火漆印，内容区位于火漆印下方安全区");
+            TestRun.Check(oh.Contains(".ot1-closed-glow::before") && oh.Contains(".ot1-closed-glow::after") &&
+                          oh.Contains("#outroOverlay[data-curtain=\"closed\"] .ot1-curtain-l{transform:translateX(12%);}"),
+                "outro css: 闭合幕布无缝绒布层就位且帘体 transform 过渡几何保持不变");
+            TestRun.Check(oh.Contains("#outroOverlay.has-custom-bg[data-ostyle=\"1\"] .ot1-vignette") &&
+                          oh.Contains("#outroOverlay.has-custom-bg[data-ostyle=\"1\"] .ot1-dm-row") &&
+                          oh.Contains("#outroOverlay.has-custom-bg[data-ostyle=\"0\"] #outroBgScrim"),
+                "outro css: 自定义亮背景下风格 1/0 压暗与弹幕胶囊对比度规则齐全");
+            TestRun.Check(oh.Contains(".ot5-mtag{font-size:10px;letter-spacing:.3px;}") && oh.Contains(".ot5-mtag>span{white-space:nowrap;}"),
+                "outro css: 720p 留音匣标题紧凑字距防孤字换行");
+
+            TestRun.Check(OverlayState.PageVersion == 25 && !oh.Contains("?v=24") && !oh.Contains("?v=24") &&
+                          oh.Contains("/assets/outro/theater-curtain.jpg?v=25") && oh.Contains("/assets/outro/hearth-parchment.png?v=25"),
+                "outro pageVersion: 已升至 25 且美术与接口缓存参数同步无旧 v=24 残留");
+            TestRun.Check(OverlayServer.OutroAssetPath(" theater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg ") == null &&
+                          OverlayServer.OutroAssetPath("\ttheater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg\t") == null &&
+                          OverlayServer.OutroAssetPath("theater-bg.jpg") != null,
+                "outro path: 首尾空白/TAB 文件名拒绝不 Trim 规范化");
+
+            var cacheField = typeof(OverlayServer).GetField("AssetCache", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            var cacheDict = cacheField != null ? cacheField.GetValue(null) as System.Collections.IDictionary : null;
+            var probeKey = "zz-probe-cachekey-9f3a1c71.png";
+            var caseInsensitive = false;
+            if (cacheDict != null)
+            {
+                try
+                {
+                    cacheDict.Remove(probeKey);
+                    cacheDict.Add(probeKey, new byte[1]);
+                    caseInsensitive = cacheDict.Contains(probeKey.ToUpperInvariant()) && !cacheDict.Contains("zz-other-key-77.png");
+                }
+                catch { }
+                finally { try { cacheDict.Remove(probeKey); } catch { } }
+            }
+            TestRun.Check(caseInsensitive,
+                "outro AssetCache: 缓存键大小写不敏感（公开 IDictionary 探针验证后已清理探针键）");
+
+            using (var ov2 = new OverlayServer(() => new OverlayState()))
+            {
+                TestRun.Check(ov2.Start(FindFreeLoopbackPort()), "outro http: 随机回环端口启动成功");
+                var port = ov2.Port;
+                int st;
+                string hText;
+                byte[] body;
+
+                RawHttpBytes(port, "GET /assets/outro/theater-bg.jpg HTTP/1.1\r\nHost: \r\nConnection: close\r\n\r\n", out st, out hText, out body);
+                TestRun.Check(st == 403, "outro http: 空 Host 请求 /assets/outro 返回 403");
+                RawHttpBytes(port, "GET /assets/outro/theater-bg.jpg HTTP/1.1\r\nConnection: close\r\n\r\n", out st, out hText, out body);
+                TestRun.Check(st == 403, "outro http: 省略 Host 请求 /assets/outro 返回 403");
+                RawHttpBytes(port, "GET /assets/outro/\ttheater-bg.jpg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out st, out hText, out body);
+                TestRun.Check(st == 404, "outro http: 文件名含首尾 TAB 返回 404");
+                RawHttpBytes(port, "GET /assets/outro/definitely-missing-xyz.jpg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nConnection: close\r\n\r\n", out st, out hText, out body);
+                TestRun.Check(st == 404 && hText.IndexOf("X-Content-Type-Options: nosniff", StringComparison.OrdinalIgnoreCase) >= 0 && hText.IndexOf("no-store", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "outro http: 不存在资源干净 404 + nosniff + no-store");
+
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                RawHttpBytes(port, "POST /assets/outro/theater-bg.jpg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello-world", out st, out hText, out body);
+                var postMs = sw.ElapsedMilliseconds;
+                TestRun.Check(st == 405 && postMs < 2000, "outro http: POST 携带 11B body 单次写入立即回 405（不卡读超时）");
+
+                sw.Restart();
+                RawHttpBytes(port, "PUT /assets/outro/theater-bg.jpg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello-world", out st, out hText, out body);
+                var putMs = sw.ElapsedMilliseconds;
+                TestRun.Check(st == 405 && putMs < 2000, "outro http: PUT 携带 11B body 单次写入立即回 405");
+
+                sw.Restart();
+                RawHttpBytes(port, "GET /assets/outro/theater-bg.jpg HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nContent-Length: 5\r\nConnection: close\r\n\r\n12345", out st, out hText, out body);
+                var getMs = sw.ElapsedMilliseconds;
+                TestRun.Check((st == 200 || st == 404) && getMs < 2000, "outro http: GET 携带 5B body 及时返回干净 HTTP 状态");
+
+                RawHttpBytes(port, "GET /state HTTP/1.1\r\nConnection: close\r\n\r\n", out st, out hText, out body);
+                TestRun.Check(st == 200, "outro http: 非 /assets/outro 路由无 Host HTTP/1.0 兼容保持 200");
+            }
         }
 
 

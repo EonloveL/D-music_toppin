@@ -96,7 +96,11 @@ internal sealed class OutroSettingsForm : Form
             _curtainClosed = !_curtainClosed;
             _curtainBtn.Text = _curtainClosed ? "拉开幕布" : "合上幕布";
             _onToggleCurtain?.Invoke(_curtainClosed);
-            SetFeedback(_curtainClosed ? "影院幕布已合上（平滑过渡动画）" : "影院幕布已拉开", UiTheme.TextSecondary);
+            var activeNow = false;
+            try { activeNow = _isOutroActive != null && _isOutroActive(); } catch { }
+            SetFeedback(_curtainClosed
+                ? (activeNow ? "影院幕布已合上（平滑过渡动画）" : "影院幕布已设为合上，开启「复古影院」下播画面后生效")
+                : (activeNow ? "影院幕布已拉开" : "影院幕布已设为拉开，开启「复古影院」下播画面后生效"), UiTheme.TextSecondary);
         };
         _styleCombo.SelectedIndexChanged += (_, _) =>
         {

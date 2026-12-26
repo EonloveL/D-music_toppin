@@ -84,18 +84,38 @@ internal sealed class RequestHistoryForm : Form
         };
         _onlyBlacklistedCheck.CheckedChanged += (_, _) => Reload();
 
+        var filterCardGuard = new bool[1];
         void LayoutFilterCard()
         {
+            if (filterCardGuard[0]) return;
             var cw = filterCard.ClientSize.Width;
             if (cw <= 0) return;
-            var chkW = Math.Max(90, _onlyBlacklistedCheck.PreferredSize.Width);
-            _onlyBlacklistedCheck.Left = Math.Max(220, cw - chkW - 16);
-            _onlyBlacklistedCheck.Top = 31 + Math.Max(0, (32 - _onlyBlacklistedCheck.PreferredSize.Height) / 2);
-            clearFilterBtn.Left = Math.Max(150, _onlyBlacklistedCheck.Left - clearFilterBtn.Width - 14);
-            clearFilterBtn.Top = 31;
-            searchHost.Width = Math.Max(120, clearFilterBtn.Left - searchHost.Left - 8);
+            filterCardGuard[0] = true;
+            try
+            {
+                filterCard.SuspendLayout();
+                var chkW = Math.Max(80, _onlyBlacklistedCheck.PreferredSize.Width);
+                var chkLeft = cw - chkW - 14;
+                var clearLeft = chkLeft - clearFilterBtn.Width - 10;
+                if (clearLeft < searchHost.Left + 100)
+                {
+                    clearLeft = searchHost.Left + 100;
+                    chkLeft = Math.Min(cw - chkW - 4, clearLeft + clearFilterBtn.Width + 10);
+                }
+                if (_onlyBlacklistedCheck.Left != chkLeft) _onlyBlacklistedCheck.Left = chkLeft;
+                if (clearFilterBtn.Left != clearLeft) clearFilterBtn.Left = clearLeft;
+                var searchW = Math.Max(80, clearFilterBtn.Left - searchHost.Left - 8);
+                if (searchHost.Width != searchW) searchHost.Width = searchW;
+            }
+            finally
+            {
+                filterCard.ResumeLayout(false);
+                filterCardGuard[0] = false;
+            }
         }
         filterCard.Resize += (_, _) => LayoutFilterCard();
+        filterCard.ClientSizeChanged += (_, _) => LayoutFilterCard();
+        filterCard.Layout += (_, _) => LayoutFilterCard();
         filterCard.HandleCreated += (_, _) => LayoutFilterCard();
         filterCard.Controls.AddRange(new Control[] { searchHost, clearFilterBtn, _onlyBlacklistedCheck });
         LayoutFilterCard();
@@ -208,17 +228,36 @@ internal sealed class RequestHistoryForm : Form
         closeBtn.Dock = DockStyle.Right;
         CancelButton = closeBtn;
 
+        var bottomBarGuard = new bool[1];
         void LayoutBottomBar()
         {
+            if (bottomBarGuard[0]) return;
             var avail = bottom.ClientSize.Width - bottom.Padding.Horizontal;
-            var maxLeftW = Math.Max(120, avail - closeBtn.Width - closeBtn.Margin.Horizontal - 10);
-            if (leftBar.Width != maxLeftW) leftBar.Width = maxLeftW;
+            if (avail <= 0) return;
+            bottomBarGuard[0] = true;
+            try
+            {
+                bottom.SuspendLayout();
+                var maxLeftW = Math.Max(120, avail - closeBtn.Width - closeBtn.Margin.Horizontal - 8);
+                if (leftBar.Width != maxLeftW) leftBar.Width = maxLeftW;
+            }
+            finally
+            {
+                bottom.ResumeLayout(false);
+                bottomBarGuard[0] = false;
+            }
         }
         bottom.Resize += (_, _) => LayoutBottomBar();
+        bottom.ClientSizeChanged += (_, _) => LayoutBottomBar();
+        bottom.Layout += (_, _) => LayoutBottomBar();
         bottom.HandleCreated += (_, _) => LayoutBottomBar();
         bottom.Controls.Add(leftBar);
         bottom.Controls.Add(closeBtn);
         LayoutBottomBar();
+
+        Layout += (_, _) => { LayoutBottomBar(); LayoutFilterCard(); };
+        SizeChanged += (_, _) => { LayoutBottomBar(); LayoutFilterCard(); };
+        Shown += (_, _) => { LayoutBottomBar(); LayoutFilterCard(); };
 
         Controls.Add(listWrap);
         Controls.Add(_statusLabel);
