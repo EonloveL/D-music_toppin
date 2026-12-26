@@ -36,7 +36,7 @@ signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a build\M
 
 ### 2. 版本号与更新日志
 
-已补 `src/MusicToppin/VersionInfo.cs`（当前 `AssemblyVersion 1.12.5.0`），安装器常量同步为 `1.12.5`。
+已补 `src/MusicToppin/VersionInfo.cs`（当前 `AssemblyVersion 1.12.6.0`），安装器常量同步为 `1.12.6`。
 每次发版改这几处：`src/MusicToppin/VersionInfo.cs`、`installer/Installer.cs` 的 `Version`、`CHANGELOG.md`（`MusicToppin.csproj` 仅历史兼容，顺手同步即可）。
 
 ### 3. 杀软白名单（决定"装完还能不能跑"）
@@ -125,8 +125,8 @@ signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /a build\M
    - 歌词样式与队列：托盘「样式 → 歌词样式…」调字号/宽度/圆角/动画；托盘「弹幕点歌 → 点歌队列 → 管理队列…」拖动排序。
 5. 签名 `MusicToppin.exe`（重新打包）→ 签名 `MusicToppin-Setup.exe`
 6. `Get-FileHash build\MusicToppin-Setup.exe -Algorithm SHA256`
-7. 在版本提交上打 tag（`git tag -a v1.12.5 -m "Music Toppin v1.12.5"`），推送 `main` 和 tag
-8. 生成并校验手册与离线文档包：更新 `docs/manual/build_manual.py`（VERSION、文案，体积与页面版本自动/常量同步，按需更新截图）→ 运行生成 DOCX，用 Word COM `ExportAsFixedFormat` 导出同名 PDF → PyMuPDF 检查页数与无空白页 → 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\docs\manual\build_release_docs.ps1`（生成 `build\release-docs\` 下的 `manual-v{版本}.pdf`、`manual-v{版本}.docx`、`MusicToppin-Docs-v{版本}.zip`，并输出各文件 SHA256）
+7. 在版本提交上打 tag（`git tag -a v1.12.6 -m "Music Toppin v1.12.6"`），推送 `main` 和 tag
+8. 生成并校验手册与离线文档包：更新 `docs/manual/build_manual.py`（VERSION、文案，体积与页面版本自动/常量同步，按需更新截图）→ 运行生成 DOCX，用 Word COM `SaveAs2`（输出到 ASCII 临时路径、保持真实 `LOCALAPPDATA` 以免 Office 缓存缺失卡死）导出同名 PDF → PyMuPDF 检查页数与无空白页 → 用 `pwsh -NoProfile -ExecutionPolicy Bypass -File .\docs\manual\build_release_docs.ps1 -Version <版本>`（脚本含 UTF-8 中文路径字面量，须用 PowerShell 7 `pwsh` 运行）（生成 `build\release-docs\` 下的 `manual-v{版本}.pdf`、`manual-v{版本}.docx`、`MusicToppin-Docs-v{版本}.zip`，并输出各文件 SHA256）
 9. GitHub Release：必须已发布（不能 draft / prerelease），确认成为 Latest、target `main`；**固定上传 4 个资产**：`MusicToppin-Setup.exe` + `manual-v{版本}.pdf`（图文手册）+ `manual-v{版本}.docx`（可编辑手册）+ `MusicToppin-Docs-v{版本}.zip`（README、CHANGELOG、`docs/` 公开使用文档（不含内部协作看板 `COLLAB.md`）与截图及手册的离线包）；正文附各资产 SHA256，并用 API 核对每个资产 `digest` 与本地 SHA256 一致
 10. 上传：落地页 + 蓝奏云 + GitHub Release（附 changelog 与 SHA256）
 11. 发公告（B 站动态 / QQ 群），配一段 30 秒「三步上屏」演示

@@ -621,7 +621,7 @@ internal sealed class RequestStatsLogStore
 
     private static bool AtomicReplaceFile(string tmpFullPath, string targetFullPath)
     {
-        // 首选 Win10+ NTFS POSIX 原子重命名（单次命名空间替换，无需先删除目标，不与只读读者冲突）
+        // 同卷原子替换优先 File.Replace/File.Move，瞬时冲突时回退 MoveFileEx 并做有界重试
         var fallbackStart = Environment.TickCount;
         while (true)
         {

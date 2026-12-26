@@ -44,8 +44,8 @@
 | `src/MusicToppin/Json.cs` | 零依赖只读 JSON（对象→Dictionary / 数组→List） |
 | `src/MusicToppin/TrayApp.cs` | 「弹幕点歌」菜单：连接/断开、队列状态、自动播放、放不了就跳下一首 |
 | `src/MusicToppin/Settings.cs` | `LiveRoomId`、`LiveAutoConnect`（记住直播间，启动自动重连） |
-| `tests/` | 1363 项纯 C# 单元测试（含时长上限与本地文件头时长、队列拒绝冷却回滚、热更新快照兼容、响度代理 Range/302/慢头/生命周期与路由纯函数、13 款样式契约等）；另有可选 Node 测试 `player-js-harness.js` + `run-player-js-tests.ps1` |
-| `src/MusicToppin/{PlayerPageServer,PlayerAudioPage,LocalAudioDuration,SongDurationLimit,HudStyleInfo,HudStylesRenderer}.cs` | v1.12.4 新增/重构核心：同源令牌代理（手动 302 补 Referer、4.5s 首字节预算）、双 `<audio>` 隔离播放器 HTML/JS 常量与路由纯函数、本地头时长、时长规则与历史两阶段预选/提交、13 款样式元数据与 5–12 GDI 绘制；v1.12.4 新增 GiftPriorityTracker（送礼资格场次 epoch/幂等退款）、VideoVolumePolicy（BV 独立音量/跟随语义）、OutroPolicy+OutroSettingsForm（下播感谢；v1.12.5 扩充 5 套风格、ComputeCardLayout DPI 纯布局、Range 流与 `/outro-video-error` 错误上报）、RequestHistory(Form)（点歌历史与一键黑名单）、WebView2Player 跨 100% 阈值换路保进度与 /video AudioContext 失活保护、QueuePersistence 11 段优先级快照 |
+| `tests/` | 1445 项纯 C# 单元测试（含时长上限与本地文件头时长、队列拒绝冷却回滚、热更新快照兼容、响度代理 Range/302/慢头/生命周期与路由纯函数、13 款样式契约、年度统计日志原子持久化/损坏保护/孤立代理往返/并发种子、统计口径与提示词防注入去完整 UID、CSV 公式边界、下播防露字与幕布/羊皮纸 CSS 断言、`/assets/outro` 服务端安全等）；另有可选 Node 测试 `player-js-harness.js` + `run-player-js-tests.ps1` |
+| `src/MusicToppin/{PlayerPageServer,PlayerAudioPage,LocalAudioDuration,SongDurationLimit,HudStyleInfo,HudStylesRenderer}.cs` | v1.12.4 新增/重构核心：同源令牌代理（手动 302 补 Referer、4.5s 首字节预算）、双 `<audio>` 隔离播放器 HTML/JS 常量与路由纯函数、本地头时长、时长规则与历史两阶段预选/提交、13 款样式元数据与 5–12 GDI 绘制；v1.12.4 新增 GiftPriorityTracker（送礼资格场次 epoch/幂等退款）、VideoVolumePolicy（BV 独立音量/跟随语义）、OutroPolicy+OutroSettingsForm（下播感谢；v1.12.5 扩充 5 套风格、ComputeCardLayout DPI 纯布局、Range 流与 `/outro-video-error` 错误上报；v1.12.6 扩至 6 套风格含冬日壁炉、幕布开关按钮与 叠层 `PageVersion` 25 与 `/assets/outro` 原子/安全分发 `/assets/outro`）、RequestHistory(Form)（点歌历史与一键黑名单）、RequestStatsLog / RequestStats / RequestStatsForm（v1.12.6 年度统计长期日志、原子防覆盖、成功起播口径、观众去重与诚实披露、AI 提示词与 CSV 导出窗）、WebView2Player 跨 100% 阈值换路保进度与 /video AudioContext 失活保护、QueuePersistence 11 段优先级快照 |
 
 行为要点：
 
