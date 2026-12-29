@@ -180,7 +180,7 @@ internal static class OutroPolicy
         }
     }
 
-    public const int OutroStyleCount = 6;
+    public const int OutroStyleCount = 8;
 
     public static int ClampOutroStyle(int style)
     {
@@ -196,6 +196,8 @@ internal static class OutroPolicy
             case 3: return "全画幅留白";
             case 4: return "日系明信片 / 拍立得";
             case 5: return "中古奇幻 · 冬日壁炉";
+            case 6: return "白大理石 · 鎏金浮雕";
+            case 7: return "赛博朋克 · 雨夜霓虹";
             default: return "苹果液态玻璃";
         }
     }

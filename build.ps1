@@ -161,14 +161,15 @@ $zip = [System.IO.Compression.ZipFile]::OpenRead($payload)
 try
 {
     $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
-    if (($names | Where-Object { $_ -like 'assets/outro/*' }).Count -lt 6)
+    if (($names | Where-Object { $_ -like 'assets/outro/*' }).Count -lt 10)
     {
-        throw 'payload.zip 缺少 assets/outro 写实美术资源（应至少包含 6 个文件）'
+        throw 'payload.zip 缺少 assets/outro 写实美术资源（应至少包含 10 个文件）'
     }
     foreach ($required in @('MusicToppin.exe', 'Uninstall.exe', 'BrotliSharpLib.dll',
                             'LICENSE', 'Microsoft.Web.WebView2.Core.dll',
                             'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll',
-                            'assets/outro/theater-curtain.jpg', 'assets/outro/hearth-fireplace.png'))
+                            'assets/outro/theater-curtain.jpg', 'assets/outro/hearth-fireplace.png',
+                            'assets/outro/marble-gold-bg.jpg', 'assets/outro/cyber-rain-bg.jpg'))
     {
         if ($names -notcontains $required)
         {
