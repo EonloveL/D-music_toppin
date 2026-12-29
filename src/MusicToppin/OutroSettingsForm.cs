@@ -104,7 +104,12 @@ internal sealed class OutroSettingsForm : Form
         };
         _styleCombo.SelectedIndexChanged += (_, _) =>
         {
-            _curtainBtn.Visible = _styleCombo.SelectedIndex == 1;
+            var isTheater = _styleCombo.SelectedIndex == 1;
+            _curtainBtn.Visible = isTheater;
+            if (OutroPolicy.ShouldClearCurtainFeedback(isTheater, _feedbackLabel != null ? _feedbackLabel.Text : null))
+            {
+                SetFeedback("", UiTheme.TextSecondary);
+            }
         };
 
         var bgLbl = new Label

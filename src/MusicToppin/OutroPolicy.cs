@@ -187,6 +187,13 @@ internal static class OutroPolicy
         return style >= 0 && style < OutroStyleCount ? style : 0;
     }
 
+    /// <summary>切离影院风格（非风格 1）时，仅当反馈文案为幕布专属提示才清空，避免覆盖正常保存反馈。</summary>
+    public static bool ShouldClearCurtainFeedback(bool isTheater, string feedbackText)
+    {
+        return !isTheater && !string.IsNullOrEmpty(feedbackText) &&
+               feedbackText.IndexOf("幕布", System.StringComparison.Ordinal) >= 0;
+    }
+
     public static string OutroStyleLabel(int style)
     {
         switch (style)

@@ -127,10 +127,38 @@ $themeOut = Join-Path $appOut 'assets\themes'
 New-Item -ItemType Directory -Force -Path $themeOut | Out-Null
 Copy-Item (Join-Path $root 'src\MusicToppin\Assets\themes\*.png') $themeOut -Force
 
-# 下播感谢模式写实美术资源放安装目录 assets/outro
+# 下播感谢模式写实美术资源放安装目录 assets/outro（精确 19 项白名单复制与魔数校验，杜绝混入杂项文件）
+$requiredOutro = @(
+    'assets/outro/theater-bg.jpg', 'assets/outro/theater-curtain.jpg',
+    'assets/outro/hearth-cabin-bg.jpg', 'assets/outro/hearth-fireplace.png',
+    'assets/outro/hearth-parchment.png', 'assets/outro/hearth-musicbox.jpg',
+    'assets/outro/marble-gold-bg.jpg', 'assets/outro/marble-relief-disc.jpg',
+    'assets/outro/cyber-rain-bg.jpg', 'assets/outro/cyber-deck-stage.jpg',
+    'assets/outro/summer-engawa-bg.jpg', 'assets/outro/summer-mint-radio.jpg',
+    'assets/outro/catcafe-bg.jpg', 'assets/outro/cat-orange.png',
+    'assets/outro/cat-ragdoll.png', 'assets/outro/cat-calico.png',
+    'assets/outro/cat-siamese.png', 'assets/outro/cat-british.png',
+    'assets/outro/cat-tuxedo.png'
+)
+$outroSrcDir = Join-Path $root 'src\MusicToppin\Assets\outro'
+$expectedBaseNames = @($requiredOutro | ForEach-Object { [System.IO.Path]::GetFileName($_) })
+$actualSrcFiles = @(Get-ChildItem $outroSrcDir -File)
+$actualBaseNames = @($actualSrcFiles | ForEach-Object { $_.Name })
+if ($actualSrcFiles.Count -ne 19 -or @(Compare-Object $expectedBaseNames $actualBaseNames -CaseSensitive).Count -ne 0) {
+    throw ("src Assets/outro 文件集合必须与预期 19 项完全一致，实际发现 " + ($actualBaseNames -join ', '))
+}
 $outroAssetOut = Join-Path $appOut 'assets\outro'
 New-Item -ItemType Directory -Force -Path $outroAssetOut | Out-Null
-Copy-Item (Join-Path $root 'src\MusicToppin\Assets\outro\*') $outroAssetOut -Force
+foreach ($rel in $requiredOutro) {
+    $leaf = [System.IO.Path]::GetFileName($rel)
+    $srcFile = Join-Path $outroSrcDir $leaf
+    if (-not (Test-Path $srcFile) -or (Get-Item $srcFile).Length -le 8) { throw "缺少有效下播美术文件 $srcFile" }
+    $bytes = [System.IO.File]::ReadAllBytes($srcFile)
+    $isJpg = ($leaf.ToLowerInvariant().EndsWith('.jpg')) -and ($bytes[0] -eq 0xFF) -and ($bytes[1] -eq 0xD8)
+    $isPng = ($leaf.ToLowerInvariant().EndsWith('.png')) -and ($bytes[0] -eq 0x89) -and ($bytes[1] -eq 0x50) -and ($bytes[2] -eq 0x4E) -and ($bytes[3] -eq 0x47)
+    if (-not ($isJpg -or $isPng)) { throw "下播美术文件魔数与扩展名不符: $leaf" }
+    Copy-Item $srcFile (Join-Path $outroAssetOut $leaf) -Force
+}
 
 # 许可证随安装包一起分发
 Copy-Item (Join-Path $root 'LICENSE') $appOut -Force
@@ -161,18 +189,13 @@ $zip = [System.IO.Compression.ZipFile]::OpenRead($payload)
 try
 {
     $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
-    if (($names | Where-Object { $_ -like 'assets/outro/*' }).Count -lt 19)
-    {
-        throw 'payload.zip 缺少 assets/outro 写实美术资源（应至少包含 19 个文件）'
+    $outroZipFiles = @($names | Where-Object { $_ -like 'assets/outro/*' -and -not $_.EndsWith('/') })
+    if ($outroZipFiles.Count -ne 19 -or @(Compare-Object ($requiredOutro | Sort-Object) ($outroZipFiles | Sort-Object) -CaseSensitive).Count -ne 0) {
+        throw ("payload.zip 的 assets/outro 文件集合必须精确等于 19 项白名单，实际为: " + ($outroZipFiles -join ', '))
     }
     foreach ($required in @('MusicToppin.exe', 'Uninstall.exe', 'BrotliSharpLib.dll',
                             'LICENSE', 'Microsoft.Web.WebView2.Core.dll',
-                            'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll',
-                            'assets/outro/theater-curtain.jpg', 'assets/outro/hearth-fireplace.png',
-                            'assets/outro/marble-gold-bg.jpg', 'assets/outro/cyber-rain-bg.jpg',
-                            'assets/outro/summer-engawa-bg.jpg', 'assets/outro/summer-mint-radio.jpg',
-                            'assets/outro/catcafe-bg.jpg', 'assets/outro/cat-orange.png',
-                            'assets/outro/cat-calico.png', 'assets/outro/cat-british.png'))
+                            'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'))
     {
         if ($names -notcontains $required)
         {

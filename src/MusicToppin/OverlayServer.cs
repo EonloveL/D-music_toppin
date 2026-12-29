@@ -94,7 +94,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 29;
+    public const int PageVersion = 30;
 
     /// <summary>桌面 HUD 归一化位置（0..1，按工作区可移动范围映射）；大画布浏览器源同步定位用，样式 3（守望先锋）始终关闭。</summary>
     public bool HudPosSync;
@@ -2073,19 +2073,19 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=29') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=29') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=30') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r::before{transform:scaleX(-1);}
   .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:#2b060b;transition:opacity 1.2s ease;}
-  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=29');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
+  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=30');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
   .ot1-closed-glow::before{left:0;}
   .ot1-closed-glow::after{right:0;transform:scaleX(-1);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
@@ -2212,7 +2212,7 @@ internal sealed class OverlayServer : IDisposable
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
   /* ---- 样式 5：中古奇幻 · 冬日壁炉（近景暖光红砖石墙烟囱 + 红砖 D&D 壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=29') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
   .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,154,42,.36) 0%,rgba(186,68,14,.18) 42%,rgba(28,12,5,.26) 74%,rgba(14,6,2,.54) 100%),linear-gradient(180deg,rgba(20,9,4,.30) 0%,rgba(255,172,64,.06) 50%,rgba(16,7,2,.32) 100%);}
   .ot5-motes{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
@@ -2224,7 +2224,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-motes i:nth-child(5){left:65%;animation-duration:11.5s;animation-delay:-5s;width:3.5px;height:3.5px;}
   .ot5-motes i:nth-child(6){left:74%;animation-duration:14s;animation-delay:-8s;width:4px;height:4px;opacity:.45;}
   @keyframes ot5Mote{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.78;}80%{opacity:.36;}100%{transform:translateY(-64vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=29') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
+  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=30') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
   .ot5-scroll-inner{position:absolute;left:15%;right:15%;top:21.8%;bottom:9%;display:flex;flex-direction:column;overflow:hidden;}
   .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:8px;padding-right:0;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
@@ -2273,7 +2273,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot5-qrow small{color:rgba(253,224,171,.66);flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 6：白大理石 · 鎏金浮雕（卡拉卡塔暖白大理石 + 24K 鎏金脉络 + 阳雕金字 / 阴刻石雕） ---- */
-  .ot6-default-bg{position:absolute;inset:0;background:url('/assets/outro/marble-gold-bg.jpg?v=29') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot6-default-bg{position:absolute;inset:0;background:url('/assets/outro/marble-gold-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot6-default-bg{opacity:0;}
   .ot6-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(255,252,245,.14) 0%,rgba(232,222,204,.16) 58%,rgba(128,108,78,.28) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""6""] .ot6-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(24,20,16,.28) 0%,rgba(18,14,10,.52) 100%);}
@@ -2290,12 +2290,12 @@ internal sealed class OverlayServer : IDisposable
   .ot6-dm-panel{left:36px;top:64px;bottom:64px;width:23.5%;max-width:410px;padding:24px 22px;display:flex;flex-direction:column;overflow:hidden;}
   .ot6-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:14px;font-weight:700;letter-spacing:2px;color:#8c6420;text-shadow:0 1px 0 rgba(255,255,255,.92);padding-bottom:10px;border-bottom:1px solid rgba(196,154,68,.40);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
   .ot6-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:14px;}
-  .ot6-dm-row{flex-shrink:0;padding:8px 12px;border-radius:8px;background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(241,234,221,.76));border-left:2.5px solid #c89b3c;box-shadow:0 2px 6px rgba(92,70,36,.10),inset 0 1px 0 rgba(255,255,255,.94);font-size:14px;line-height:1.48;color:#3d2f1e;text-shadow:0 1px 0 rgba(255,255,255,.85);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .ot6-dm-row{flex-shrink:0;padding:8px 12px 0 12px;border-bottom:8px solid transparent;border-radius:8px;background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(241,234,221,.76));border-left:2.5px solid #c89b3c;box-shadow:0 2px 6px rgba(92,70,36,.10),inset 0 1px 0 rgba(255,255,255,.94);font-size:14px;line-height:1.48;color:#3d2f1e;text-shadow:0 1px 0 rgba(255,255,255,.85);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot6-dm-row b{color:#9a6b1e;font-weight:700;margin-right:6px;}
   .ot6-center{left:50%;top:50%;transform:translate(-50%,-50%);width:41.5%;max-width:740px;max-height:82vh;padding:42px 50px 36px;text-align:center;overflow:hidden;}
   .ot6-crest{width:176px;height:30px;margin:0 auto 10px;display:block;filter:drop-shadow(0 1px 0 rgba(255,255,255,.95)) drop-shadow(0 2px 3px rgba(110,80,28,.28));}
   .ot6-kicker{font-family:""Georgia"",""Songti SC"",serif;font-size:12px;font-weight:700;letter-spacing:3.6px;color:#9a7128;text-shadow:0 1px 0 rgba(255,255,255,.94);}
-  .ot6-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(30px,2.75vw,52px);font-weight:700;line-height:1.26;letter-spacing:2px;margin-top:16px;background:linear-gradient(180deg,#e4c167 0%,#b8862b 44%,#7d5414 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 0 rgba(255,255,255,.95)) drop-shadow(0 3px 5px rgba(78,54,18,.28));display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word;}
+  .ot6-title{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:clamp(28px,2.5vw,50px);font-weight:700;line-height:1.26;letter-spacing:1px;margin-top:16px;background:linear-gradient(180deg,#d6b04c 0%,#b8862b 44%,#7d5414 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 0 rgba(255,255,255,.95)) drop-shadow(0 3px 5px rgba(78,54,18,.28));display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word;}
   .ot6-rule{width:158px;height:1.5px;margin:20px auto;background:linear-gradient(90deg,transparent,#c89b3c,#f0d48a,#c89b3c,transparent);position:relative;}
   .ot6-rule::after{content:"""";position:absolute;left:50%;top:50%;width:8px;height:8px;transform:translate(-50%,-50%) rotate(45deg);background:linear-gradient(135deg,#f6df98,#b8862b);box-shadow:0 1px 0 rgba(255,255,255,.9),0 1px 3px rgba(78,54,18,.32);}
   .ot6-msg{font-family:""Songti SC"",""Microsoft YaHei UI"",serif;font-size:clamp(16px,1.18vw,22px);line-height:1.72;max-height:calc(1.72em * 5);overflow:hidden;color:#4a3925;white-space:pre-wrap;text-shadow:0 1px 0 rgba(255,255,255,.92),0 -0.6px 0 rgba(62,44,22,.16);word-break:break-word;}
@@ -2323,13 +2323,17 @@ internal sealed class OverlayServer : IDisposable
   .ot6-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot6-qrow small{color:#8a7046;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 7：赛博朋克 · 雨夜霓虹（银翼杀手 2049 暖琥珀金 + 电光青雾雨高空落地窗 + 全息终端 HUD） ---- */
-  .ot7-default-bg{position:absolute;inset:0;background:url('/assets/outro/cyber-rain-bg.jpg?v=29') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot7-default-bg{position:absolute;inset:0;background:url('/assets/outro/cyber-rain-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot7-default-bg{opacity:0;}
   .ot7-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(8,18,28,.28) 0%,rgba(6,12,20,.56) 68%,rgba(3,6,12,.76) 100%),linear-gradient(180deg,rgba(4,10,18,.42) 0%,rgba(245,158,11,.05) 48%,rgba(3,8,16,.54) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""7""] .ot7-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(5,12,22,.62) 0%,rgba(4,8,16,.80) 100%);}
   /* 雨夜高楼动态闪烁光效（按 cyber-rain-bg.jpg 建筑坐标定位；自定义背景时自动隐藏） */
   .ot7-sky-lights{position:absolute;inset:0;z-index:2;pointer-events:none;mix-blend-mode:screen;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot7-sky-lights{opacity:0;}
+  #outroOverlay.has-custom-bg .ot7-rain{opacity:0;}
+  #outroOverlay.has-custom-bg .ot7-rain::before,#outroOverlay.has-custom-bg .ot7-rain::after{animation-play-state:paused;}
+  #outroOverlay.has-custom-bg .ot7-scan{opacity:0;}
+  #outroOverlay.has-custom-bg .ot8-bubbles{opacity:0;}
   .ot7-sky-lights i{position:absolute;display:block;border-radius:50%;pointer-events:none;}
   .ot7-sky-lights .l1{left:23.5%;top:59.5%;width:10%;height:2.8%;border-radius:40%;background:radial-gradient(ellipse at center,rgba(165,243,252,.95) 0%,rgba(34,211,238,.58) 38%,transparent 76%);filter:blur(4px);animation:ot7SkyFlicker 6.8s ease-in-out infinite;}
   .ot7-sky-lights .l2{left:41%;top:48%;width:22%;height:26%;background:radial-gradient(ellipse at center,rgba(253,230,138,.48) 0%,rgba(245,158,11,.24) 44%,transparent 74%);filter:blur(18px);animation:ot7SkyPulse 5.6s ease-in-out infinite;}
@@ -2344,8 +2348,12 @@ internal sealed class OverlayServer : IDisposable
   @keyframes ot7SkyFlicker{0%,19%,21%,53%,55%,84%,100%{opacity:.88;}20%{opacity:.34;}54%{opacity:.48;}85%{opacity:.30;}}
   @keyframes ot7Beacon{0%,100%{opacity:.22;transform:translate(-50%,-50%) scale(.8);}50%{opacity:1;transform:translate(-50%,-50%) scale(1.22);}}
   @keyframes ot7NeonFlicker{0%,52%,55%,84%,87%,100%{opacity:1;}53.5%{opacity:.78;}85.5%{opacity:.72;}}
-  .ot7-rain{position:absolute;inset:-20% -10%;z-index:2;pointer-events:none;background-image:repeating-linear-gradient(104deg,transparent 0 46px,rgba(125,211,252,.11) 46px 47.5px,transparent 47.5px 118px),repeating-linear-gradient(104deg,transparent 0 74px,rgba(253,230,138,.08) 74px 75px,transparent 75px 170px);background-size:280px 320px,360px 420px;animation:ot7Rain 1.55s linear infinite;opacity:.62;}
-  @keyframes ot7Rain{0%{background-position:0 0,0 0;}100%{background-position:-68px 320px,-88px 420px;}}
+  .ot7-rain{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;opacity:.62;transition:opacity .45s ease;}
+  .ot7-rain::before,.ot7-rain::after{content:"""";position:absolute;inset:-340px -100px;pointer-events:none;will-change:transform;}
+  .ot7-rain::before{background-image:repeating-linear-gradient(104deg,transparent 0 46px,rgba(125,211,252,.11) 46px 47.5px,transparent 47.5px 118px);background-size:280px 320px;animation:ot7RainA 1.55s linear infinite;}
+  .ot7-rain::after{background-image:repeating-linear-gradient(104deg,transparent 0 74px,rgba(253,230,138,.08) 74px 75px,transparent 75px 170px);background-size:360px 420px;animation:ot7RainB 1.55s linear infinite;}
+  @keyframes ot7RainA{0%{transform:translate3d(0,0,0);}100%{transform:translate3d(-68px,320px,0);}}
+  @keyframes ot7RainB{0%{transform:translate3d(0,0,0);}100%{transform:translate3d(-88px,420px,0);}}
   .ot7-drops{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;}
   .ot7-drops i{position:absolute;top:-40px;width:2.5px;height:28px;border-radius:99px;background:linear-gradient(180deg,transparent,rgba(103,232,249,.62),rgba(253,230,138,.50));filter:blur(.3px);animation:ot7Drop 7s linear infinite;}
   .ot7-drops i:nth-child(1){left:12%;animation-duration:6.8s;animation-delay:-1.2s;}
@@ -2365,7 +2373,7 @@ internal sealed class OverlayServer : IDisposable
   .ot7-led{width:7px;height:7px;border-radius:50%;background:#22d3ee;box-shadow:0 0 10px #22d3ee;display:inline-block;margin-right:7px;animation:ot7Blink 2s ease-in-out infinite;}
   @keyframes ot7Blink{0%,100%{opacity:1;}50%{opacity:.32;}}
   .ot7-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;margin-top:12px;}
-  .ot7-dm-row{flex-shrink:0;padding:8px 11px;border-radius:5px;background:linear-gradient(90deg,rgba(34,211,238,.12),rgba(15,23,42,.42));border-left:2px solid #fbbf24;font-size:13.5px;line-height:1.46;color:#f0f9ff;text-shadow:0 1px 6px rgba(0,0,0,.78);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .ot7-dm-row{flex-shrink:0;padding:8px 11px 0 11px;border-bottom:8px solid transparent;border-radius:5px;background:linear-gradient(90deg,rgba(34,211,238,.12),rgba(15,23,42,.42));border-left:2px solid #fbbf24;font-size:13.5px;line-height:1.46;color:#f0f9ff;text-shadow:0 1px 6px rgba(0,0,0,.78);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot7-dm-row b{color:#fcd34d;font-weight:700;margin-right:6px;}
   .ot7-center{left:50%;top:50%;transform:translate(-50%,-50%);width:41.5%;max-width:740px;max-height:80vh;padding:38px 46px 32px;text-align:center;overflow:hidden;}
   .ot7-tele{display:flex;justify-content:space-between;align-items:center;font-family:Consolas,monospace;font-size:11.5px;letter-spacing:1.8px;color:#ecfeff;text-shadow:0 0 4px rgba(34,211,238,.95),0 0 12px rgba(6,182,212,.68),0 0 22px rgba(8,145,178,.40);opacity:.94;padding-bottom:12px;border-bottom:1px dashed rgba(34,211,238,.36);}
@@ -2404,7 +2412,7 @@ internal sealed class OverlayServer : IDisposable
   .ot7-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot7-qrow small{color:#fcd34d;opacity:.82;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 8：夏日清凉午后（富士胶片写实海边檐廊摄影 + 风铃 + 波光 + 气泡 + 薄荷绿复古收音机） ---- */
-  .ot8-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/summer-engawa-bg.jpg?v=29') center/cover no-repeat;}
+  .ot8-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/summer-engawa-bg.jpg?v=30') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot8-default-bg{opacity:0;}
   .ot8-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(255,252,244,.04) 0%,rgba(190,234,244,.06) 55%,rgba(28,68,84,.16) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""8""] .ot8-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(18,52,66,.34) 0%,rgba(10,32,42,.56) 100%);}
@@ -2438,7 +2446,7 @@ internal sealed class OverlayServer : IDisposable
   .ot8-dm-panel{left:36px;top:64px;bottom:64px;width:23.5%;max-width:410px;padding:22px 20px;display:flex;flex-direction:column;overflow:hidden;}
   .ot8-head{font-family:""Microsoft YaHei UI"",""PingFang SC"",sans-serif;font-size:13.5px;font-weight:700;letter-spacing:1.2px;color:#1b6d75;padding-bottom:10px;border-bottom:1.5px dashed rgba(94,181,170,.48);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
   .ot8-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;margin-top:12px;}
-  .ot8-dm-row{flex-shrink:0;padding:8px 12px;border-radius:4px 12px 12px 4px;background:linear-gradient(90deg,rgba(227,248,242,.92),rgba(255,254,249,.92));border-left:3.5px solid #5bc0ab;box-shadow:0 3px 10px rgba(32,102,108,.10);font-size:13.5px;line-height:1.46;color:#214650;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .ot8-dm-row{flex-shrink:0;padding:8px 12px 0 12px;border-bottom:8px solid transparent;border-radius:4px 12px 12px 4px;background:linear-gradient(90deg,rgba(227,248,242,.92),rgba(255,254,249,.92));border-left:3.5px solid #5bc0ab;box-shadow:0 3px 10px rgba(32,102,108,.10);font-size:13.5px;line-height:1.46;color:#214650;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot8-dm-row b{color:#0d8b96;font-weight:700;margin-right:6px;}
   .ot8-center{left:50%;top:50%;transform:translate(-50%,-50%);width:40.5%;max-width:720px;max-height:80vh;padding:38px 46px 32px;text-align:center;overflow:hidden;}
   .ot8-leaf-tl,.ot8-leaf-br{position:absolute;width:96px;height:66px;pointer-events:none;opacity:.62;}
@@ -2448,10 +2456,10 @@ internal sealed class OverlayServer : IDisposable
   .ot8-title{font-family:""Songti SC"",""Microsoft YaHei UI"",serif;font-size:clamp(28px,2.6vw,48px);font-weight:700;line-height:1.28;letter-spacing:1.6px;margin-top:18px;color:#0f5866;text-shadow:0 1px 0 rgba(255,255,255,.95),0 4px 16px rgba(56,162,172,.18);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word;}
   .ot8-wave{width:172px;height:14px;margin:16px auto;display:block;}
   .ot8-msg{font-size:clamp(16px,1.15vw,21px);line-height:1.72;max-height:calc(1.72em * 5);overflow:hidden;color:#27505a;white-space:pre-wrap;word-break:break-word;}
-  .ot8-foot{margin-top:24px;padding-top:12px;border-top:1px dashed rgba(94,181,170,.42);font-size:12px;letter-spacing:1px;color:#3d7a82;display:flex;justify-content:space-between;gap:12px;}
+  .ot8-foot{margin-top:24px;padding-top:12px;border-top:1px dashed rgba(94,181,170,.42);font-size:12px;letter-spacing:1px;color:#2f6d75;display:flex;justify-content:space-between;gap:12px;}
   .ot8-right{position:absolute;right:36px;top:64px;bottom:64px;width:23.5%;max-width:410px;z-index:3;display:flex;flex-direction:column;justify-content:center;gap:18px;overflow:hidden;}
   .ot8-radio{position:relative;flex:0 0 auto;padding:18px 18px 18px;}
-  .ot8-rstage{position:relative;width:100%;aspect-ratio:16/9;margin:10px 0 12px;border-radius:12px;overflow:hidden;box-shadow:0 10px 22px rgba(24,84,96,.20);}
+  .ot8-rstage{position:relative;width:100%;aspect-ratio:16/9;margin:10px 0 12px;border-radius:12px;overflow:hidden;box-shadow:0 10px 22px rgba(24,84,96,.20);background:linear-gradient(160deg,#cdeee9,#f7f1dc);}
   .ot8-radio-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;}
   .ot8-rcov{position:absolute;left:26.8%;top:44.8%;width:15.2%;aspect-ratio:1/1;border-radius:6px;overflow:hidden;background:linear-gradient(135deg,#66c9c0,#9ce3d0 55%,#f7e58c);border:1px solid rgba(255,255,255,.78);box-shadow:0 2px 8px rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;z-index:2;}
   .ot8-rcov::before{content:""♪"";font-size:20px;color:rgba(255,255,255,.92);}
@@ -2460,7 +2468,7 @@ internal sealed class OverlayServer : IDisposable
   .ot8-req i{flex:1;height:100%;border-radius:2px;transform-origin:bottom;background:linear-gradient(180deg,#fde047 0%,#5eead4 62%,#38bdf8 100%);animation:ot7Bar 1.25s ease-in-out infinite;}
   .ot8-req i:nth-child(2){animation-delay:-.35s;}.ot8-req i:nth-child(3){animation-delay:-.68s;}.ot8-req i:nth-child(4){animation-delay:-.2s;}
   .ot8-song{font-size:18px;font-weight:700;color:#124d58;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .ot8-art{font-size:12.5px;color:#397b84;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ot8-art{font-size:12.5px;color:#2d6d76;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-lyr{font-size:13px;color:#0e877e;margin-top:7px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-bar{height:5px;border-radius:99px;background:rgba(72,168,162,.20);overflow:hidden;margin-top:10px;}
   .ot8-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#4ecdc4,#52b7e8,#f5d76e);}
@@ -2472,7 +2480,7 @@ internal sealed class OverlayServer : IDisposable
   .ot8-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-qrow small{color:#418288;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 6 品种水彩立绘轮动 + 手写小黑板 + 软木猫爪便签 + 猫耳唱机） ---- */
-  .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/catcafe-bg.jpg?v=29') center/cover no-repeat;}
+  .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/catcafe-bg.jpg?v=30') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot9-default-bg{opacity:0;}
   .ot9-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(255,222,164,.08) 0%,rgba(62,36,18,.12) 68%,rgba(34,18,8,.30) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""9""] .ot9-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(38,24,14,.38) 0%,rgba(24,14,8,.62) 100%);}
@@ -2495,12 +2503,12 @@ internal sealed class OverlayServer : IDisposable
   .ot9-cat-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;transform-origin:50% 92%;user-select:none;filter:sepia(.09) saturate(1.06) brightness(.97) contrast(1.02);}
   .ot9-spot.s0 .ot9-cat-img{filter:sepia(.10) saturate(1.04) brightness(.95) contrast(1.03) drop-shadow(0 -1px 3px rgba(255,244,205,.45));}
   .ot9-spot.s3 .ot9-cat-img{filter:sepia(.13) saturate(1.06) brightness(.94) contrast(1.03);}
-  .ot9-stage{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden;}
+  .ot9-stage{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;}
   .ot9-actor{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity;}
   .ot9-actor .ot9-cat-wrap{width:100%;height:100%;animation:none !important;transform-origin:50% 100%;}
   .ot9-actor .ot9-cat-img{animation:none !important;will-change:transform;}
   .ot9-actor .ot9-shadow{position:absolute;left:50%;bottom:3px;width:72%;height:15%;z-index:0;transform-origin:50% 50%;will-change:transform,opacity;}
-  .ot9-actor .ot9-cat-tag{position:absolute;left:50%;top:0;margin:0;z-index:2;pointer-events:none;will-change:transform;}
+  .ot9-actor .ot9-cat-tag{position:absolute;left:50%;bottom:calc(100% + 4px);top:auto;margin:0;z-index:3;pointer-events:none;transform:translateX(-50%);}
   .ot9-cat-tag{margin-top:2px;padding:2px 10px;border-radius:999px;background:rgba(255,246,228,.92);border:1px solid rgba(152,102,56,.42);color:#5a371b;font-size:11px;font-weight:700;letter-spacing:.4px;box-shadow:0 3px 8px rgba(42,22,8,.16);white-space:nowrap;}
   .ot9-cat-fx{position:absolute;right:4px;top:4px;z-index:2;font-size:15px;font-weight:800;color:#8a4b1f;text-shadow:0 0 6px #fffaf0,0 1px 0 #fffaf0;pointer-events:none;animation:ot9Fx 2.6s ease-in-out infinite;}
   @keyframes ot9Fx{0%,100%{opacity:.2;transform:translateY(4px) scale(.9);}50%{opacity:1;transform:translateY(-8px) scale(1.1);}}
@@ -2518,7 +2526,7 @@ internal sealed class OverlayServer : IDisposable
   .ot9-cork{position:absolute;left:34px;top:64px;bottom:64px;width:23.5%;max-width:410px;z-index:3;box-sizing:border-box;padding:20px 18px;border-radius:16px;background:radial-gradient(rgba(122,74,32,.22) 1.4px,transparent 1.8px) 0 0/16px 16px,radial-gradient(rgba(96,56,22,.16) 1.2px,transparent 1.6px) 8px 9px/21px 21px,linear-gradient(155deg,#d6a874 0%,#bf8d57 52%,#ad7a46 100%);border:10px solid #6e4526;box-shadow:0 22px 48px rgba(34,18,6,.42),inset 0 2px 14px rgba(56,30,10,.38);display:flex;flex-direction:column;overflow:hidden;}
   .ot9-chead{font-family:""Microsoft YaHei UI"",sans-serif;font-size:13.5px;font-weight:700;letter-spacing:1px;color:#fff7e8;text-shadow:0 1px 4px rgba(64,34,10,.55);padding-bottom:9px;border-bottom:1.5px dashed rgba(255,244,218,.45);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
   .ot9-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:11px;margin-top:14px;}
-  .ot9-dm-row{position:relative;flex-shrink:0;padding:11px 12px 9px 14px;border-radius:4px 10px 8px 6px;background:#fffaf0;box-shadow:0 4px 10px rgba(52,28,10,.26);font-size:13.5px;line-height:1.45;color:#4a2f1a;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+  .ot9-dm-row{position:relative;flex-shrink:0;padding:11px 12px 0 14px;border-bottom:9px solid transparent;border-radius:4px 10px 8px 6px;background:#fffaf0;box-shadow:0 4px 10px rgba(52,28,10,.26);font-size:13.5px;line-height:1.45;color:#4a2f1a;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot9-dm-row:nth-child(odd){background:#fff5e3;transform:rotate(-0.6deg);}
   .ot9-dm-row:nth-child(even){background:#f4fbf6;transform:rotate(0.5deg);}
   .ot9-dm-row::before{content:"""";position:absolute;left:50%;top:3px;width:8px;height:8px;border-radius:50%;transform:translateX(-50%);background:#ef6c6c;box-shadow:0 1px 2px rgba(0,0,0,.35);}
@@ -2532,6 +2540,8 @@ internal sealed class OverlayServer : IDisposable
   .ot9-paw-rule{margin:16px auto;font-size:14px;letter-spacing:10px;color:rgba(253,220,164,.78);}
   .ot9-msg{font-size:clamp(15.5px,1.12vw,20px);line-height:1.68;max-height:calc(1.68em * 5);overflow:hidden;color:rgba(255,248,232,.92);white-space:pre-wrap;word-break:break-word;}
   .ot9-foot{margin-top:20px;padding-top:12px;border-top:1px dashed rgba(255,244,218,.26);font-size:12px;letter-spacing:1px;color:rgba(253,224,171,.82);display:flex;justify-content:space-between;gap:12px;}
+  .ot9-foot span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .ot9-foot span:last-child{flex-shrink:0;white-space:nowrap;}
   /* 右：暖木猫耳复古唱机 + 打烊歌单木牌 */
   .ot9-right{position:absolute;right:34px;top:98px;bottom:52px;width:23.5%;max-width:410px;z-index:3;display:flex;flex-direction:column;justify-content:center;gap:18px;overflow:visible;}
   .ot9-player{position:relative;flex:0 0 auto;border-radius:18px;padding:18px 20px 18px;box-sizing:border-box;background:linear-gradient(155deg,#fff6e6 0%,#f5e4c8 100%);border:4px solid #7c4f2c;box-shadow:0 20px 44px rgba(38,20,8,.34),inset 0 1px 0 rgba(255,255,255,.85);color:#4a2f1a;}
@@ -2764,6 +2774,29 @@ internal sealed class OverlayServer : IDisposable
    #outroOverlay[data-compact=""2""] .ot9-chalk{padding:18px 22px 22px;}
    #outroOverlay[data-compact=""2""] .ot9-title{font-size:clamp(17px,1.3vw,22px);line-height:1.2;-webkit-line-clamp:3;margin-top:8px;}
    #outroOverlay[data-compact=""2""] .ot9-msg{font-size:clamp(12px,0.82vw,13.5px);line-height:1.42;max-height:calc(1.42em * 4);}
+   /* 封面小图仅加载成功 (.ok) 才显示，避免无封面或 404/坏字节时破图图标叠在 ♪/🐾 兜底上 */
+   .ot6-medallion img,.ot7-cov img,.ot8-rcov img,.ot9-dcov img{display:none;}
+   .ot6-medallion img.ok,.ot7-cov img.ok,.ot8-rcov img.ok,.ot9-dcov img.ok{display:block;}
+   /* 非推荐矮视口（<600px 高）优雅退化保护：不改 4 档推荐尺寸构图 */
+   @media (max-height:600px){
+     .ot9-chalk{padding:14px 20px 14px;max-height:78vh;top:47%;}
+     .ot9-title{margin-top:8px;font-size:20px;line-height:1.24;}
+     .ot9-paw-rule{margin:6px auto;}
+     .ot9-msg{font-size:13px;line-height:1.42;max-height:calc(1.42em * 3);}
+     .ot9-foot{margin-top:8px;padding-top:6px;font-size:10px;letter-spacing:.3px;gap:8px;}
+     .ot9-right{top:104px;bottom:16px;right:14px;gap:10px;justify-content:flex-start;}
+     .ot9-player{padding:10px 12px;}
+     .ot9-tt{height:74px;margin-bottom:6px;}
+     .ot9-disc{width:64px;height:64px;}.ot9-dcov{width:30px;height:30px;}
+     .ot9-ptag{margin-bottom:6px;}
+     .ot9-queue{padding:8px 12px;max-height:168px;}
+     .ot9-spot.s1{left:38%;bottom:8%;}
+     .ot9-spot.s2{left:62%;bottom:8%;}
+     .ot9-spot.s1 .ot9-cat-wrap,.ot9-spot.s2 .ot9-cat-wrap{width:92px;height:84px;}
+     .ot9-spot.s3 .ot9-cat-wrap{width:58px;height:54px;}
+     .ot9-spot.s3 .ot9-cat-tag{font-size:9px;padding:1px 6px;}
+     .ot8-chime{width:44px;z-index:2;}
+   }
    /* 大画布浏览器源同步桌面 HUD 拖动位置（显式开启；守望先锋样式 3 永不启用，默认全局关时仅 ?syncPos=1 单源开启） */
    body.hud-pos-sync #wrap.on{position:fixed;left:var(--hud-left,20px);top:var(--hud-top,20px);transition:left .18s ease-out,top .18s ease-out;}
    body.hud-pos-sync #vinyl.on{left:var(--hud-left,20px);top:var(--hud-top,20px);right:auto;bottom:auto;width:auto;height:auto;transition:left .18s ease-out,top .18s ease-out;}
@@ -2970,7 +3003,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=29"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=30"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -2978,7 +3011,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=29"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=30"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -3030,7 +3063,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot6-panel ot6-player"">
         <div class=""ot6-mtag""><span>✦ RELIEF DISC · 浮雕留声</span><span>FINALE</span></div>
         <div class=""ot6-disc-wrap"">
-          <img class=""ot6-disc-img"" src=""/assets/outro/marble-relief-disc.jpg?v=29"" alt="""" />
+          <img class=""ot6-disc-img"" src=""/assets/outro/marble-relief-disc.jpg?v=30"" alt="""" />
           <div class=""ot6-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
         <div class=""ot6-song js-osong"">当前没有播放</div>
@@ -3068,7 +3101,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot7-box ot7-deck"">
         <div class=""ot7-head""><span>// AUDIO_DECK</span><span>REEL-2049</span></div>
         <div class=""ot7-stage"">
-          <img class=""ot7-stage-bg"" src=""/assets/outro/cyber-deck-stage.jpg?v=29"" alt="""" />
+          <img class=""ot7-stage-bg"" src=""/assets/outro/cyber-deck-stage.jpg?v=30"" alt="""" />
           <div class=""ot7-stage-ov"">
             <div class=""ot7-cov""><img class=""js-ocov"" alt="""" /></div>
             <div class=""ot7-spec"" aria-hidden=""true""><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -3138,7 +3171,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot8-card ot8-radio"">
         <div class=""ot8-head""><span>MINT RADIO · 午后FM</span><span>CH 88.6</span></div>
         <div class=""ot8-rstage"">
-          <img class=""ot8-radio-bg"" src=""/assets/outro/summer-mint-radio.jpg?v=29"" alt="""" />
+          <img class=""ot8-radio-bg"" src=""/assets/outro/summer-mint-radio.jpg?v=30"" alt="""" />
           <div class=""ot8-rcov""><img class=""js-ocov"" alt="""" /></div>
           <div class=""ot8-req"" aria-hidden=""true""><i></i><i></i><i></i><i></i></div>
         </div>
@@ -3996,6 +4029,11 @@ internal sealed class OverlayServer : IDisposable
   }
 
   window.addEventListener('resize', function(){ if(lastHudSyncState) applyHudSyncPosition(lastHudSyncState); });
+  document.addEventListener('visibilitychange', function(){
+    if(!outroOverlay) return;
+    if(document.hidden){ stopCatCafeLoop(); return; }
+    if(outroOverlay.classList.contains('on') && outroOverlay.getAttribute('data-ostyle')==='9') startCatCafeLoop();
+  });
 
   function scPlacement(st){
     var pos='';
@@ -4319,15 +4357,17 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var outroCovLastNonce=-1;
   var outroLastCompact=-1;
   var outroSigOQ='', outroSigO2Q='', outroSigO4Q='', outroSigO5Q='', outroSigO6Q='', outroSigO7Q='', outroSigO8Q='', outroSigO9Q='', outroSigODm='';
-  var catCafeTimer=null, catCafeStartTout=null, catCafeActive=[], catCafeActs=[], catCafeCursor=0;
-  var catCafeBusy=false, catCafeRafs=[], catCafeTouts=[];
+  // 风格 9 治愈猫咖：零新增常驻定时器编排（节拍复用既有 /state 400ms 轮询时间戳，单段走位为限时 rAF 位移，停止/隐藏即取消并幂等清理）
+  var catCafeActive=[], catCafeActs=[], catCafeCursor=0, catBreedCursor=0;
+  var catCafeBusy=false, catCafeRunning=false, catCafeRendered=false, catCafeEpoch=0, catNextStepAt=0;
+  var catCafeRafs=[];
   var CAT_BREEDS=[
-    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=29',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
-    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=29',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
-    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=29',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
-    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=29',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
-    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=29',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
-    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=29',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
+    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=30',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
+    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=30',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
+    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=30',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
+    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=30',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
+    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=30',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
+    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=30',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
   ];
   var CAT_ACTS=[
     {id:'sleep',label:'晒太阳打盹',fx:'Zzz'},
@@ -4338,15 +4378,6 @@ var lastGlLyricKey='', lastOwLyricKey='';
   ];
   function catLerp(a,b,t){ return a+(b-a)*t; }
   function catEaseInOut(t){ return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
-  function trackCatTout(fn, ms){
-    var id=setTimeout(function(){
-      var idx=catCafeTouts.indexOf(id);
-      if(idx>=0) catCafeTouts.splice(idx,1);
-      fn();
-    }, ms);
-    catCafeTouts.push(id);
-    return id;
-  }
   function renderCatSpot(spotIdx, breed, act){
     var host=document.getElementById('o9Spot'+spotIdx);
     if(!host) return;
@@ -4383,32 +4414,340 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(sr.width<10 || wr.width<10) return null;
     return {x:wr.left-sr.left, y:wr.top-sr.top, w:wr.width, h:wr.height, high:(spotIdx===0 || spotIdx===3)};
   }
-  function getExitBox(side, floorRef){
-    var stage=document.getElementById('o9Stage');
-    var sr=stage ? stage.getBoundingClientRect() : {width:1920,height:1080};
-    var x=side<0 ? Math.max(8, sr.width*0.23 - floorRef.w*0.5) : Math.min(sr.width-floorRef.w-8, sr.width*0.77 - floorRef.w*0.5);
-    return {x:x, y:floorRef.y, w:floorRef.w, h:floorRef.h, high:false};
+  function setSpotHidden(idx, hidden){
+    var el=document.getElementById('o9Spot'+idx);
+    if(!el) return;
+    if(hidden){ if(!el.classList.contains('moving')) el.classList.add('moving'); }
+    else { if(el.classList.contains('moving')) el.classList.remove('moving'); }
   }
-  function moveCatActor(opts, onDone){
-    var stage=document.getElementById('o9Stage');
-    if(!stage || !opts || !opts.fromBox || !opts.toBox){ if(onDone) onDone(); return; }
-    var b=opts.breed, fb=opts.fromBox, tb=opts.toBox;
-    var fcx=fb.x+fb.w*0.5, fby=fb.y+fb.h;
-    var tcx=tb.x+tb.w*0.5, tby=tb.y+tb.h;
-    var dx=tcx-fcx, dy=tby-fby;
-    var dist=Math.sqrt(dx*dx+dy*dy);
-    var kind=opts.moveKind;
-    if(!kind){
-      if(dy<-36) kind='jump-up';
-      else if(dy>36) kind='jump-down';
-      else if(fb.high && tb.high) kind='jump-across';
-      else kind='walk';
+  function nudgeSpot(idx){
+    var el=document.getElementById('o9Spot'+idx);
+    if(!el) return;
+    el.classList.remove('nudge');
+    void el.offsetWidth;
+    el.classList.add('nudge');
+  }
+  function kindOfMove(fb, tb){
+    if(fb.high && !tb.high) return 'jump-down';
+    if(!fb.high && tb.high) return 'jump-up';
+    if(fb.high && tb.high) return 'jump-across';
+    return 'walk';
+  }
+  function rectInStage(el, sr){
+    if(!el) return null;
+    var r=el.getBoundingClientRect();
+    if(r.width<2 || r.height<2) return null;
+    return {x:r.left-sr.left, y:r.top-sr.top, w:r.width, h:r.height};
+  }
+  function catThemeRoot(){
+    if(!outroOverlay) return null;
+    var ts=outroOverlay.querySelectorAll('.o-theme');
+    for(var i=0;i<ts.length;i++){ if(ts[i].getAttribute('data-ot')==='9') return ts[i]; }
+    return null;
+  }
+  // 黑板内容连续内区（kicker 顶到 foot 底满内宽合并为一块，避免路径在行间缝隙斜穿黑板内部只露半身后又消失；演员层 z-index:2 低于卡片 z-index:3 双保险）
+  function getCatTextObstacles(){
+    var stage=document.getElementById('o9Stage'), root=catThemeRoot();
+    if(!stage || !root) return [];
+    var sr=stage.getBoundingClientRect(), out=[];
+    var c=rectInStage(root.querySelector('.ot9-chalk'), sr);
+    var k=rectInStage(root.querySelector('.ot9-chalk .ot9-kicker'), sr);
+    var f=rectInStage(root.querySelector('.ot9-chalk .ot9-foot'), sr);
+    if(c && k && f){
+      var y0=k.y-8, y1=f.y+f.h+8;
+      out.push({x:c.x+8, y:y0, w:Math.max(20, c.w-16), h:Math.max(20, y1-y0)});
+      return out;
     }
-    var baseMs=kind==='walk' ? Math.max(1050, Math.min(2000, dist*3.2)) : (kind==='jump-down' ? Math.max(880, Math.min(1450, 760+dist*1.15)) : Math.max(980, Math.min(1650, 880+dist*1.15)));
-    var dur=Math.round(baseMs*b.speed);
-    var label=opts.label || (kind==='jump-up' ? b.upWord : (kind==='jump-down' || kind==='jump-across' ? b.downWord : b.walkWord));
-    var fxText=opts.fxText || (kind==='jump-up' ? '↑' : (kind==='jump-down' ? '↓' : (b.trait==='parkour' ? '✧' : '🐾')));
-    var facing=dx<-18 ? -1 : 1;
+    var sels=['.ot9-chalk .ot9-kicker','.ot9-chalk .js-otitle','.ot9-chalk .js-omsg','.ot9-chalk .ot9-foot'];
+    for(var i=0;i<sels.length;i++){
+      var list=root.querySelectorAll(sels[i]);
+      for(var j=0;j<list.length;j++){
+        var rc=rectInStage(list[j], sr);
+        if(rc) out.push(rc);
+      }
+    }
+    return out;
+  }
+  // 未参与本次移动且当前可见的静态坑位猫身与标签矩形（硬避障，杜绝横穿静止猫）
+  function getCatStaticSpotRects(excludeA, excludeB){
+    var stage=document.getElementById('o9Stage');
+    if(!stage) return [];
+    var sr=stage.getBoundingClientRect(), out=[];
+    for(var s=0;s<4;s++){
+      if(s===excludeA || s===excludeB) continue;
+      var host=document.getElementById('o9Spot'+s);
+      if(!host || host.classList.contains('moving') || !host.children.length) continue;
+      var wr=rectInStage(host.querySelector('.ot9-cat-wrap'), sr);
+      var tr=rectInStage(host.querySelector('.ot9-cat-tag'), sr);
+      if(wr) out.push(wr);
+      if(tr) out.push(tr);
+    }
+    return out;
+  }
+  function segHitsRect(x1,y1,x2,y2, L, T, R, B){
+    if(Math.max(x1,x2)<=L || Math.min(x1,x2)>=R || Math.max(y1,y2)<=T || Math.min(y1,y2)>=B) return false;
+    var dx=x2-x1, dy=y2-y1, t0=0, t1=1;
+    function clipP(p, q){
+      if(Math.abs(p)<1e-9) return q>=0;
+      var r=q/p;
+      if(p<0){ if(r>t1) return false; if(r>t0) t0=r; }
+      else { if(r<t0) return false; if(r<t1) t1=r; }
+      return true;
+    }
+    if(!clipP(-dx, x1-L)) return false;
+    if(!clipP(dx, R-x1)) return false;
+    if(!clipP(-dy, y1-T)) return false;
+    if(!clipP(dy, B-y1)) return false;
+    return t0 < t1 - 1e-6;
+  }
+  function pointInRects(p, rects, eps){
+    for(var i=0;i<rects.length;i++){
+      var r=rects[i];
+      if(p.x>r.L+eps && p.x<r.R-eps && p.y>r.T+eps && p.y<r.B-eps) return true;
+    }
+    return false;
+  }
+  // 可见性图 + Dijkstra：障碍按猫半宽、猫底包络（padTop）与猫标签顶包络（padBot）非对称外扩，折线不穿外扩矩形内部
+  function planCatRoute(startPt, endPt, obstacles, fbW, fbH, maxPersp, hopAmp){
+    var stage=document.getElementById('o9Stage');
+    var sr=stage ? stage.getBoundingClientRect() : {width:1920, height:1080};
+    var W=sr.width||1920, H=sr.height||1080;
+    var padX=Math.max(Math.max(fbW*0.5, fbW*0.5*maxPersp), 64*Math.max(1,maxPersp))+3;
+    var padTop=fbH*0.5+4;
+    var padBot=Math.max(0, -fbH*0.5 + (fbH+25)*maxPersp + hopAmp)+4;
+    var exR=[];
+    for(var i=0;i<obstacles.length;i++){
+      var r=obstacles[i];
+      var e={L:r.x-padX, R:r.x+r.w+padX, T:r.y-padTop, B:r.y+r.h+padBot};
+      if(e.R-e.L>2 && e.B-e.T>2) exR.push(e);
+    }
+    var minX=8, maxX=Math.max(minX, W-8);
+    var minY=Math.max(28, fbH*0.5+hopAmp+30), maxY=Math.max(minY, H-fbH*0.35-8);
+    function cl(p){
+      return {x:Math.max(minX,Math.min(maxX,p.x)), y:Math.max(minY,Math.min(maxY,p.y))};
+    }
+    var sNode={x:startPt.x,y:startPt.y}, eNode={x:endPt.x,y:endPt.y};
+    var pts=[sNode, eNode];
+    for(var e2=0;e2<exR.length;e2++){
+      var q=exR[e2];
+      var cands=[{x:q.L,y:q.T},{x:q.R,y:q.T},{x:q.L,y:q.B},{x:q.R,y:q.B}];
+      for(var c=0;c<4;c++){
+        var p=cl(cands[c]), dup=false;
+        for(var u=0;u<pts.length;u++){ if(Math.abs(pts[u].x-p.x)<4 && Math.abs(pts[u].y-p.y)<4){ dup=true; break; } }
+        if(!dup && !pointInRects(p, exR, 1.2)) pts.push(p);
+      }
+    }
+    var n=pts.length;
+    if(n<2 || pointInRects(sNode, exR, 0.6) || pointInRects(eNode, exR, 0.6)) return null;
+    function okEdge(a, b){
+      var pa=pts[a], pb=pts[b];
+      for(var k=0;k<exR.length;k++){
+        var r=exR[k];
+        if(segHitsRect(pa.x,pa.y,pb.x,pb.y, r.L+0.6, r.T+0.6, r.R-0.6, r.B-0.6)) return false;
+      }
+      return true;
+    }
+    var dist=[], prev=[], used=[];
+    for(var d=0;d<n;d++){ dist[d]=Infinity; prev[d]=-1; used[d]=false; }
+    dist[0]=0;
+    for(var it=0;it<n;it++){
+      var bi=-1, bd=Infinity;
+      for(var j=0;j<n;j++){ if(!used[j] && dist[j]<bd){ bd=dist[j]; bi=j; } }
+      if(bi<0 || bi===1) break;
+      used[bi]=true;
+      for(var j2=0;j2<n;j2++){
+        if(used[j2]) continue;
+        var w=Math.sqrt(Math.pow(pts[bi].x-pts[j2].x,2)+Math.pow(pts[bi].y-pts[j2].y,2));
+        if(bd+w >= dist[j2]) continue;
+        if(!okEdge(bi, j2)) continue;
+        dist[j2]=bd+w; prev[j2]=bi;
+      }
+    }
+    if(!isFinite(dist[1])) return null;
+    var out=[], cur=1, guard=0;
+    while(cur>=0 && guard++<n+2){ out.unshift(pts[cur]); cur=prev[cur]; }
+    if(out.length<2) return null;
+    return out;
+  }
+  // 连续解析时间轴运动对象（delayMs 并入时间轴，无需嵌套延时回调；rot/sx/sy/hop/persp 全程连续无分段跳变）
+  function buildCatMotion(breed, fb, tb, pathPts, delayMs, kind, label, fxText, goneAfterDone, tagAbove){
+    var pts=(pathPts && pathPts.length>=2) ? pathPts : [{x:fb.x+fb.w*0.5,y:fb.y+fb.h*0.5},{x:tb.x+tb.w*0.5,y:tb.y+tb.h*0.5}];
+    var cum=[0], totalLen=0, segFacing=[];
+    var lastF=(pts[pts.length-1].x-pts[0].x)>=0 ? 1 : -1;
+    for(var ci=1;ci<pts.length;ci++){
+      totalLen+=Math.sqrt(Math.pow(pts[ci].x-pts[ci-1].x,2)+Math.pow(pts[ci].y-pts[ci-1].y,2));
+      cum.push(totalLen);
+      var sdx=pts[ci].x-pts[ci-1].x;
+      if(Math.abs(sdx)>=2) lastF=sdx>=0 ? 1 : -1;
+      segFacing.push(lastF);
+    }
+    if(totalLen<2) totalLen=2;
+    var hopAmp=Math.min(18, 5+breed.stepAmp*0.7);
+    var baseMs=Math.max(980, Math.min(2150, 760+totalLen*1.05));
+    return {
+      b:breed, fb:fb, tb:tb, fbW:fb.w, fbH:fb.h, pts:pts, cum:cum, totalLen:totalLen, segFacing:segFacing,
+      dur:Math.round(baseMs*breed.speed), delayMs:delayMs||0, nHops:Math.max(2, Math.round(totalLen/155)),
+      hopAmp:hopAmp, endScale:(fb.w>1 ? tb.w/fb.w : 1), maxPersp:Math.max(1, fb.w>1 ? tb.w/fb.w : 1),
+      kind:kind, label:label || (kind==='jump-up' ? breed.upWord : (kind==='jump-down' ? breed.downWord : breed.walkWord)),
+      fxText:fxText || (breed.trait==='parkour' ? '✧' : '🐾'), goneAfterDone:!!goneAfterDone, tagAbove:(tagAbove!==false)
+    };
+  }
+  function sampleCatMotion(m, elapsedMs){
+    var t=elapsedMs<m.delayMs ? 0 : Math.min(1, (elapsedMs-m.delayMs)/m.dur);
+    var u=catEaseInOut(t), s=u*m.totalLen;
+    var k=0;
+    while(k<m.cum.length-2 && m.cum[k+1]<s) k++;
+    var segLen=m.cum[k+1]-m.cum[k];
+    var lt=segLen>0.001 ? (s-m.cum[k])/segLen : 0;
+    if(lt<0) lt=0; if(lt>1) lt=1;
+    var cx=catLerp(m.pts[k].x,m.pts[k+1].x,lt), cy=catLerp(m.pts[k].y,m.pts[k+1].y,lt);
+    var facing=m.segFacing[k]||1;
+    var env=Math.sin(t*Math.PI);
+    var hop=Math.abs(Math.sin(t*Math.PI*m.nHops))*m.hopAmp*env;
+    var crouch=t<0.12 ? Math.sin(t/0.12*Math.PI)*(1-m.b.crouchY)*0.85 : 0;
+    var land=t>0.86 ? Math.sin((t-0.86)/0.14*Math.PI)*(1-m.b.landSquash)*0.95 : 0;
+    var sy=1-crouch-land+env*0.05, sx=1+crouch*0.6+land*0.7-env*0.03;
+    var rot=facing*(env*m.b.tiltMax*0.32 + Math.sin(t*Math.PI*2*m.nHops)*m.b.waddle*0.26*env);
+    var persp=catLerp(1, m.endScale, u);
+    return {t:t, cx:cx, cy:cy, hop:hop, persp:persp, facing:facing, sx:sx, sy:sy, rot:rot};
+  }
+  // 与 moveCatActor 写入 DOM 的 transform 完全同源：body = .ot9-cat-wrap 实框，tag = 猫顶上方胶囊标签实框（分开校验避免联合外接框虚报碰撞）
+  function catActorBoxes(m, elapsedMs){
+    var p=sampleCatMotion(m, elapsedMs);
+    var l=p.cx-m.fbW*p.persp*0.5, r=p.cx+m.fbW*p.persp*0.5;
+    var bt=p.cy+m.fbH*0.5-m.fbH*p.persp-p.hop, bb=p.cy+m.fbH*0.5-p.hop;
+    var tagB=bt-4*p.persp, tagT=tagB-21*p.persp, thw=60*p.persp;
+    return {
+      body:{L:l, T:bt, R:r, B:bb},
+      tag:{L:p.cx-thw, T:tagT, R:p.cx+thw, B:tagB}
+    };
+  }
+  function boxOverlapArea(a, b){
+    var w=Math.min(a.R,b.R)-Math.max(a.L,b.L), h=Math.min(a.B,b.B)-Math.max(a.T,b.T);
+    return (w>0 && h>0) ? w*h : 0;
+  }
+  function boxInViewport(box, W, H){
+    return Math.min(box.R,W)-Math.max(box.L,0)>2 && Math.min(box.B,H)-Math.max(box.T,0)>2;
+  }
+  function boxOverlapAreaPadded(a, b, pad){
+    var w=Math.min(a.R+pad,b.R+pad)-Math.max(a.L-pad,b.L-pad);
+    var h=Math.min(a.B+pad,b.B+pad)-Math.max(a.T-pad,b.T-pad);
+    return (w>0 && h>0) ? w*h : 0;
+  }
+  function staticSpotParts(m){
+    var b=m.tb, hw=60;
+    var tagB=m.tagAbove ? (b.y-4) : (b.y+b.h+24), tagT=m.tagAbove ? (b.y-25) : (b.y+b.h+3);
+    return { body:{L:b.x, T:b.y, R:b.x+b.w, B:b.y+b.h}, tag:{L:b.x+b.w*0.5-hw, T:tagT, R:b.x+b.w*0.5+hw, B:tagB} };
+  }
+  // 逐时刻（全时间轴 180 采样点）校验：猫身与标签各自不碰文字/旁观静态猫、双猫身/标签互不重叠（>=2px 间距）、任意时刻可见猫数与品种数 >=4
+  function validateCatPair(mA, mB, textRects, catRects, W, H, otherBreedIds){
+    var tFinA=mA.delayMs+mA.dur, tFinB=mB.delayMs+mB.dur;
+    var tMax=Math.max(tFinA, tFinB), steps=180;
+    var sA=staticSpotParts(mA), sB=staticSpotParts(mB);
+    for(var i=0;i<=steps;i++){
+      var tMs=tMax*i/steps;
+      var aSettled=tMs>=tFinA, bSettled=tMs>=tFinB;
+      var pa=null, pb=null, aVis=false, bVis=false, aGone=false, bGone=false;
+      if(aSettled){
+        if(mA.goneAfterDone){ aGone=true; }
+        else { pa=sA; aVis=true; }
+      } else {
+        pa=catActorBoxes(mA, tMs);
+        for(var ta=0;ta<textRects.length;ta++){ if(boxOverlapArea(pa.tag, textRects[ta])>0.5 || boxOverlapArea(pa.body, textRects[ta])>0.5) return false; }
+        for(var sa=0;sa<catRects.length;sa++){ if(boxOverlapAreaPadded(pa.body, catRects[sa], 1)>0 || boxOverlapAreaPadded(pa.tag, catRects[sa], 0.5)>0) return false; }
+        aVis=(tMs<mA.delayMs) || boxInViewport(pa.body, W, H);
+      }
+      if(bSettled){
+        if(mB.goneAfterDone){ bGone=true; }
+        else { pb=sB; bVis=true; }
+      } else {
+        pb=catActorBoxes(mB, tMs);
+        for(var tb2=0;tb2<textRects.length;tb2++){ if(boxOverlapArea(pb.tag, textRects[tb2])>0.5 || boxOverlapArea(pb.body, textRects[tb2])>0.5) return false; }
+        for(var sb=0;sb<catRects.length;sb++){ if(boxOverlapAreaPadded(pb.body, catRects[sb], 1)>0 || boxOverlapAreaPadded(pb.tag, catRects[sb], 0.5)>0) return false; }
+        bVis=(tMs<mB.delayMs) || boxInViewport(pb.body, W, H);
+      }
+      if(!aGone && !bGone && pa && pb){
+        if(boxOverlapAreaPadded(pa.body, pb.body, 1)>0 ||
+           boxOverlapAreaPadded(pa.tag, pb.body, 1)>0 ||
+           boxOverlapAreaPadded(pa.body, pb.tag, 1)>0 ||
+           boxOverlapAreaPadded(pa.tag, pb.tag, 1)>0) return false;
+      }
+      var vc=otherBreedIds.length, breeds={};
+      for(var bi=0;bi<otherBreedIds.length;bi++) breeds['id'+otherBreedIds[bi]]=true;
+      if(aVis){ vc++; breeds['id'+mA.breedIdx]=true; }
+      if(bVis){ vc++; breeds['id'+mB.breedIdx]=true; }
+      var bc=0; for(var kk in breeds){ if(Object.prototype.hasOwnProperty.call(breeds,kk)) bc++; }
+      if(vc<4 || bc<4) return false;
+    }
+    return true;
+  }
+  function buildRoutePool(sPt, ePt, viaPts, obstacles, mProto){
+    var routes=[];
+    var direct=planCatRoute(sPt, ePt, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
+    if(direct) routes.push(direct);
+    for(var v=0;v<viaPts.length && routes.length<6;v++){
+      var via=viaPts[v];
+      if(!via) continue;
+      if(Math.sqrt(Math.pow(via.x-sPt.x,2)+Math.pow(via.y-sPt.y,2))<36) continue;
+      if(Math.sqrt(Math.pow(via.x-ePt.x,2)+Math.pow(via.y-ePt.y,2))<36) continue;
+      var l1=planCatRoute(sPt, via, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
+      if(!l1) continue;
+      var l2=planCatRoute(via, ePt, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
+      if(!l2) continue;
+      var cat=l1.concat(l2.slice(1));
+      var dup=false;
+      for(var r=0;r<routes.length;r++){
+        var r0=routes[r];
+        if(Math.abs(r0.length-cat.length)<=1){
+          var m0=r0[Math.floor(r0.length/2)], mc=cat[Math.floor(cat.length/2)];
+          if(Math.abs(m0.x-mc.x)<24 && Math.abs(m0.y-mc.y)<24){ dup=true; break; }
+        }
+      }
+      if(!dup) routes.push(cat);
+    }
+    return routes;
+  }
+  function pairViaPoints(sA, eA, W, H){
+    var dx=eA.x-sA.x, dy=eA.y-sA.y, L=Math.sqrt(dx*dx+dy*dy)||1;
+    var nx=-dy/L, ny=dx/L, mx=(sA.x+eA.x)*0.5, my=(sA.y+eA.y)*0.5;
+    var offs=[100, -100, 185, -185, 275, -275, 40, -40], out=[];
+    for(var i=0;i<offs.length;i++) out.push({x:mx+nx*offs[i], y:my+ny*offs[i]});
+    out.push({x:Math.max(60,W*0.32), y:Math.max(80, Math.min(sA.y,eA.y)-90)});
+    out.push({x:Math.min(W-60,W*0.68), y:Math.max(80, Math.min(sA.y,eA.y)-90)});
+    return out;
+  }
+  function findPairMotions(breedA, breedB, bIdxA, bIdxB, fromA, toA, fromB, toB, labelA, labelB, kindA, kindB, goneB, tagAboveA, tagAboveB, delayOptsA, delayOptsB, catRects, textRects, W, H, otherBreeds){
+    var sA={x:fromA.x+fromA.w*0.5, y:fromA.y+fromA.h*0.5}, eA={x:toA.x+toA.w*0.5, y:toA.y+toA.h*0.5};
+    var sB={x:fromB.x+fromB.w*0.5, y:fromB.y+fromB.h*0.5}, eB={x:toB.x+toB.w*0.5, y:toB.y+toB.h*0.5};
+    var viaA=pairViaPoints(sA, eA, W, H), viaB=pairViaPoints(sB, eB, W, H);
+    var protoA=buildCatMotion(breedA, fromA, toA, [sA,eA], 0, kindA, labelA, null, false, tagAboveA);
+    var protoB=buildCatMotion(breedB, fromB, toB, [sB,eB], 0, kindB, labelB, null, goneB, tagAboveB);
+    var tiers=[catRects.concat(textRects), catRects];
+    for(var ti=0;ti<tiers.length;ti++){
+      var rObs=tiers[ti];
+      var poolA=buildRoutePool(sA, eA, viaA, rObs, protoA);
+      var poolB=buildRoutePool(sB, eB, viaB, rObs, protoB);
+      var checkTexts=(ti===0) ? textRects : [];
+      for(var diA=0;diA<delayOptsA.length;diA++){
+        for(var diB=0;diB<delayOptsB.length;diB++){
+          for(var ia=0;ia<poolA.length;ia++){
+            for(var ib=0;ib<poolB.length;ib++){
+              var mA=buildCatMotion(breedA, fromA, toA, poolA[ia], delayOptsA[diA], kindA, labelA, null, false, tagAboveA); mA.breedIdx=bIdxA;
+              var mB=buildCatMotion(breedB, fromB, toB, poolB[ib], delayOptsB[diB], kindB, labelB, null, goneB, tagAboveB); mB.breedIdx=bIdxB;
+              if(validateCatPair(mA, mB, checkTexts, catRects, W, H, otherBreeds)) return {mA:mA, mB:mB};
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+  // 有限时长单段 rAF 位移：frame 入口即移除已触发的 rafId，catCafeRafs 恒等于当前在飞回调数（<=2）
+  function moveCatActor(m, onDone){
+    var stage=document.getElementById('o9Stage');
+    if(!stage || !catCafeRunning){ if(onDone) onDone(); return; }
+    var myEpoch=catCafeEpoch;
+    var fb=m.fb, b=m.b;
     var actor=document.createElement('div');
     actor.className='ot9-actor';
     actor.style.width=fb.w+'px';
@@ -4426,135 +4765,35 @@ var lastGlLyricKey='', lastOwLyricKey='';
     wrap.appendChild(img);
     var fx=document.createElement('span');
     fx.className='ot9-cat-fx';
-    fx.textContent=fxText;
+    fx.textContent=m.fxText;
     wrap.appendChild(fx);
-    actor.appendChild(wrap);
     var tag=document.createElement('div');
     tag.className='ot9-cat-tag';
-    tag.textContent=b.name+' · '+label;
-    actor.appendChild(tag);
-    stage.appendChild(actor);
-    var endScale=fb.w>1 ? (tb.w/fb.w) : 1;
-    var peakY=kind==='jump-up'
-      ? Math.min(fby,tby) - Math.max(92, dist*0.26)*b.arcBoost
-      : (kind==='jump-down' ? fby - 42*b.arcBoost : Math.min(fby,tby) - Math.max(96, dist*0.25)*b.arcBoost);
-    var t0=null, rafId=0;
-    function frame(ts){
-      if(!catCafeTimer){ if(actor.parentNode) actor.parentNode.removeChild(actor); return; }
-      if(t0===null) t0=ts;
-      var t=Math.min(1, (ts-t0)/dur);
-      var cx=fcx, surfY=fby, airY=0, sx=1, sy=1, rot=0, persp=1;
-      if(kind==='walk'){
-        var u=catEaseInOut(t);
-        cx=catLerp(fcx, tcx, u);
-        surfY=catLerp(fby, tby, u);
-        persp=catLerp(1, endScale, u);
-        var stepWave=Math.sin(t*Math.PI*b.stepFreq);
-        var hop=Math.abs(stepWave)*b.stepAmp;
-        if(b.trait==='parkour') hop*=((Math.floor(t*b.stepFreq)%2===0)?1.28:0.78);
-        airY=hop;
-        rot=Math.sin(t*Math.PI*b.stepFreq*2)*b.waddle;
-        var sq=1-(1-Math.min(1,Math.abs(stepWave)*2.2))*(1-b.crouchY)*0.28;
-        sy=sq;
-        sx=b.trait==='agile' ? 1.06 : (1+(1-sq)*0.7);
-        if(b.trait==='agile') sy*=0.94;
-      } else if(kind==='jump-up'){
-        if(t<0.22){
-          var p=t/0.22;
-          var dip=Math.sin(p*Math.PI);
-          if(b.trait==='steady') dip=Math.abs(Math.sin(p*Math.PI*2))*0.92;
-          sy=catLerp(1, b.crouchY, dip);
-          sx=1+(1-sy)*0.78;
-          rot=facing*-4*dip;
-        } else if(t<0.80){
-          var u=(t-0.22)/0.58;
-          var inv=1-u;
-          cx=catLerp(fcx, tcx, u);
-          surfY=catLerp(fby, tby, u);
-          var py=inv*inv*fby + 2*inv*u*peakY + u*u*tby;
-          airY=Math.max(0, surfY-py);
-          persp=catLerp(1, endScale, u);
-          var stretch=Math.sin(u*Math.PI);
-          sy=1+stretch*0.14;
-          sx=1-stretch*0.09;
-          rot=facing*catLerp(-b.tiltMax, b.tiltMax*0.72, u);
-          if(b.trait==='parkour') rot+=Math.sin(u*Math.PI*3)*5;
-        } else {
-          var l=(t-0.80)/0.20;
-          cx=tcx; surfY=tby; persp=endScale;
-          var damp=Math.sin(l*Math.PI)*(1-l*0.35);
-          if(b.trait==='chubby' || b.trait==='parkour') damp=Math.sin(l*Math.PI*2)*0.85*(1-l*0.5);
-          sy=catLerp(1, b.landSquash, Math.max(0,damp));
-          sx=1+(1-sy)*0.82;
-        }
-      } else if(kind==='jump-down'){
-        if(t<0.16){
-          var p=t/0.16;
-          var dip=Math.sin(p*Math.PI);
-          sy=catLerp(1, Math.max(0.84, b.crouchY), dip*0.75);
-          sx=1+(1-sy)*0.6;
-          rot=facing*6*dip;
-        } else if(t<0.78){
-          var u=(t-0.16)/0.62;
-          var inv=1-u;
-          cx=catLerp(fcx, tcx, u);
-          surfY=catLerp(fby, tby, u);
-          var py=inv*inv*fby + 2*inv*u*peakY + u*u*tby;
-          var gravY=catLerp(py, fby+(tby-fby)*u*u, 0.25);
-          airY=Math.max(0, surfY-gravY);
-          persp=catLerp(1, endScale, u);
-          var str=Math.sin(u*Math.PI);
-          sy=1+str*0.11;
-          sx=1-str*0.07;
-          rot=facing*catLerp(-4, b.tiltMax*0.85, u);
-          if(b.trait==='parkour') rot+=Math.sin(u*Math.PI*3)*4;
-        } else {
-          var l=(t-0.78)/0.22;
-          cx=tcx; surfY=tby; persp=endScale;
-          var damp=Math.sin(l*Math.PI)*(1-l*0.25);
-          if(b.trait==='chubby' || b.trait==='parkour') damp=Math.sin(l*Math.PI*2)*0.9*(1-l*0.45);
-          sy=catLerp(1, b.landSquash, Math.max(0,damp));
-          sx=1+(1-sy)*0.88;
-        }
-      } else {
-        if(t<0.18){
-          var dip=Math.sin((t/0.18)*Math.PI);
-          sy=catLerp(1, b.crouchY, dip);
-          sx=1+(1-sy)*0.72;
-        } else if(t<0.80){
-          var u=(t-0.18)/0.62;
-          var inv=1-u;
-          cx=catLerp(fcx, tcx, u);
-          surfY=catLerp(fby, tby, u);
-          var py=inv*inv*fby + 2*inv*u*peakY + u*u*tby;
-          airY=Math.max(0, surfY-py);
-          persp=catLerp(1, endScale, u);
-          var str=Math.sin(u*Math.PI);
-          sy=1+str*0.13;
-          sx=1-str*0.08;
-          rot=facing*catLerp(-b.tiltMax*0.85, b.tiltMax*0.75, u);
-        } else {
-          var l=(t-0.80)/0.20;
-          cx=tcx; surfY=tby; persp=endScale;
-          var damp=Math.sin(l*Math.PI)*(1-l*0.3);
-          sy=catLerp(1, b.landSquash, Math.max(0,damp));
-          sx=1+(1-sy)*0.8;
-        }
-      }
-      var op=1;
-      if(opts.fadeIn && t<0.24) op=t/0.24;
-      if(opts.fadeOut && t>0.76) op=Math.max(0, (1-t)/0.24);
-      actor.style.opacity=op.toFixed(3);
-      actor.style.transform='translate3d('+(cx-fb.w*0.5).toFixed(1)+'px,'+(surfY-fb.h).toFixed(1)+'px,0)';
-      wrap.style.transform='translate3d(0,'+(-airY).toFixed(1)+'px,0) scale('+persp.toFixed(3)+')';
-      img.style.transform='scaleX('+(facing*sx).toFixed(3)+') scaleY('+sy.toFixed(3)+') rotate('+rot.toFixed(2)+'deg)';
-      var shFade=Math.max(0.10, 1 - airY/160);
-      var shScale=persp * Math.max(0.32, 1 - airY/220);
+    tag.textContent=b.name+' · '+m.label;
+    wrap.appendChild(tag);
+    actor.appendChild(wrap);
+
+    function applyFrameAt(elapsedMs){
+      var p=sampleCatMotion(m, elapsedMs);
+      var hop=p.hop, persp=p.persp;
+      actor.style.transform='translate3d('+(p.cx-fb.w*0.5).toFixed(1)+'px,'+(p.cy-fb.h*0.5).toFixed(1)+'px,0)';
+      wrap.style.transform='translate3d(0,'+(-hop).toFixed(1)+'px,0) scale('+persp.toFixed(3)+')';
+      img.style.transform='scaleX('+(p.facing*p.sx).toFixed(3)+') scaleY('+p.sy.toFixed(3)+') rotate('+p.rot.toFixed(2)+'deg)';
+      var shFade=Math.max(0.30, 1-hop/80), shScale=persp*Math.max(0.45, 1-hop/90);
       sh.style.opacity=shFade.toFixed(3);
       sh.style.transform='translateX(-50%) scale('+shScale.toFixed(3)+')';
-      var tagY=fb.h*(1-persp) - airY - 24;
-      tag.style.transform='translate3d(-50%,'+tagY.toFixed(1)+'px,0)';
-      if(t<1){
+      return p.t;
+    }
+    applyFrameAt(0);
+    stage.appendChild(actor);
+
+    var t0=null, rafId=0;
+    function frame(ts){
+      var ri=catCafeRafs.indexOf(rafId); if(ri>=0) catCafeRafs.splice(ri,1);
+      if(!catCafeRunning || myEpoch!==catCafeEpoch){ if(actor.parentNode) actor.parentNode.removeChild(actor); return; }
+      if(t0===null) t0=ts;
+      var tVal=applyFrameAt(ts-t0);
+      if(tVal<1){
         rafId=requestAnimationFrame(frame);
         catCafeRafs.push(rafId);
       } else {
@@ -4565,127 +4804,185 @@ var lastGlLyricKey='', lastOwLyricKey='';
     rafId=requestAnimationFrame(frame);
     catCafeRafs.push(rafId);
   }
-  function setSpotHidden(idx, hidden){
+  function nudgeReset(idx){
     var el=document.getElementById('o9Spot'+idx);
-    if(el){ if(hidden) el.classList.add('moving'); else el.classList.remove('moving'); }
-  }
-  function nudgeSpot(idx){
-    var el=document.getElementById('o9Spot'+idx);
-    if(!el) return;
-    el.classList.remove('nudge');
-    void el.offsetWidth;
-    el.classList.add('nudge');
-    var fx=el.querySelector('.ot9-cat-fx');
-    if(fx) fx.textContent='!';
-    trackCatTout(function(){ if(el) el.classList.remove('nudge'); }, 460);
+    if(el && el.classList.contains('nudge')) el.classList.remove('nudge');
   }
   function initCatCafe(){
     catCafeActive=[2,1,0,4];
     catCafeActs=[3,0,1,4];
     catCafeCursor=0;
+    catBreedCursor=0;
     catCafeBusy=false;
+    var stage=document.getElementById('o9Stage');
+    if(stage && stage.childNodes.length) stage.textContent='';
     for(var i=0;i<4;i++){
       setSpotHidden(i, false);
+      nudgeReset(i);
       renderCatSpot(i, CAT_BREEDS[catCafeActive[i]], CAT_ACTS[catCafeActs[i]]);
     }
   }
   function pickSpotAct(spot, seed){ return spot===3 ? 4 : ((seed+spot)%4); }
+
   function runSwapMove(fromSpot, toSpot){
+    if(!catCafeRunning){ catCafeBusy=false; return; }
+    var myEpoch=catCafeEpoch;
     var fb=getSpotBox(fromSpot), tb=getSpotBox(toSpot);
     if(!fb || !tb){ catCafeBusy=false; return; }
     var bA=catCafeActive[fromSpot], bB=catCafeActive[toSpot];
-    var actA=pickSpotAct(toSpot, catCafeCursor+2);
-    var actB=pickSpotAct(fromSpot, catCafeCursor+1);
-    setSpotHidden(fromSpot, true);
-    var done=0;
-    function finish(){
-      done++;
-      if(done<2) return;
+    var actA=pickSpotAct(toSpot, catCafeCursor+2), actB=pickSpotAct(fromSpot, catCafeCursor+1);
+    var stage=document.getElementById('o9Stage');
+    var sr=stage ? stage.getBoundingClientRect() : {width:1920,height:1080};
+    var W=sr.width||1920, H=sr.height||1080;
+
+    function fallbackInstant(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch){ catCafeBusy=false; return; }
       catCafeActive[toSpot]=bA; catCafeActs[toSpot]=actA;
       catCafeActive[fromSpot]=bB; catCafeActs[fromSpot]=actB;
       renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);
       renderCatSpot(fromSpot, CAT_BREEDS[bB], CAT_ACTS[actB]);
       setSpotHidden(toSpot, false);
       setSpotHidden(fromSpot, false);
+      nudgeSpot(toSpot); nudgeSpot(fromSpot);
       catCafeBusy=false;
     }
-    var reactDelay=Math.round((fb.high!==tb.high ? 460 : 380)*CAT_BREEDS[bA].speed);
-    moveCatActor({breed:CAT_BREEDS[bA], fromBox:fb, toBox:tb}, finish);
-    trackCatTout(function(){
-      if(!catCafeTimer) return;
-      nudgeSpot(toSpot);
-      trackCatTout(function(){
-        if(!catCafeTimer) return;
-        setSpotHidden(toSpot, true);
-        moveCatActor({breed:CAT_BREEDS[bB], fromBox:tb, toBox:fb}, finish);
-      }, 260);
-    }, reactDelay);
+
+    var catRects=getCatStaticSpotRects(fromSpot, toSpot), textRects=getCatTextObstacles();
+    var otherBreeds=[];
+    for(var os=0;os<4;os++){ if(os!==fromSpot && os!==toSpot) otherBreeds.push(catCafeActive[os]); }
+    var chosen=findPairMotions(CAT_BREEDS[bA], CAT_BREEDS[bB], bA, bB, fb, tb, tb, fb, null, null, kindOfMove(fb,tb), kindOfMove(tb,fb), false,
+                               (toSpot===0 || toSpot===3), (fromSpot===0 || fromSpot===3), [0], [0, 140, 280], catRects, textRects, W, H, otherBreeds);
+    if(!chosen){ fallbackInstant(); return; }
+
+    setSpotHidden(fromSpot, true);
+    setSpotHidden(toSpot, true);
+    var doneA=false, doneB=false;
+    function releaseLock(){
+      if(doneA && doneB && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;
+    }
+    function finishA(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+      catCafeActive[toSpot]=bA; catCafeActs[toSpot]=actA;
+      renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);
+      setSpotHidden(toSpot, false);
+      doneA=true; releaseLock();
+    }
+    function finishB(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+      catCafeActive[fromSpot]=bB; catCafeActs[fromSpot]=actB;
+      renderCatSpot(fromSpot, CAT_BREEDS[bB], CAT_ACTS[actB]);
+      setSpotHidden(fromSpot, false);
+      doneB=true; releaseLock();
+    }
+    moveCatActor(chosen.mA, finishA);
+    moveCatActor(chosen.mB, finishB);
   }
-  function runEnterDisplaceMove(targetSpot, side){
+
+  function runEnterDisplaceMove(targetSpot){
+    if(!catCafeRunning){ catCafeBusy=false; return; }
+    var myEpoch=catCafeEpoch;
     var pool=[];
     for(var b=0;b<CAT_BREEDS.length;b++){
       if(catCafeActive.indexOf(b)<0) pool.push(b);
     }
-    if(!pool.length){ runSwapMove(1, targetSpot); return; }
-    var newB=pool[catCafeCursor%pool.length];
-    var oldB=catCafeActive[targetSpot];
+    if(!pool.length){ catCafeBusy=false; return; }
     var tb=getSpotBox(targetSpot);
-    var refBox=getSpotBox(side<0 ? 1 : 2) || tb;
-    if(!tb || !refBox){ catCafeBusy=false; return; }
-    var entryBox=getExitBox(side, refBox);
-    var exitBox=getExitBox(-side, refBox);
+    if(!tb){ catCafeBusy=false; return; }
+    // 循环游标在替补品种池中公平轮换，保证 6 个品种快速且均匀登场
+    var newB=pool[0];
+    for(var k=1;k<=6;k++){
+      var cand=(catBreedCursor+k)%CAT_BREEDS.length;
+      if(pool.indexOf(cand)>=0){ newB=cand; break; }
+    }
+    catBreedCursor=(newB+1)%CAT_BREEDS.length;
+
+    var oldB=catCafeActive[targetSpot];
+    var stage=document.getElementById('o9Stage');
+    var sr=stage ? stage.getBoundingClientRect() : {width:1920,height:1080};
+    var W=sr.width||1920, H=sr.height||1080;
+    // 坑位所在侧统一进退（0/1 走左侧，2/3 走右侧），新猫从屏幕同侧边缘走入，旧猫向同侧屏外走出
+    var side=(targetSpot===0 || targetSpot===1) ? -1 : 1;
+    var entryLeft=side<0 ? (-tb.w*0.2) : (W-tb.w*0.8);
+    var exitLeft=side<0 ? (-tb.w*1.25) : (W+tb.w*0.25);
+    var entryBox={x:entryLeft, y:tb.y, w:tb.w, h:tb.h, high:tb.high};
+    var exitBox={x:exitLeft, y:tb.y, w:tb.w, h:tb.h, high:tb.high};
     var newAct=pickSpotAct(targetSpot, catCafeCursor+3);
-    var done=0;
-    function finish(){
-      done++;
-      if(done<2) return;
+
+    function fallbackEnter(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch){ catCafeBusy=false; return; }
       catCafeActive[targetSpot]=newB; catCafeActs[targetSpot]=newAct;
       renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);
       setSpotHidden(targetSpot, false);
+      nudgeSpot(targetSpot);
       catCafeBusy=false;
     }
-    moveCatActor({breed:CAT_BREEDS[newB], fromBox:entryBox, toBox:tb, fadeIn:true}, finish);
-    trackCatTout(function(){
-      if(!catCafeTimer) return;
-      nudgeSpot(targetSpot);
-      trackCatTout(function(){
-        if(!catCafeTimer) return;
-        setSpotHidden(targetSpot, true);
-        moveCatActor({breed:CAT_BREEDS[oldB], fromBox:tb, toBox:exitBox, fadeOut:true}, finish);
-      }, 260);
-    }, Math.round(420*CAT_BREEDS[newB].speed));
+
+    var catRects=getCatStaticSpotRects(targetSpot, -1), textRects=getCatTextObstacles();
+    var otherBreeds=[];
+    for(var os=0;os<4;os++){ if(os!==targetSpot) otherBreeds.push(catCafeActive[os]); }
+    // 返回 mA=newB（进场落到目标坑位），mB=oldB（退场离屏后移除）
+    var chosen=findPairMotions(CAT_BREEDS[newB], CAT_BREEDS[oldB], newB, oldB, entryBox, tb, tb, exitBox, '来接班啦', '下班溜达', kindOfMove(entryBox,tb), kindOfMove(tb,exitBox), true,
+                               (targetSpot===0 || targetSpot===3), true, [0, 200, 400, 650, 900], [0], catRects, textRects, W, H, otherBreeds);
+    if(!chosen){ fallbackEnter(); return; }
+
+    setSpotHidden(targetSpot, true);
+    var doneNew=false, doneOld=false;
+    function releaseLock(){
+      if(doneNew && doneOld && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;
+    }
+    function finishNew(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+      catCafeActive[targetSpot]=newB; catCafeActs[targetSpot]=newAct;
+      renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);
+      setSpotHidden(targetSpot, false);
+      doneNew=true; releaseLock();
+    }
+    function finishOld(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+      doneOld=true; releaseLock();
+    }
+    moveCatActor(chosen.mB, finishOld);
+    moveCatActor(chosen.mA, finishNew);
   }
+
   function stepCatCafe(){
-    if(catCafeBusy || document.hidden) return;
+    if(!catCafeRunning || catCafeBusy || document.hidden) return;
     if(!outroOverlay || outroOverlay.getAttribute('data-ostyle')!=='9' || !outroOverlay.classList.contains('on')) return;
     var scen=catCafeCursor%5;
     catCafeCursor++;
     catCafeBusy=true;
     if(scen===0) runSwapMove(2, 0);
     else if(scen===1) runSwapMove(1, 2);
-    else if(scen===2) runEnterDisplaceMove(3, 1);
+    else if(scen===2) runEnterDisplaceMove(3);
     else if(scen===3) runSwapMove(1, 3);
-    else runEnterDisplaceMove(2, -1);
+    else runEnterDisplaceMove(2);
   }
   function startCatCafeLoop(){
-    if(catCafeTimer) return;
+    if(catCafeRunning || document.hidden) return;
+    if(!outroOverlay || outroOverlay.getAttribute('data-ostyle')!=='9' || !outroOverlay.classList.contains('on')) return;
+    catCafeRunning=true;
+    catCafeEpoch++;
     initCatCafe();
-    catCafeStartTout=trackCatTout(stepCatCafe, 3600);
-    catCafeTimer=setInterval(stepCatCafe, 10500);
+    catCafeRendered=true;
+    catNextStepAt=Date.now()+3600;
   }
   function stopCatCafeLoop(){
-    if(catCafeTimer){ clearInterval(catCafeTimer); catCafeTimer=null; }
-    if(catCafeStartTout){ clearTimeout(catCafeStartTout); catCafeStartTout=null; }
-    for(var i=0;i<catCafeTouts.length;i++) clearTimeout(catCafeTouts[i]);
-    catCafeTouts=[];
+    if(!catCafeRunning && !catCafeRendered) return;
+    catCafeRunning=false;
+    catCafeEpoch++;
+    catNextStepAt=0;
+    catCafeBusy=false;
+    catCafeRendered=false;
     for(var r=0;r<catCafeRafs.length;r++) cancelAnimationFrame(catCafeRafs[r]);
     catCafeRafs=[];
-    catCafeBusy=false;
     var stage=document.getElementById('o9Stage');
-    if(stage) stage.textContent='';
+    if(stage && stage.childNodes.length) stage.textContent='';
     for(var s=0;s<4;s++){
       var el=document.getElementById('o9Spot'+s);
-      if(el){ el.classList.remove('moving'); el.classList.remove('nudge'); }
+      if(el){
+        if(el.classList.contains('moving')) el.classList.remove('moving');
+        if(el.classList.contains('nudge')) el.classList.remove('nudge');
+      }
     }
   }
   var outroDmSigs={};
@@ -4705,8 +5002,17 @@ var lastGlLyricKey='', lastOwLyricKey='';
       opos:outroOverlay.querySelectorAll('.js-opos'),
       odur:outroOverlay.querySelectorAll('.js-odur'),
       oqcnt:outroOverlay.querySelectorAll('.js-oqcnt'),
-      ocov:outroOverlay.querySelectorAll('.js-ocov')
+      ocov:outroOverlay.querySelectorAll('.js-ocov'),
+      odmcnt:outroOverlay.querySelectorAll('.js-odmcnt')
     };
+    var simgs=outroOverlay.querySelectorAll('.ot6-disc-img, .ot7-stage-bg, .ot8-radio-bg');
+    for(var si=0;si<simgs.length;si++){
+      (function(im){
+        im.onerror=function(){ im.style.visibility='hidden'; };
+        im.onload=function(){ im.style.visibility='visible'; };
+        if(im.complete && im.naturalWidth===0 && im.getAttribute('src')) im.style.visibility='hidden';
+      })(simgs[si]);
+    }
     return outroStaticCache;
   }
   function clearOutroBgVideo(bgVid){
@@ -4745,7 +5051,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(!outroOverlay) return;
     if(!st || !st.outroMode){
       var wasOn=outroOverlay.className.indexOf('on')>=0 || outroBgLastNonce!==-1 || outroBgLastKind!=='';
-      outroOverlay.className='';
+      if(outroOverlay.className!=='') outroOverlay.className='';
       if(wasOn){
         stopCatCafeLoop();
         clearOutroBgVideo(document.getElementById('outroBgVid'));
@@ -4760,8 +5066,14 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(!outroOverlay.classList.contains('on')) outroOverlay.classList.add('on');
     var oStyle=Number(st.outroStyle)||0;
     if(oStyle<0 || oStyle>9) oStyle=0;
-    if(oStyle===9) startCatCafeLoop(); else stopCatCafeLoop();
     if(outroOverlay.getAttribute('data-ostyle')!==String(oStyle)) outroOverlay.setAttribute('data-ostyle', String(oStyle));
+    if(oStyle===9){
+      startCatCafeLoop();
+      if(catCafeRunning && !catCafeBusy && !document.hidden && catNextStepAt>0 && Date.now()>=catNextStepAt){
+        catNextStepAt=Date.now()+10500;
+        stepCatCafe();
+      }
+    } else stopCatCafeLoop();
     var oCurt=(st && st.outroCurtainClosed)?'closed':'open';
     if(outroOverlay.getAttribute('data-curtain')!==oCurt) outroOverlay.setAttribute('data-curtain', oCurt);
     var stc=outroStatics();
@@ -5006,11 +5318,15 @@ var lastGlLyricKey='', lastOwLyricKey='';
     }
     var fillSimpleQ=function(hostId, cls, prevSig){
       var m=Math.min(qList.length,4);
+      var h=document.getElementById(hostId);
+      if(!h) return prevSig;
+      var oComp=outroOverlay ? (outroOverlay.getAttribute('data-compact')||'0') : '0';
+      var oStyleAttr=outroOverlay ? (outroOverlay.getAttribute('data-ostyle')||'0') : '0';
       var qp=[];
       for(var qi=0;qi<m;qi++){ var qx=qList[qi]; qp.push((qx.title||'')+'\u0001'+(qx.requester||'')+'\u0001'+(qx.current?1:0)+(qx.priorityTier||0)); }
-      var sg=qp.join('\u0002');
-      var h=document.getElementById(hostId);
-      if(!h || sg===prevSig) return sg;
+      // 签名只含外部不变量（视口高度 / compact / 当前风格 / 队列内容），不含裁剪后 clientHeight，避免反馈振荡；内容未变时稳态 0 DOM 写
+      var sg='vh'+window.innerHeight+'|c'+oComp+'|s'+oStyleAttr+'|'+qp.join('\u0002');
+      if(sg===prevSig) return sg;
       h.textContent='';
       for(var ii=0;ii<m;ii++){
         var itx=qList[ii];
@@ -5020,6 +5336,20 @@ var lastGlLyricKey='', lastOwLyricKey='';
         rx.appendChild(nx); rx.appendChild(qrx); h.appendChild(rx);
       }
       if(m===0){ var ex=document.createElement('div'); ex.className=cls; ex.textContent='播完当前曲目即收尾'; h.appendChild(ex); }
+      // 渲染全部候选行后由浏览器真实布局得出 h 的可用内容高（flex 收缩与父卡片 max-height 已生效），按布局行高整行裁剪，绝不写内联 maxHeight 切行
+      if(h.children.length>1){
+        var hcs=window.getComputedStyle(h);
+        var availH=h.clientHeight-(parseFloat(hcs.paddingTop)||0)-(parseFloat(hcs.paddingBottom)||0);
+        if(availH>16){
+          var gap=parseFloat(hcs.rowGap)||0;
+          var heights=[], totalH=0;
+          for(var ci=0;ci<h.children.length;ci++){ var ch=h.children[ci].offsetHeight; heights.push(ch); totalH+=ch+(ci>0?gap:0); }
+          while(h.children.length>1 && totalH>availH-1){
+            h.removeChild(h.lastChild);
+            totalH-=(heights.pop()||0)+gap;
+          }
+        }
+      }
       return sg;
     };
     outroSigO6Q=fillSimpleQ('o6QList', 'ot6-qrow', outroSigO6Q);
@@ -5028,8 +5358,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     outroSigO9Q=fillSimpleQ('o9QList', 'ot9-qrow', outroSigO9Q);
     var dms=st.outroDanmaku||[];
     setT('oDmCount', String(dms.length));
-    var dmBadges=outroOverlay ? outroOverlay.querySelectorAll('.js-odmcnt') : [];
-    for(var dbi=0;dbi<dmBadges.length;dbi++) dmBadges[dbi].textContent=String(dms.length);
+    setArrTxt(stc.odmcnt, String(dms.length));
     // 列表展示最近若干条完整弹幕（按面板实际可用高度自适应截取最近可容纳条数，绝不溢出压标题/半行裁切）；徽标为缓存计数（上限 24）
     var dmStart=Math.max(0, dms.length-12);
     var dmHost=document.getElementById('oDmList');
@@ -5085,10 +5414,13 @@ var lastGlLyricKey='', lastOwLyricKey='';
     }
     var fillSimpleDm=function(hostId, cls, maxN, userFirst){
       var h=document.getElementById(hostId); if(!h) return;
+      var hcs=window.getComputedStyle(h);
+      var availH=h.clientHeight-(parseFloat(hcs.paddingTop)||0)-(parseFloat(hcs.paddingBottom)||0);
+      var justify=hcs.justifyContent||'';
       var start=Math.max(0, dms.length-maxN);
       var parts=[];
       for(var si=start;si<dms.length;si++){ var sd=dms[si]; parts.push((sd.user||'')+'\u0001'+(sd.text||'')); }
-      var sig=parts.join('\u0002');
+      var sig='h'+Math.floor(availH)+'|'+parts.join('\u0002');
       if(outroDmSigs[hostId]===sig) return;
       outroDmSigs[hostId]=sig;
       h.textContent='';
@@ -5103,6 +5435,17 @@ var lastGlLyricKey='', lastOwLyricKey='';
           if(d.user){ var b2=document.createElement('b'); b2.textContent=d.user; el.appendChild(b2); }
         }
         h.appendChild(el);
+      }
+      // 整行预算裁剪：按布局 offsetHeight 与行距累加，超预算从溢出端整行移除（flex-end 顶部溢出则移除最旧首行），绝不残留半行细条
+      if(availH>16 && h.children.length>1){
+        var gap=parseFloat(hcs.rowGap)||0;
+        var heights=[], totalH=0;
+        for(var ci=0;ci<h.children.length;ci++){ var ch=h.children[ci].offsetHeight; heights.push(ch); totalH+=ch+(ci>0?gap:0); }
+        var fromEnd=(justify.indexOf('flex-end')>=0);
+        while(h.children.length>1 && totalH>availH-1){
+          if(fromEnd){ h.removeChild(h.firstChild); totalH-=(heights.shift()||0)+gap; }
+          else { h.removeChild(h.lastChild); totalH-=(heights.pop()||0)+gap; }
+        }
       }
     };
     fillSimpleDm('o1Dm', 'ot1-dm-row', 8, true);
@@ -5124,7 +5467,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 29){
+      if(st.pageVersion !== 30){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -5374,7 +5717,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=29' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=30' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;

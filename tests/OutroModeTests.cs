@@ -591,7 +591,7 @@ namespace MusicToppin.Tests
             TestRun.Check(oh.Contains(".ot5-mtag{font-size:10px;letter-spacing:.3px;}") && oh.Contains(".ot5-mtag>span{white-space:nowrap;}"),
                 "outro css: 720p 留音匣标题紧凑字距防孤字换行");
 
-            TestRun.Check(OverlayState.PageVersion == 29, "outro pageVersion: 已升至 29");
+            TestRun.Check(OverlayState.PageVersion == 30, "outro pageVersion: 已升至 30");
             var outroUrlCount = 0;
             var allOutroAssetVerOk = true;
             var outroPathToken = "/assets/outro/";
@@ -610,8 +610,149 @@ namespace MusicToppin.Tests
             TestRun.Check(outroUrlCount == 20 && allOutroAssetVerOk &&
                           oh.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion) &&
-                          !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27") && !oh.Contains("?v=28"),
-                "outro pageVersion: 全部 20 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v28 旧残留 (count=" + outroUrlCount + ")");
+                          !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27") && !oh.Contains("?v=28") && !oh.Contains("?v=29"),
+                "outro pageVersion: 全部 20 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v29 旧残留 (count=" + outroUrlCount + ")");
+            // RC-M3 / v1.12.8 返修自包含纯字符串断言（零磁盘读取，干净目录单文件可运行）
+            Func<string, System.Collections.Generic.List<string>> parseOutroStyles = (src) =>
+            {
+                var tag = "var OUTRO_STYLES = [";
+                var i0 = src.IndexOf(tag, StringComparison.Ordinal);
+                var list = new System.Collections.Generic.List<string>();
+                if (i0 < 0) return list;
+                var i1 = src.IndexOf("];", i0, StringComparison.Ordinal);
+                if (i1 < 0) return list;
+                var body = src.Substring(i0 + tag.Length, i1 - i0 - tag.Length);
+                foreach (System.Text.RegularExpressions.Match m in
+                         System.Text.RegularExpressions.Regex.Matches(body, "'([^']*)'"))
+                    list.Add(m.Groups[1].Value);
+                return list;
+            };
+            var h5Styles = parseOutroStyles(RemoteControlServer.PageHtml);
+            var h5OrderOk = h5Styles.Count == OutroPolicy.OutroStyleCount && h5Styles.Count == 10;
+            for (var si = 0; h5OrderOk && si < OutroPolicy.OutroStyleCount; si++)
+                if (h5Styles[si] != OutroPolicy.OutroStyleLabel(si)) h5OrderOk = false;
+            TestRun.Check(h5OrderOk, "remote H5: OUTRO_STYLES 数组长度与顺序与 OutroStyleLabel(0..9) 逐项全等");
+
+            var cssPairs = new System.Collections.Generic.HashSet<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         oh, @"#outroOverlay\[data-ostyle=""(\d+)""\]\s+\.o-theme\[data-ot=""(\d+)""\]"))
+                cssPairs.Add(m.Groups[1].Value + "->" + m.Groups[2].Value);
+            var expectedCssPairs = new System.Collections.Generic.HashSet<string>();
+            for (var ci = 0; ci < OutroPolicy.OutroStyleCount; ci++) expectedCssPairs.Add(ci + "->" + ci);
+            TestRun.Check(cssPairs.SetEquals(expectedCssPairs), "outro css: data-ostyle 0-9 与 data-ot 0-9 显隐选择器一一对应且 10 组齐全");
+
+            var refOutroFiles = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         oh, @"/assets/outro/([A-Za-z0-9._-]+)\?v=\d+"))
+                refOutroFiles.Add(m.Groups[1].Value);
+            var expectedOutroFiles = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "theater-bg.jpg", "theater-curtain.jpg", "hearth-cabin-bg.jpg", "hearth-fireplace.png",
+                "hearth-parchment.png", "hearth-musicbox.jpg", "marble-gold-bg.jpg", "marble-relief-disc.jpg",
+                "cyber-rain-bg.jpg", "cyber-deck-stage.jpg", "summer-engawa-bg.jpg", "summer-mint-radio.jpg",
+                "catcafe-bg.jpg", "cat-orange.png", "cat-ragdoll.png", "cat-calico.png",
+                "cat-siamese.png", "cat-british.png", "cat-tuxedo.png"
+            };
+            TestRun.Check(refOutroFiles.SetEquals(expectedOutroFiles), "outro H5: 引用的 /assets/outro 文件名集合精确等于 19 个预期美术文件");
+
+            var siCount = 0;
+            for (var siPos = oh.IndexOf("setInterval(", StringComparison.Ordinal); siPos >= 0;
+                 siPos = oh.IndexOf("setInterval(", siPos + 11, StringComparison.Ordinal)) siCount++;
+            TestRun.Check(siCount == 1 && !oh.Contains("setInterval(stepCatCafe") &&
+                          !oh.Contains("catCafeTimer") && !oh.Contains("catCafeStartTout") && !oh.Contains("catCafeTouts"),
+                "outro lifecycle: 主页面 setInterval 仅保留基线 400ms 轮询 1 处，猫咖零新增 setInterval/定时器链");
+
+            var catBlockStart = oh.IndexOf("// 风格 9 治愈猫咖", StringComparison.Ordinal);
+            var catBlockEnd = catBlockStart >= 0 ? oh.IndexOf("var outroDmSigs={};", catBlockStart, StringComparison.Ordinal) : -1;
+            var catBlock = (catBlockStart >= 0 && catBlockEnd > catBlockStart) ? oh.Substring(catBlockStart, catBlockEnd - catBlockStart) : "";
+            TestRun.Check(catBlock.Length > 1000 && catBlock.IndexOf("setTimeout", StringComparison.Ordinal) < 0 &&
+                          catBlock.IndexOf("setInterval", StringComparison.Ordinal) < 0,
+                "outro lifecycle: 猫咖编排块内零 setInterval 零 setTimeout 字面调用");
+
+            var hiddenRefCount = 0;
+            for (var hp = catBlock.IndexOf("document.hidden", StringComparison.Ordinal); hp >= 0;
+                 hp = catBlock.IndexOf("document.hidden", hp + 14, StringComparison.Ordinal)) hiddenRefCount++;
+            TestRun.Check(oh.Contains("catCafeRunning") && oh.Contains("catCafeRendered") && oh.Contains("catCafeEpoch") &&
+                          oh.Contains("catNextStepAt") && oh.Contains("visibilitychange") &&
+                          oh.Contains("if(catCafeRunning || document.hidden) return;") &&
+                          oh.Contains("if(!catCafeRunning && !catCafeRendered) return;") &&
+                          catBlock.IndexOf("if(document.hidden) return;", StringComparison.Ordinal) < 0 &&
+                          hiddenRefCount == 2 &&
+                          catBlock.IndexOf("catCafeBusy || document.hidden", StringComparison.Ordinal) >= 0 &&
+                          oh.Contains("catNextStepAt=Date.now()+10500;"),
+                "outro lifecycle: running/rendered/epoch 状态机、hidden 仅在两个外层守卫出现、可见性切换清理与轮询时间戳节拍齐备");
+
+            var afPos = oh.IndexOf("applyFrameAt(0);", StringComparison.Ordinal);
+            var apPos = afPos >= 0 ? oh.IndexOf("stage.appendChild(actor);", afPos, StringComparison.Ordinal) : -1;
+            TestRun.Check(afPos > 0 && apPos > afPos && oh.Contains("var tVal=applyFrameAt(ts-t0);") &&
+                          oh.Contains("var ri=catCafeRafs.indexOf(rafId); if(ri>=0) catCafeRafs.splice(ri,1);") &&
+                          oh.Contains("cancelAnimationFrame(catCafeRafs[r])") &&
+                          oh.IndexOf("myEpoch!==catCafeEpoch", StringComparison.Ordinal) >= 0,
+                "outro lifecycle: 在飞 rAF 句柄入口 splice 有界追踪、stop 取消与 epoch 失效保护");
+
+            var faPos = oh.IndexOf("function finishA(){", StringComparison.Ordinal);
+            var faRender = faPos >= 0 ? oh.IndexOf("renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);", faPos, StringComparison.Ordinal) : -1;
+            var faShow = faRender >= 0 ? oh.IndexOf("setSpotHidden(toSpot, false);", faRender, StringComparison.Ordinal) : -1;
+            var faDone = faShow >= 0 ? oh.IndexOf("doneA=true; releaseLock();", faShow, StringComparison.Ordinal) : -1;
+            var fnPos = oh.IndexOf("function finishNew(){", StringComparison.Ordinal);
+            var fnRender = fnPos >= 0 ? oh.IndexOf("renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);", fnPos, StringComparison.Ordinal) : -1;
+            var fnShow = fnRender >= 0 ? oh.IndexOf("setSpotHidden(targetSpot, false);", fnRender, StringComparison.Ordinal) : -1;
+            var fnDone = fnShow >= 0 ? oh.IndexOf("doneNew=true; releaseLock();", fnShow, StringComparison.Ordinal) : -1;
+            TestRun.Check(oh.Contains("if(doneA && doneB && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;") &&
+                          oh.Contains("if(doneNew && doneOld && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;") &&
+                          faPos >= 0 && faRender > faPos && faShow > faRender && faDone > faShow && (faDone - faPos) < 500 &&
+                          fnPos >= 0 && fnRender > fnPos && fnShow > fnRender && fnDone > fnShow && (fnDone - fnPos) < 500 &&
+                          !oh.Contains("if(done<2) return"),
+                "outro lifecycle: 单猫落地各自立即还原坑位，done 计数只释放 busy 锁不延迟显示（RA-H2）");
+
+            TestRun.Check(oh.Contains(".ot9-stage{position:absolute;inset:0;z-index:2;") &&
+                          oh.Contains("planCatRoute") && oh.Contains("validateCatPair") &&
+                          oh.Contains("getCatStaticSpotRects(fromSpot, toSpot)") &&
+                          oh.Contains("var side=(targetSpot===0 || targetSpot===1) ? -1 : 1;") &&
+                          oh.Contains("runEnterDisplaceMove(3);") && oh.Contains("runEnterDisplaceMove(2);") &&
+                          !oh.Contains("getExitBox") && !oh.Contains("runEnterDisplaceMove(2, -1)"),
+                "outro motion: 演员层 z-index 低于卡片、可见性图绕障与逐时刻防穿模校验、同侧进退与坑位侧自动判定（RA-H3/RA-H4）");
+
+            TestRun.Check(oh.Contains("catBreedCursor") && oh.Contains("catBreedCursor=(newB+1)%CAT_BREEDS.length;") &&
+                          oh.Contains("pool.indexOf(cand)>=0"),
+                "outro breed rotation: 替补品种独立循环游标在池内公平轮换（RB-L3）");
+
+            TestRun.Check(oh.Contains(".ot6-medallion img,.ot7-cov img,.ot8-rcov img,.ot9-dcov img{display:none;}") &&
+                          oh.Contains(".ot6-medallion img.ok,.ot7-cov img.ok,.ot8-rcov img.ok,.ot9-dcov img.ok{display:block;}"),
+                "outro cover: 风格 6-9 封面 img 接入 .ok 显隐门槛（无封面/404/坏字节不显示破图，RA-M1）");
+
+            TestRun.Check(oh.Contains(".ot6-dm-row{flex-shrink:0;padding:8px 12px 0 12px;border-bottom:8px solid transparent;") &&
+                          oh.Contains(".ot7-dm-row{flex-shrink:0;padding:8px 11px 0 11px;border-bottom:8px solid transparent;") &&
+                          oh.Contains(".ot8-dm-row{flex-shrink:0;padding:8px 12px 0 12px;border-bottom:8px solid transparent;") &&
+                          oh.Contains(".ot9-dm-row{position:relative;flex-shrink:0;padding:11px 12px 0 14px;border-bottom:9px solid transparent;"),
+                "outro css: 风格 6-9 弹幕行底部改透明下边框消除 line-clamp 第 3 行露字（RA-H1）");
+
+            TestRun.Check(oh.Contains("var sig='h'+Math.floor(availH)+'|'") &&
+                          oh.Contains("var sg='vh'+window.innerHeight+'|c'+oComp+'|s'+oStyleAttr+'|'") &&
+                          oh.Contains("h.removeChild(h.firstChild)") && oh.Contains("h.removeChild(h.lastChild)") && !oh.Contains("h.style.maxHeight=mhTxt"),
+                "outro list budget: 弹幕与队列可用高度入签名并按整行预算裁剪（RA-M3）");
+
+            TestRun.Check(oh.Contains("@keyframes ot7RainA") && oh.Contains("@keyframes ot7RainB") &&
+                          oh.Contains("animation:ot7RainA 1.55s linear infinite") && oh.Contains("animation:ot7RainB 1.55s linear infinite") &&
+                          !oh.Contains("ot7Rain 1.55s linear infinite") &&
+                          oh.Contains("#outroOverlay.has-custom-bg .ot7-rain{opacity:0;}") &&
+                          oh.Contains("#outroOverlay.has-custom-bg .ot7-rain::before,#outroOverlay.has-custom-bg .ot7-rain::after{animation-play-state:paused;}"),
+                "outro perf: 雨幕 transform 双伪元素动画且自定义背景下雨层隐藏暂停（RC-L2）");
+
+            TestRun.Check(oh.Contains("odmcnt:outroOverlay.querySelectorAll('.js-odmcnt')") &&
+                          oh.Contains("setArrTxt(stc.odmcnt, String(dms.length))") &&
+                          oh.Contains("if(outroOverlay.className!=='') outroOverlay.className='';") &&
+                          oh.Contains("im.onerror=function(){ im.style.visibility='hidden'; };"),
+                "outro dom: 弹幕徽标走 outroStatics 缓存差分写、非下播 className 幂等与静态美术失败隐藏（RB-L5/RC-M2/RA-L4）");
+
+            TestRun.Check(!OutroPolicy.ShouldClearCurtainFeedback(true, "影院幕布已拉开") &&
+                          OutroPolicy.ShouldClearCurtainFeedback(false, "影院幕布已合上（平滑过渡动画）") &&
+                          OutroPolicy.ShouldClearCurtainFeedback(false, "影院幕布已设为拉开，开启「复古影院」下播画面后生效") &&
+                          !OutroPolicy.ShouldClearCurtainFeedback(false, "✓ 已保存下播感谢设置") &&
+                          !OutroPolicy.ShouldClearCurtainFeedback(false, "") &&
+                          !OutroPolicy.ShouldClearCurtainFeedback(false, null),
+                "outro settings: 切离风格 1 仅清理幕布专属反馈文案且不误清保存反馈（RB-L4）");
+
             TestRun.Check(OverlayServer.OutroAssetPath(" theater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg ") == null &&
                           OverlayServer.OutroAssetPath("\ttheater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg\t") == null &&
                           OverlayServer.OutroAssetPath("theater-bg.jpg") != null,
