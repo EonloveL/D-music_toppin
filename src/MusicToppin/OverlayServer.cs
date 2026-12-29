@@ -2349,7 +2349,7 @@ internal sealed class OverlayServer : IDisposable
   @keyframes ot7Beacon{0%,100%{opacity:.22;transform:translate(-50%,-50%) scale(.8);}50%{opacity:1;transform:translate(-50%,-50%) scale(1.22);}}
   @keyframes ot7NeonFlicker{0%,52%,55%,84%,87%,100%{opacity:1;}53.5%{opacity:.78;}85.5%{opacity:.72;}}
   .ot7-rain{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;opacity:.62;transition:opacity .45s ease;}
-  .ot7-rain::before,.ot7-rain::after{content:"""";position:absolute;inset:-340px -100px;pointer-events:none;will-change:transform;}
+  .ot7-rain::before,.ot7-rain::after{content:"""";position:absolute;inset:-440px -100px;pointer-events:none;will-change:transform;}
   .ot7-rain::before{background-image:repeating-linear-gradient(104deg,transparent 0 46px,rgba(125,211,252,.11) 46px 47.5px,transparent 47.5px 118px);background-size:280px 320px;animation:ot7RainA 1.55s linear infinite;}
   .ot7-rain::after{background-image:repeating-linear-gradient(104deg,transparent 0 74px,rgba(253,230,138,.08) 74px 75px,transparent 75px 170px);background-size:360px 420px;animation:ot7RainB 1.55s linear infinite;}
   @keyframes ot7RainA{0%{transform:translate3d(0,0,0);}100%{transform:translate3d(-68px,320px,0);}}
@@ -2493,8 +2493,6 @@ internal sealed class OverlayServer : IDisposable
   .ot9-spot.s1{left:38.4%;bottom:13.8%;transform:translateX(-50%);}
   .ot9-spot.s2{left:61.6%;bottom:13.8%;transform:translateX(-50%);}
   .ot9-spot.s3{left:50%;bottom:calc(100% + 1px);transform:translateX(-50%);}
-  .ot9-spot.s0 .ot9-cat-tag,.ot9-spot.s3 .ot9-cat-tag{order:-1;margin-top:0;margin-bottom:4px;}
-  .ot9-spot.s1 .ot9-cat-tag,.ot9-spot.s2 .ot9-cat-tag{margin-top:6px;}
   .ot9-cat-wrap{position:relative;width:clamp(108px,9.2vw,178px);height:clamp(99px,8.4vw,163px);display:flex;align-items:flex-end;justify-content:center;transform-origin:50% 100%;}
   .ot9-spot.s0 .ot9-cat-wrap{width:clamp(82px,6.6vw,126px);height:clamp(75px,6.0vw,116px);}
   .ot9-spot.s3 .ot9-cat-wrap{width:clamp(76px,6.2vw,118px);height:clamp(70px,5.7vw,108px);}
@@ -2509,8 +2507,6 @@ internal sealed class OverlayServer : IDisposable
   .ot9-actor .ot9-cat-wrap{width:100%;height:100%;animation:none !important;transform-origin:50% 100%;}
   .ot9-actor .ot9-cat-img{animation:none !important;will-change:transform;}
   .ot9-actor .ot9-shadow{position:absolute;left:50%;bottom:3px;width:72%;height:15%;z-index:0;transform-origin:50% 50%;will-change:transform,opacity;}
-  .ot9-actor .ot9-cat-tag{position:absolute;left:50%;bottom:calc(100% + 4px);top:auto;margin:0;z-index:3;pointer-events:none;transform:translateX(-50%);}
-  .ot9-cat-tag{margin-top:2px;padding:2px 10px;border-radius:999px;background:rgba(255,246,228,.92);border:1px solid rgba(152,102,56,.42);color:#5a371b;font-size:11px;font-weight:700;letter-spacing:.4px;box-shadow:0 3px 8px rgba(42,22,8,.16);white-space:nowrap;}
   .ot9-cat-fx{position:absolute;right:4px;top:4px;z-index:2;font-size:15px;font-weight:800;color:#8a4b1f;text-shadow:0 0 6px #fffaf0,0 1px 0 #fffaf0;pointer-events:none;animation:ot9Fx 2.6s ease-in-out infinite;}
   @keyframes ot9Fx{0%,100%{opacity:.2;transform:translateY(4px) scale(.9);}50%{opacity:1;transform:translateY(-8px) scale(1.1);}}
   .ot9-act-sleep .ot9-cat-img{animation:ot9Breathe 3.2s ease-in-out infinite;}
@@ -2684,7 +2680,6 @@ internal sealed class OverlayServer : IDisposable
      .ot9-cat-wrap{width:118px;height:108px;}
      .ot9-spot.s0 .ot9-cat-wrap{width:86px;height:79px;}
      .ot9-spot.s3 .ot9-cat-wrap{width:80px;height:73px;}
-     .ot9-cat-tag{font-size:10px;padding:1.5px 8px;}
      .ot9-spot.s0{left:22px;bottom:calc(100% + 6px);}
    }
    /* 超长文案自适应（data-compact=1/2 放在媒体查询之后以确保优先；标题用整行 line-clamp，正文用整行 line-height 倍数避免半行切字） */
@@ -2795,7 +2790,6 @@ internal sealed class OverlayServer : IDisposable
      .ot9-spot.s2{left:62%;bottom:8%;}
      .ot9-spot.s1 .ot9-cat-wrap,.ot9-spot.s2 .ot9-cat-wrap{width:92px;height:84px;}
      .ot9-spot.s3 .ot9-cat-wrap{width:58px;height:54px;}
-     .ot9-spot.s3 .ot9-cat-tag{font-size:9px;padding:1px 6px;}
      .ot8-chime{width:44px;z-index:2;}
    }
    /* 大画布浏览器源同步桌面 HUD 拖动位置（显式开启；守望先锋样式 3 永不启用，默认全局关时仅 ?syncPos=1 单源开启） */
@@ -4407,10 +4401,6 @@ var lastGlLyricKey='', lastOwLyricKey='';
     fx.textContent=act.fx;
     wrap.appendChild(fx);
     host.appendChild(wrap);
-    var tag=document.createElement('div');
-    tag.className='ot9-cat-tag';
-    tag.textContent=breed.name+' · '+act.label;
-    host.appendChild(tag);
   }
   function getSpotBox(spotIdx){
     var host=document.getElementById('o9Spot'+spotIdx);
@@ -4477,7 +4467,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     }
     return out;
   }
-  // 未参与本次移动且当前可见的静态坑位猫身与标签矩形（硬避障，杜绝横穿静止猫）
+  // 未参与本次移动且当前可见的静态坑位猫身矩形（硬避障，杜绝横穿静止猫）
   function getCatStaticSpotRects(excludeA, excludeB){
     var stage=document.getElementById('o9Stage');
     if(!stage) return [];
@@ -4487,9 +4477,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       var host=document.getElementById('o9Spot'+s);
       if(!host || host.classList.contains('moving') || !host.children.length) continue;
       var wr=rectInStage(host.querySelector('.ot9-cat-wrap'), sr);
-      var tr=rectInStage(host.querySelector('.ot9-cat-tag'), sr);
       if(wr) out.push(wr);
-      if(tr) out.push(tr);
     }
     return out;
   }
@@ -4521,9 +4509,9 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var stage=document.getElementById('o9Stage');
     var sr=stage ? stage.getBoundingClientRect() : {width:1920, height:1080};
     var W=sr.width||1920, H=sr.height||1080;
-    var padX=Math.max(Math.max(fbW*0.5, fbW*0.5*maxPersp), 64*Math.max(1,maxPersp))+3;
+    var padX=fbW*0.55*Math.max(1,maxPersp)+3;
     var padTop=fbH*0.5+4;
-    var padBot=Math.max(0, -fbH*0.5 + (fbH+25)*maxPersp + hopAmp)+4;
+    var padBot=Math.max(0, fbH*0.5*(maxPersp-1))+hopAmp+4;
     var exR=[];
     for(var i=0;i<obstacles.length;i++){
       var r=obstacles[i];
@@ -4531,7 +4519,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       if(e.R-e.L>2 && e.B-e.T>2) exR.push(e);
     }
     var minX=8, maxX=Math.max(minX, W-8);
-    var minY=Math.max(28, fbH*0.5+hopAmp+30), maxY=Math.max(minY, H-fbH*0.35-8);
+    var minY=Math.max(28, fbH*0.5+hopAmp+30), maxY=Math.max(minY, H-fbH*0.5-12);
     function cl(p){
       return {x:Math.max(minX,Math.min(maxX,p.x)), y:Math.max(minY,Math.min(maxY,p.y))};
     }
@@ -4579,6 +4567,13 @@ var lastGlLyricKey='', lastOwLyricKey='';
     return out;
   }
   // 连续解析时间轴运动对象（delayMs 并入时间轴，无需嵌套延时回调；rot/sx/sy/hop/persp 全程连续无分段跳变）
+  function catPoseAt(m, t){
+    if(t<=0.01 || t>=0.99) return -1;
+    if(m.kind==='walk') return Math.floor(t*m.nHops*2)%2;
+    if(m.kind==='jump-up') return t<0.14 ? -1 : (t<0.56 ? 2 : (t<0.86 ? 3 : -1));
+    if(m.kind==='jump-down') return t<0.12 ? -1 : (t<0.28 ? 2 : (t<0.86 ? 3 : -1));
+    return t<0.14 ? -1 : (t<0.54 ? 2 : (t<0.86 ? 3 : -1));
+  }
   function buildCatMotion(breed, fb, tb, pathPts, delayMs, kind, label, fxText, goneAfterDone, tagAbove){
     var pts=(pathPts && pathPts.length>=2) ? pathPts : [{x:fb.x+fb.w*0.5,y:fb.y+fb.h*0.5},{x:tb.x+tb.w*0.5,y:tb.y+tb.h*0.5}];
     var cum=[0], totalLen=0, segFacing=[];
@@ -4597,8 +4592,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       b:breed, fb:fb, tb:tb, fbW:fb.w, fbH:fb.h, pts:pts, cum:cum, totalLen:totalLen, segFacing:segFacing,
       dur:Math.round(baseMs*breed.speed), delayMs:delayMs||0, nHops:Math.max(2, Math.round(totalLen/155)),
       hopAmp:hopAmp, endScale:(fb.w>1 ? tb.w/fb.w : 1), maxPersp:Math.max(1, fb.w>1 ? tb.w/fb.w : 1),
-      kind:kind, label:label || (kind==='jump-up' ? breed.upWord : (kind==='jump-down' ? breed.downWord : breed.walkWord)),
-      fxText:fxText || (breed.trait==='parkour' ? '✧' : '🐾'), goneAfterDone:!!goneAfterDone, tagAbove:(tagAbove!==false)
+      kind:kind, goneAfterDone:!!goneAfterDone
     };
   }
   function sampleCatMotion(m, elapsedMs){
@@ -4620,16 +4614,13 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var persp=catLerp(1, m.endScale, u);
     return {t:t, cx:cx, cy:cy, hop:hop, persp:persp, facing:facing, sx:sx, sy:sy, rot:rot};
   }
-  // 与 moveCatActor 写入 DOM 的 transform 完全同源：body = .ot9-cat-wrap 实框，tag = 猫顶上方胶囊标签实框（分开校验避免联合外接框虚报碰撞）
-  function catActorBoxes(m, elapsedMs){
+  // 与 moveCatActor 写入 DOM 的 transform 完全同源：猫身 .ot9-cat-wrap 实框（按用户设计决定已去掉猫上下文字标签，无标签碰撞面）
+  function catBodyBox(m, elapsedMs){
     var p=sampleCatMotion(m, elapsedMs);
-    var l=p.cx-m.fbW*p.persp*0.5, r=p.cx+m.fbW*p.persp*0.5;
-    var bt=p.cy+m.fbH*0.5-m.fbH*p.persp-p.hop, bb=p.cy+m.fbH*0.5-p.hop;
-    var tagB=bt-4*p.persp, tagT=tagB-21*p.persp, thw=60*p.persp;
-    return {
-      body:{L:l, T:bt, R:r, B:bb},
-      tag:{L:p.cx-thw, T:tagT, R:p.cx+thw, B:tagB}
-    };
+    return {L:p.cx-m.fbW*p.persp*0.5, T:p.cy+m.fbH*0.5-m.fbH*p.persp-p.hop, R:p.cx+m.fbW*p.persp*0.5, B:p.cy+m.fbH*0.5-p.hop};
+  }
+  function catSettledBox(m){
+    return {L:m.tb.x, T:m.tb.y, R:m.tb.x+m.tb.w, B:m.tb.y+m.tb.h};
   }
   function boxOverlapArea(a, b){
     var w=Math.min(a.R,b.R)-Math.max(a.L,b.L), h=Math.min(a.B,b.B)-Math.max(a.T,b.T);
@@ -4643,44 +4634,35 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var h=Math.min(a.B+pad,b.B+pad)-Math.max(a.T-pad,b.T-pad);
     return (w>0 && h>0) ? w*h : 0;
   }
-  function staticSpotParts(m){
-    var b=m.tb, hw=60;
-    var tagB=m.tagAbove ? (b.y-4) : (b.y+b.h+24), tagT=m.tagAbove ? (b.y-25) : (b.y+b.h+3);
-    return { body:{L:b.x, T:b.y, R:b.x+b.w, B:b.y+b.h}, tag:{L:b.x+b.w*0.5-hw, T:tagT, R:b.x+b.w*0.5+hw, B:tagB} };
-  }
-  // 逐时刻（全时间轴 180 采样点）校验：猫身与标签各自不碰文字/旁观静态猫、双猫身/标签互不重叠（>=2px 间距）、任意时刻可见猫数与品种数 >=4
+  // 逐时刻（全时间轴 180 采样点）校验：移动猫身不碰文字/旁观静态猫、双猫身互不重叠（>=2px 间距）、不裁出视口顶底、任意时刻可见猫数与品种数 >=4
   function validateCatPair(mA, mB, textRects, catRects, W, H, otherBreedIds){
     var tFinA=mA.delayMs+mA.dur, tFinB=mB.delayMs+mB.dur;
     var tMax=Math.max(tFinA, tFinB), steps=180;
-    var sA=staticSpotParts(mA), sB=staticSpotParts(mB);
     for(var i=0;i<=steps;i++){
       var tMs=tMax*i/steps;
       var aSettled=tMs>=tFinA, bSettled=tMs>=tFinB;
-      var pa=null, pb=null, aVis=false, bVis=false, aGone=false, bGone=false;
+      var aBox=null, bBox=null, aVis=false, bVis=false, aGone=false, bGone=false;
       if(aSettled){
         if(mA.goneAfterDone){ aGone=true; }
-        else { pa=sA; aVis=true; }
+        else { aBox=catSettledBox(mA); aVis=true; }
       } else {
-        pa=catActorBoxes(mA, tMs);
-        for(var ta=0;ta<textRects.length;ta++){ if(boxOverlapArea(pa.tag, textRects[ta])>0.5 || boxOverlapArea(pa.body, textRects[ta])>0.5) return false; }
-        for(var sa=0;sa<catRects.length;sa++){ if(boxOverlapAreaPadded(pa.body, catRects[sa], 1)>0 || boxOverlapAreaPadded(pa.tag, catRects[sa], 0.5)>0) return false; }
-        aVis=(tMs<mA.delayMs) || boxInViewport(pa.body, W, H);
+        aBox=catBodyBox(mA, tMs);
+        if(aBox.B>H-2 || aBox.T<1) return false;
+        for(var ta=0;ta<textRects.length;ta++){ if(boxOverlapArea(aBox, textRects[ta])>0.5) return false; }
+        for(var sa=0;sa<catRects.length;sa++){ if(boxOverlapAreaPadded(aBox, catRects[sa], 1)>0) return false; }
+        aVis=(tMs<mA.delayMs) || boxInViewport(aBox, W, H);
       }
       if(bSettled){
         if(mB.goneAfterDone){ bGone=true; }
-        else { pb=sB; bVis=true; }
+        else { bBox=catSettledBox(mB); bVis=true; }
       } else {
-        pb=catActorBoxes(mB, tMs);
-        for(var tb2=0;tb2<textRects.length;tb2++){ if(boxOverlapArea(pb.tag, textRects[tb2])>0.5 || boxOverlapArea(pb.body, textRects[tb2])>0.5) return false; }
-        for(var sb=0;sb<catRects.length;sb++){ if(boxOverlapAreaPadded(pb.body, catRects[sb], 1)>0 || boxOverlapAreaPadded(pb.tag, catRects[sb], 0.5)>0) return false; }
-        bVis=(tMs<mB.delayMs) || boxInViewport(pb.body, W, H);
+        bBox=catBodyBox(mB, tMs);
+        if(bBox.B>H-2 || bBox.T<1) return false;
+        for(var tb2=0;tb2<textRects.length;tb2++){ if(boxOverlapArea(bBox, textRects[tb2])>0.5) return false; }
+        for(var sb=0;sb<catRects.length;sb++){ if(boxOverlapAreaPadded(bBox, catRects[sb], 1)>0) return false; }
+        bVis=(tMs<mB.delayMs) || boxInViewport(bBox, W, H);
       }
-      if(!aGone && !bGone && pa && pb){
-        if(boxOverlapAreaPadded(pa.body, pb.body, 1)>0 ||
-           boxOverlapAreaPadded(pa.tag, pb.body, 1)>0 ||
-           boxOverlapAreaPadded(pa.body, pb.tag, 1)>0 ||
-           boxOverlapAreaPadded(pa.tag, pb.tag, 1)>0) return false;
-      }
+      if(!aGone && !bGone && aBox && bBox && boxOverlapAreaPadded(aBox, bBox, 1)>0) return false;
       var vc=otherBreedIds.length, breeds={};
       for(var bi=0;bi<otherBreedIds.length;bi++) breeds['id'+otherBreedIds[bi]]=true;
       if(aVis){ vc++; breeds['id'+mA.breedIdx]=true; }
@@ -4692,11 +4674,16 @@ var lastGlLyricKey='', lastOwLyricKey='';
   }
   function buildRoutePool(sPt, ePt, viaPts, obstacles, mProto){
     var routes=[];
+    var stage=document.getElementById('o9Stage');
+    var sr=stage ? stage.getBoundingClientRect() : {width:1920, height:1080};
+    var W=sr.width||1920, H=sr.height||1080;
+    var loY=Math.max(32, mProto.fbH*0.5+mProto.hopAmp+34), hiY=Math.max(loY, H-mProto.fbH*0.5-16);
     var direct=planCatRoute(sPt, ePt, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
     if(direct) routes.push(direct);
     for(var v=0;v<viaPts.length && routes.length<6;v++){
-      var via=viaPts[v];
-      if(!via) continue;
+      var rawVia=viaPts[v];
+      if(!rawVia) continue;
+      var via={x:Math.max(48, Math.min(W-48, rawVia.x)), y:Math.max(loY, Math.min(hiY, rawVia.y))};
       if(Math.sqrt(Math.pow(via.x-sPt.x,2)+Math.pow(via.y-sPt.y,2))<36) continue;
       if(Math.sqrt(Math.pow(via.x-ePt.x,2)+Math.pow(via.y-ePt.y,2))<36) continue;
       var l1=planCatRoute(sPt, via, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
@@ -4776,14 +4763,6 @@ var lastGlLyricKey='', lastOwLyricKey='';
     sprite.className='ot9-sprite';
     sprite.style.backgroundImage='url(\''+b.anim+'\')';
     wrap.appendChild(sprite);
-    var fx=document.createElement('span');
-    fx.className='ot9-cat-fx';
-    fx.textContent=m.fxText;
-    wrap.appendChild(fx);
-    var tag=document.createElement('div');
-    tag.className='ot9-cat-tag';
-    tag.textContent=b.name+' · '+m.label;
-    wrap.appendChild(tag);
     actor.appendChild(wrap);
 
     var lastPose=-99;
@@ -4806,13 +4785,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     function applyFrameAt(elapsedMs){
       var p=sampleCatMotion(m, elapsedMs);
       var hop=p.hop, persp=p.persp;
-      var pose=-1;
-      if(p.t>0.01 && p.t<0.99){
-        if(m.kind==='walk') pose=Math.floor(p.t*m.nHops*2)%2;
-        else if(m.kind==='jump-up') pose=p.t<0.14 ? -1 : (p.t<0.56 ? 2 : (p.t<0.86 ? 3 : -1));
-        else if(m.kind==='jump-down') pose=p.t<0.12 ? -1 : (p.t<0.28 ? 2 : (p.t<0.86 ? 3 : -1));
-        else pose=p.t<0.14 ? -1 : (p.t<0.54 ? 2 : (p.t<0.86 ? 3 : -1));
-      }
+      var pose=catPoseAt(m, p.t);
       var rOut=(pose===2 || pose===3) ? p.rot*0.45 : p.rot;
       actor.style.transform='translate3d('+(p.cx-fb.w*0.5).toFixed(1)+'px,'+(p.cy-fb.h*0.5).toFixed(1)+'px,0)';
       wrap.style.transform='translate3d(0,'+(-hop).toFixed(1)+'px,0) scale('+persp.toFixed(3)+')';

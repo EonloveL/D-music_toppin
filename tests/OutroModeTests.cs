@@ -748,7 +748,7 @@ namespace MusicToppin.Tests
                 "outro list budget: 弹幕与队列可用高度入签名并按整行预算裁剪（RA-M3）");
 
             TestRun.Check(oh.Contains("@keyframes ot7RainA") && oh.Contains("@keyframes ot7RainB") &&
-                          oh.Contains("animation:ot7RainA 1.55s linear infinite") && oh.Contains("animation:ot7RainB 1.55s linear infinite") &&
+                          oh.Contains("animation:ot7RainA 1.55s linear infinite") && oh.Contains("animation:ot7RainB 1.55s linear infinite") && oh.Contains("inset:-440px -100px") &&
                           !oh.Contains("ot7Rain 1.55s linear infinite") &&
                           oh.Contains("#outroOverlay.has-custom-bg .ot7-rain{opacity:0;}") &&
                           oh.Contains("#outroOverlay.has-custom-bg .ot7-rain::before,#outroOverlay.has-custom-bg .ot7-rain::after{animation-play-state:paused;}"),
@@ -759,6 +759,9 @@ namespace MusicToppin.Tests
                           oh.Contains("if(outroOverlay.className!=='') outroOverlay.className='';") &&
                           oh.Contains("im.onerror=function(){ im.style.visibility='hidden'; };"),
                 "outro dom: 弹幕徽标走 outroStatics 缓存差分写、非下播 className 幂等与静态美术失败隐藏（RB-L5/RC-M2/RA-L4）");
+
+            TestRun.Check(!oh.Contains("ot9-cat-tag") && !oh.Contains("tagBottomPx") && !oh.Contains("catTagLocalTable"),
+                "outro cat label: 猫咪上下品种/动作文字标签按设计全部移除（仅保留纯立绘与动作图集，无动作说明不一致）");
 
             TestRun.Check(!OutroPolicy.ShouldClearCurtainFeedback(true, "影院幕布已拉开") &&
                           OutroPolicy.ShouldClearCurtainFeedback(false, "影院幕布已合上（平滑过渡动画）") &&
