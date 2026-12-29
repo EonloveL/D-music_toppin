@@ -4509,9 +4509,9 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var stage=document.getElementById('o9Stage');
     var sr=stage ? stage.getBoundingClientRect() : {width:1920, height:1080};
     var W=sr.width||1920, H=sr.height||1080;
-    var padX=fbW*0.55*Math.max(1,maxPersp)+3;
+    var padX=fbW*0.5*Math.max(1,maxPersp)*1.08+3;
     var padTop=fbH*0.5+4;
-    var padBot=Math.max(0, fbH*0.5*(maxPersp-1))+hopAmp+4;
+    var padBot=fbH*(maxPersp-0.5)+hopAmp+4;
     var exR=[];
     for(var i=0;i<obstacles.length;i++){
       var r=obstacles[i];
@@ -4519,7 +4519,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       if(e.R-e.L>2 && e.B-e.T>2) exR.push(e);
     }
     var minX=8, maxX=Math.max(minX, W-8);
-    var minY=Math.max(28, fbH*0.5+hopAmp+30), maxY=Math.max(minY, H-fbH*0.5-12);
+    var minY=Math.max(20, fbH*(maxPersp-0.5)+hopAmp+8), maxY=Math.max(minY, H-fbH*0.5-12);
     function cl(p){
       return {x:Math.max(minX,Math.min(maxX,p.x)), y:Math.max(minY,Math.min(maxY,p.y))};
     }
@@ -4635,9 +4635,15 @@ var lastGlLyricKey='', lastOwLyricKey='';
     return (w>0 && h>0) ? w*h : 0;
   }
   // 逐时刻（全时间轴 180 采样点）校验：移动猫身不碰文字/旁观静态猫、双猫身互不重叠（>=2px 间距）、不裁出视口顶底、任意时刻可见猫数与品种数 >=4
+  function rectToBox(r){
+    return {L:r.x, T:r.y, R:r.x+r.w, B:r.y+r.h};
+  }
   function validateCatPair(mA, mB, textRects, catRects, W, H, otherBreedIds){
     var tFinA=mA.delayMs+mA.dur, tFinB=mB.delayMs+mB.dur;
     var tMax=Math.max(tFinA, tFinB), steps=180;
+    var textBoxes=[], catBoxes=[];
+    for(var ti=0;ti<textRects.length;ti++) textBoxes.push(rectToBox(textRects[ti]));
+    for(var ci=0;ci<catRects.length;ci++) catBoxes.push(rectToBox(catRects[ci]));
     for(var i=0;i<=steps;i++){
       var tMs=tMax*i/steps;
       var aSettled=tMs>=tFinA, bSettled=tMs>=tFinB;
@@ -4648,8 +4654,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
       } else {
         aBox=catBodyBox(mA, tMs);
         if(aBox.B>H-2 || aBox.T<1) return false;
-        for(var ta=0;ta<textRects.length;ta++){ if(boxOverlapArea(aBox, textRects[ta])>0.5) return false; }
-        for(var sa=0;sa<catRects.length;sa++){ if(boxOverlapAreaPadded(aBox, catRects[sa], 1)>0) return false; }
+        for(var ta=0;ta<textBoxes.length;ta++){ if(boxOverlapArea(aBox, textBoxes[ta])>0.5) return false; }
+        for(var sa=0;sa<catBoxes.length;sa++){ if(boxOverlapAreaPadded(aBox, catBoxes[sa], 1)>0) return false; }
         aVis=(tMs<mA.delayMs) || boxInViewport(aBox, W, H);
       }
       if(bSettled){
@@ -4658,8 +4664,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
       } else {
         bBox=catBodyBox(mB, tMs);
         if(bBox.B>H-2 || bBox.T<1) return false;
-        for(var tb2=0;tb2<textRects.length;tb2++){ if(boxOverlapArea(bBox, textRects[tb2])>0.5) return false; }
-        for(var sb=0;sb<catRects.length;sb++){ if(boxOverlapAreaPadded(bBox, catRects[sb], 1)>0) return false; }
+        for(var tb2=0;tb2<textBoxes.length;tb2++){ if(boxOverlapArea(bBox, textBoxes[tb2])>0.5) return false; }
+        for(var sb=0;sb<catBoxes.length;sb++){ if(boxOverlapAreaPadded(bBox, catBoxes[sb], 1)>0) return false; }
         bVis=(tMs<mB.delayMs) || boxInViewport(bBox, W, H);
       }
       if(!aGone && !bGone && aBox && bBox && boxOverlapAreaPadded(aBox, bBox, 1)>0) return false;
