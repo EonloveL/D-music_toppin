@@ -319,7 +319,12 @@ namespace MusicToppin.Tests
                           oh.Contains("ot6-center") && oh.Contains("ot7-deck") &&
                           oh.Contains("ot7-sky-lights") && oh.Contains("ot7NeonFlicker") &&
                           oh.Contains("ot8-chime") && oh.Contains("ot8-glints") && oh.Contains("ot8-bubbles") && oh.Contains("ot8-radio") &&
-                          oh.Contains("ot9-cats") && oh.Contains("ot9-chalk") && oh.Contains("ot9-cork") && oh.Contains("startCatCafeLoop") &&
+                          oh.Contains("ot9-cats") && oh.Contains("ot9-chalk") && oh.Contains("ot9-cork") &&
+                          oh.Contains("id=\"o9Stage\"") && oh.Contains(".ot9-stage") && oh.Contains(".ot9-shadow") &&
+                          oh.Contains("moveCatActor") && oh.Contains("jump-up") && oh.Contains("jump-down") && oh.Contains("jump-across") &&
+                          oh.Contains("trait:'chubby'") && oh.Contains("trait:'graceful'") && oh.Contains("trait:'playful'") &&
+                          oh.Contains("trait:'agile'") && oh.Contains("trait:'steady'") && oh.Contains("trait:'parkour'") &&
+                          oh.Contains("startCatCafeLoop") && oh.Contains("stopCatCafeLoop") &&
                           oh.Contains("has-custom-bg") &&
                           !oh.Contains("ot5-gramo") && !oh.Contains("GRAMOPHONE") &&
                           oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&

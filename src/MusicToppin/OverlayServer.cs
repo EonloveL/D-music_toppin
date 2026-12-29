@@ -2477,20 +2477,32 @@ internal sealed class OverlayServer : IDisposable
   .ot9-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(255,222,164,.08) 0%,rgba(62,36,18,.12) 68%,rgba(34,18,8,.30) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""9""] .ot9-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(38,24,14,.38) 0%,rgba(24,14,8,.62) 100%);}
   .ot9-cats{position:absolute;inset:0;z-index:4;pointer-events:none;}
-  .ot9-spot{position:absolute;display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:5;transition:opacity .55s ease;}
-  .ot9-spot .ot9-cat-wrap{transition:transform .55s ease;}
-  .ot9-spot.swap{opacity:0;}
-  .ot9-spot.swap .ot9-cat-wrap{transform:translateY(8px) scale(.94);}
-  .ot9-spot.s0{left:28px;bottom:calc(100% + 7px);}
-  .ot9-spot.s1{left:38.2%;bottom:13.2%;transform:translateX(-50%);}
-  .ot9-spot.s2{left:61.6%;bottom:13.2%;transform:translateX(-50%);}
+  .ot9-spot{position:absolute;display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:5;transition:opacity .45s ease;}
+  .ot9-spot.moving{visibility:hidden;}
+  .ot9-spot.nudge .ot9-cat-wrap{animation:ot9Nudge .42s ease-out;}
+  @keyframes ot9Nudge{0%{transform:translateY(0) scale(1);}35%{transform:translateY(-8px) scale(1.06,.94);}70%{transform:translateY(2px) scale(.97,1.03);}100%{transform:translateY(0) scale(1);}}
+  .ot9-spot.s0{left:28px;bottom:calc(100% + 6px);}
+  .ot9-spot.s1{left:38.4%;bottom:13.8%;transform:translateX(-50%);}
+  .ot9-spot.s2{left:61.6%;bottom:13.8%;transform:translateX(-50%);}
   .ot9-spot.s3{left:50%;bottom:calc(100% + 1px);transform:translateX(-50%);}
-  .ot9-spot.s0 .ot9-cat-tag,.ot9-spot.s3 .ot9-cat-tag{order:-1;margin-top:0;margin-bottom:2px;}
-  .ot9-cat-wrap{position:relative;width:clamp(92px,7.6vw,146px);height:clamp(84px,7vw,134px);display:flex;align-items:flex-end;justify-content:center;filter:drop-shadow(0 6px 12px rgba(46,24,10,.30));}
-  .ot9-spot.s3 .ot9-cat-wrap{width:clamp(80px,6.8vw,130px);height:clamp(73px,6.2vw,119px);}
-  .ot9-cat-img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;transform-origin:50% 92%;user-select:none;}
+  .ot9-spot.s0 .ot9-cat-tag,.ot9-spot.s3 .ot9-cat-tag{order:-1;margin-top:0;margin-bottom:4px;}
+  .ot9-spot.s1 .ot9-cat-tag,.ot9-spot.s2 .ot9-cat-tag{margin-top:6px;}
+  .ot9-cat-wrap{position:relative;width:clamp(108px,9.2vw,178px);height:clamp(99px,8.4vw,163px);display:flex;align-items:flex-end;justify-content:center;transform-origin:50% 100%;}
+  .ot9-spot.s0 .ot9-cat-wrap{width:clamp(82px,6.6vw,126px);height:clamp(75px,6.0vw,116px);}
+  .ot9-spot.s3 .ot9-cat-wrap{width:clamp(76px,6.2vw,118px);height:clamp(70px,5.7vw,108px);}
+  .ot9-shadow{position:absolute;left:50%;bottom:3px;width:72%;height:15%;border-radius:50%;transform:translateX(-50%);background:radial-gradient(ellipse at center,rgba(54,26,10,.50) 0%,rgba(68,36,14,.24) 55%,transparent 76%);filter:blur(3px);pointer-events:none;z-index:0;}
+  .ot9-spot.s0 .ot9-shadow,.ot9-spot.s3 .ot9-shadow{bottom:1px;width:64%;height:9%;background:radial-gradient(ellipse at center,rgba(38,18,6,.58) 0%,rgba(44,22,8,.22) 58%,transparent 78%);filter:blur(1.8px);}
+  .ot9-cat-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;transform-origin:50% 92%;user-select:none;filter:sepia(.09) saturate(1.06) brightness(.97) contrast(1.02);}
+  .ot9-spot.s0 .ot9-cat-img{filter:sepia(.10) saturate(1.04) brightness(.95) contrast(1.03) drop-shadow(0 -1px 3px rgba(255,244,205,.45));}
+  .ot9-spot.s3 .ot9-cat-img{filter:sepia(.13) saturate(1.06) brightness(.94) contrast(1.03);}
+  .ot9-stage{position:absolute;inset:0;z-index:6;pointer-events:none;overflow:hidden;}
+  .ot9-actor{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity;}
+  .ot9-actor .ot9-cat-wrap{width:100%;height:100%;animation:none !important;transform-origin:50% 100%;}
+  .ot9-actor .ot9-cat-img{animation:none !important;will-change:transform;}
+  .ot9-actor .ot9-shadow{position:absolute;left:50%;bottom:3px;width:72%;height:15%;z-index:0;transform-origin:50% 50%;will-change:transform,opacity;}
+  .ot9-actor .ot9-cat-tag{position:absolute;left:50%;top:0;margin:0;z-index:2;pointer-events:none;will-change:transform;}
   .ot9-cat-tag{margin-top:2px;padding:2px 10px;border-radius:999px;background:rgba(255,246,228,.92);border:1px solid rgba(152,102,56,.42);color:#5a371b;font-size:11px;font-weight:700;letter-spacing:.4px;box-shadow:0 3px 8px rgba(42,22,8,.16);white-space:nowrap;}
-  .ot9-cat-fx{position:absolute;right:4px;top:4px;font-size:15px;font-weight:800;color:#8a4b1f;text-shadow:0 0 6px #fffaf0,0 1px 0 #fffaf0;pointer-events:none;animation:ot9Fx 2.6s ease-in-out infinite;}
+  .ot9-cat-fx{position:absolute;right:4px;top:4px;z-index:2;font-size:15px;font-weight:800;color:#8a4b1f;text-shadow:0 0 6px #fffaf0,0 1px 0 #fffaf0;pointer-events:none;animation:ot9Fx 2.6s ease-in-out infinite;}
   @keyframes ot9Fx{0%,100%{opacity:.2;transform:translateY(4px) scale(.9);}50%{opacity:1;transform:translateY(-8px) scale(1.1);}}
   .ot9-act-sleep .ot9-cat-img{animation:ot9Breathe 3.2s ease-in-out infinite;}
   .ot9-act-play .ot9-cat-img{animation:ot9Bounce 1.25s ease-in-out infinite;}
@@ -2658,10 +2670,11 @@ internal sealed class OverlayServer : IDisposable
      .ot9-disc{width:88px;height:88px;}
      .ot9-dcov{width:40px;height:40px;}
      .ot9-arm{height:60px;right:20px;top:12px;}
-     .ot9-cat-wrap{width:92px;height:84px;}
-     .ot9-spot.s3 .ot9-cat-wrap{width:84px;height:77px;}
+     .ot9-cat-wrap{width:118px;height:108px;}
+     .ot9-spot.s0 .ot9-cat-wrap{width:86px;height:79px;}
+     .ot9-spot.s3 .ot9-cat-wrap{width:80px;height:73px;}
      .ot9-cat-tag{font-size:10px;padding:1.5px 8px;}
-     .ot9-spot.s0{left:22px;bottom:calc(100% + 7px);}
+     .ot9-spot.s0{left:22px;bottom:calc(100% + 6px);}
    }
    /* 超长文案自适应（data-compact=1/2 放在媒体查询之后以确保优先；标题用整行 line-clamp，正文用整行 line-height 倍数避免半行切字） */
    #outroOverlay[data-compact=""1""] .outro-pill{padding:5px 12px;font-size:12px;}
@@ -3182,6 +3195,7 @@ internal sealed class OverlayServer : IDisposable
         <div class=""ot9-qlist"" id=""o9QList""></div>
       </div>
     </div>
+    <div class=""ot9-stage"" id=""o9Stage"" aria-hidden=""true""></div>
   </div>
 </div>
 <div id=""wrap"">
@@ -4305,14 +4319,15 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var outroCovLastNonce=-1;
   var outroLastCompact=-1;
   var outroSigOQ='', outroSigO2Q='', outroSigO4Q='', outroSigO5Q='', outroSigO6Q='', outroSigO7Q='', outroSigO8Q='', outroSigO9Q='', outroSigODm='';
-  var catCafeTimer=null, catCafeActive=[], catCafeCursor=0;
+  var catCafeTimer=null, catCafeStartTout=null, catCafeActive=[], catCafeActs=[], catCafeCursor=0;
+  var catCafeBusy=false, catCafeRafs=[], catCafeTouts=[];
   var CAT_BREEDS=[
-    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=29'},
-    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=29'},
-    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=29'},
-    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=29'},
-    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=29'},
-    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=29'}
+    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=29',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
+    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=29',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
+    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=29',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
+    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=29',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
+    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=29',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
+    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=29',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
   ];
   var CAT_ACTS=[
     {id:'sleep',label:'晒太阳打盹',fx:'Zzz'},
@@ -4321,12 +4336,26 @@ var lastGlLyricKey='', lastOwLyricKey='';
     {id:'watch',label:'歪头看弹幕',fx:'?'},
     {id:'music',label:'晃尾听歌',fx:'♪'}
   ];
+  function catLerp(a,b,t){ return a+(b-a)*t; }
+  function catEaseInOut(t){ return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+  function trackCatTout(fn, ms){
+    var id=setTimeout(function(){
+      var idx=catCafeTouts.indexOf(id);
+      if(idx>=0) catCafeTouts.splice(idx,1);
+      fn();
+    }, ms);
+    catCafeTouts.push(id);
+    return id;
+  }
   function renderCatSpot(spotIdx, breed, act){
     var host=document.getElementById('o9Spot'+spotIdx);
     if(!host) return;
     host.textContent='';
     var wrap=document.createElement('div');
     wrap.className='ot9-cat-wrap ot9-act-'+act.id;
+    var sh=document.createElement('span');
+    sh.className='ot9-shadow';
+    wrap.appendChild(sh);
     var img=document.createElement('img');
     img.className='ot9-cat-img';
     img.src=breed.src;
@@ -4343,37 +4372,321 @@ var lastGlLyricKey='', lastOwLyricKey='';
     tag.textContent=breed.name+' · '+act.label;
     host.appendChild(tag);
   }
+  function getSpotBox(spotIdx){
+    var host=document.getElementById('o9Spot'+spotIdx);
+    var stage=document.getElementById('o9Stage');
+    if(!host || !stage) return null;
+    var wrap=host.querySelector('.ot9-cat-wrap');
+    if(!wrap) return null;
+    var sr=stage.getBoundingClientRect();
+    var wr=wrap.getBoundingClientRect();
+    if(sr.width<10 || wr.width<10) return null;
+    return {x:wr.left-sr.left, y:wr.top-sr.top, w:wr.width, h:wr.height, high:(spotIdx===0 || spotIdx===3)};
+  }
+  function getExitBox(side, floorRef){
+    var stage=document.getElementById('o9Stage');
+    var sr=stage ? stage.getBoundingClientRect() : {width:1920,height:1080};
+    var x=side<0 ? Math.max(8, sr.width*0.23 - floorRef.w*0.5) : Math.min(sr.width-floorRef.w-8, sr.width*0.77 - floorRef.w*0.5);
+    return {x:x, y:floorRef.y, w:floorRef.w, h:floorRef.h, high:false};
+  }
+  function moveCatActor(opts, onDone){
+    var stage=document.getElementById('o9Stage');
+    if(!stage || !opts || !opts.fromBox || !opts.toBox){ if(onDone) onDone(); return; }
+    var b=opts.breed, fb=opts.fromBox, tb=opts.toBox;
+    var fcx=fb.x+fb.w*0.5, fby=fb.y+fb.h;
+    var tcx=tb.x+tb.w*0.5, tby=tb.y+tb.h;
+    var dx=tcx-fcx, dy=tby-fby;
+    var dist=Math.sqrt(dx*dx+dy*dy);
+    var kind=opts.moveKind;
+    if(!kind){
+      if(dy<-36) kind='jump-up';
+      else if(dy>36) kind='jump-down';
+      else if(fb.high && tb.high) kind='jump-across';
+      else kind='walk';
+    }
+    var baseMs=kind==='walk' ? Math.max(1050, Math.min(2000, dist*3.2)) : (kind==='jump-down' ? Math.max(880, Math.min(1450, 760+dist*1.15)) : Math.max(980, Math.min(1650, 880+dist*1.15)));
+    var dur=Math.round(baseMs*b.speed);
+    var label=opts.label || (kind==='jump-up' ? b.upWord : (kind==='jump-down' || kind==='jump-across' ? b.downWord : b.walkWord));
+    var fxText=opts.fxText || (kind==='jump-up' ? '↑' : (kind==='jump-down' ? '↓' : (b.trait==='parkour' ? '✧' : '🐾')));
+    var facing=dx<-18 ? -1 : 1;
+    var actor=document.createElement('div');
+    actor.className='ot9-actor';
+    actor.style.width=fb.w+'px';
+    actor.style.height=fb.h+'px';
+    var sh=document.createElement('span');
+    sh.className='ot9-shadow';
+    actor.appendChild(sh);
+    var wrap=document.createElement('div');
+    wrap.className='ot9-cat-wrap';
+    var img=document.createElement('img');
+    img.className='ot9-cat-img';
+    img.src=b.src;
+    img.alt='';
+    img.draggable=false;
+    wrap.appendChild(img);
+    var fx=document.createElement('span');
+    fx.className='ot9-cat-fx';
+    fx.textContent=fxText;
+    wrap.appendChild(fx);
+    actor.appendChild(wrap);
+    var tag=document.createElement('div');
+    tag.className='ot9-cat-tag';
+    tag.textContent=b.name+' · '+label;
+    actor.appendChild(tag);
+    stage.appendChild(actor);
+    var endScale=fb.w>1 ? (tb.w/fb.w) : 1;
+    var peakY=kind==='jump-up'
+      ? Math.min(fby,tby) - Math.max(92, dist*0.26)*b.arcBoost
+      : (kind==='jump-down' ? fby - 42*b.arcBoost : Math.min(fby,tby) - Math.max(96, dist*0.25)*b.arcBoost);
+    var t0=null, rafId=0;
+    function frame(ts){
+      if(!catCafeTimer){ if(actor.parentNode) actor.parentNode.removeChild(actor); return; }
+      if(t0===null) t0=ts;
+      var t=Math.min(1, (ts-t0)/dur);
+      var cx=fcx, surfY=fby, airY=0, sx=1, sy=1, rot=0, persp=1;
+      if(kind==='walk'){
+        var u=catEaseInOut(t);
+        cx=catLerp(fcx, tcx, u);
+        surfY=catLerp(fby, tby, u);
+        persp=catLerp(1, endScale, u);
+        var stepWave=Math.sin(t*Math.PI*b.stepFreq);
+        var hop=Math.abs(stepWave)*b.stepAmp;
+        if(b.trait==='parkour') hop*=((Math.floor(t*b.stepFreq)%2===0)?1.28:0.78);
+        airY=hop;
+        rot=Math.sin(t*Math.PI*b.stepFreq*2)*b.waddle;
+        var sq=1-(1-Math.min(1,Math.abs(stepWave)*2.2))*(1-b.crouchY)*0.28;
+        sy=sq;
+        sx=b.trait==='agile' ? 1.06 : (1+(1-sq)*0.7);
+        if(b.trait==='agile') sy*=0.94;
+      } else if(kind==='jump-up'){
+        if(t<0.22){
+          var p=t/0.22;
+          var dip=Math.sin(p*Math.PI);
+          if(b.trait==='steady') dip=Math.abs(Math.sin(p*Math.PI*2))*0.92;
+          sy=catLerp(1, b.crouchY, dip);
+          sx=1+(1-sy)*0.78;
+          rot=facing*-4*dip;
+        } else if(t<0.80){
+          var u=(t-0.22)/0.58;
+          var inv=1-u;
+          cx=catLerp(fcx, tcx, u);
+          surfY=catLerp(fby, tby, u);
+          var py=inv*inv*fby + 2*inv*u*peakY + u*u*tby;
+          airY=Math.max(0, surfY-py);
+          persp=catLerp(1, endScale, u);
+          var stretch=Math.sin(u*Math.PI);
+          sy=1+stretch*0.14;
+          sx=1-stretch*0.09;
+          rot=facing*catLerp(-b.tiltMax, b.tiltMax*0.72, u);
+          if(b.trait==='parkour') rot+=Math.sin(u*Math.PI*3)*5;
+        } else {
+          var l=(t-0.80)/0.20;
+          cx=tcx; surfY=tby; persp=endScale;
+          var damp=Math.sin(l*Math.PI)*(1-l*0.35);
+          if(b.trait==='chubby' || b.trait==='parkour') damp=Math.sin(l*Math.PI*2)*0.85*(1-l*0.5);
+          sy=catLerp(1, b.landSquash, Math.max(0,damp));
+          sx=1+(1-sy)*0.82;
+        }
+      } else if(kind==='jump-down'){
+        if(t<0.16){
+          var p=t/0.16;
+          var dip=Math.sin(p*Math.PI);
+          sy=catLerp(1, Math.max(0.84, b.crouchY), dip*0.75);
+          sx=1+(1-sy)*0.6;
+          rot=facing*6*dip;
+        } else if(t<0.78){
+          var u=(t-0.16)/0.62;
+          var inv=1-u;
+          cx=catLerp(fcx, tcx, u);
+          surfY=catLerp(fby, tby, u);
+          var py=inv*inv*fby + 2*inv*u*peakY + u*u*tby;
+          var gravY=catLerp(py, fby+(tby-fby)*u*u, 0.25);
+          airY=Math.max(0, surfY-gravY);
+          persp=catLerp(1, endScale, u);
+          var str=Math.sin(u*Math.PI);
+          sy=1+str*0.11;
+          sx=1-str*0.07;
+          rot=facing*catLerp(-4, b.tiltMax*0.85, u);
+          if(b.trait==='parkour') rot+=Math.sin(u*Math.PI*3)*4;
+        } else {
+          var l=(t-0.78)/0.22;
+          cx=tcx; surfY=tby; persp=endScale;
+          var damp=Math.sin(l*Math.PI)*(1-l*0.25);
+          if(b.trait==='chubby' || b.trait==='parkour') damp=Math.sin(l*Math.PI*2)*0.9*(1-l*0.45);
+          sy=catLerp(1, b.landSquash, Math.max(0,damp));
+          sx=1+(1-sy)*0.88;
+        }
+      } else {
+        if(t<0.18){
+          var dip=Math.sin((t/0.18)*Math.PI);
+          sy=catLerp(1, b.crouchY, dip);
+          sx=1+(1-sy)*0.72;
+        } else if(t<0.80){
+          var u=(t-0.18)/0.62;
+          var inv=1-u;
+          cx=catLerp(fcx, tcx, u);
+          surfY=catLerp(fby, tby, u);
+          var py=inv*inv*fby + 2*inv*u*peakY + u*u*tby;
+          airY=Math.max(0, surfY-py);
+          persp=catLerp(1, endScale, u);
+          var str=Math.sin(u*Math.PI);
+          sy=1+str*0.13;
+          sx=1-str*0.08;
+          rot=facing*catLerp(-b.tiltMax*0.85, b.tiltMax*0.75, u);
+        } else {
+          var l=(t-0.80)/0.20;
+          cx=tcx; surfY=tby; persp=endScale;
+          var damp=Math.sin(l*Math.PI)*(1-l*0.3);
+          sy=catLerp(1, b.landSquash, Math.max(0,damp));
+          sx=1+(1-sy)*0.8;
+        }
+      }
+      var op=1;
+      if(opts.fadeIn && t<0.24) op=t/0.24;
+      if(opts.fadeOut && t>0.76) op=Math.max(0, (1-t)/0.24);
+      actor.style.opacity=op.toFixed(3);
+      actor.style.transform='translate3d('+(cx-fb.w*0.5).toFixed(1)+'px,'+(surfY-fb.h).toFixed(1)+'px,0)';
+      wrap.style.transform='translate3d(0,'+(-airY).toFixed(1)+'px,0) scale('+persp.toFixed(3)+')';
+      img.style.transform='scaleX('+(facing*sx).toFixed(3)+') scaleY('+sy.toFixed(3)+') rotate('+rot.toFixed(2)+'deg)';
+      var shFade=Math.max(0.10, 1 - airY/160);
+      var shScale=persp * Math.max(0.32, 1 - airY/220);
+      sh.style.opacity=shFade.toFixed(3);
+      sh.style.transform='translateX(-50%) scale('+shScale.toFixed(3)+')';
+      var tagY=fb.h*(1-persp) - airY - 24;
+      tag.style.transform='translate3d(-50%,'+tagY.toFixed(1)+'px,0)';
+      if(t<1){
+        rafId=requestAnimationFrame(frame);
+        catCafeRafs.push(rafId);
+      } else {
+        if(actor.parentNode) actor.parentNode.removeChild(actor);
+        if(onDone) onDone();
+      }
+    }
+    rafId=requestAnimationFrame(frame);
+    catCafeRafs.push(rafId);
+  }
+  function setSpotHidden(idx, hidden){
+    var el=document.getElementById('o9Spot'+idx);
+    if(el){ if(hidden) el.classList.add('moving'); else el.classList.remove('moving'); }
+  }
+  function nudgeSpot(idx){
+    var el=document.getElementById('o9Spot'+idx);
+    if(!el) return;
+    el.classList.remove('nudge');
+    void el.offsetWidth;
+    el.classList.add('nudge');
+    var fx=el.querySelector('.ot9-cat-fx');
+    if(fx) fx.textContent='!';
+    trackCatTout(function(){ if(el) el.classList.remove('nudge'); }, 460);
+  }
   function initCatCafe(){
     catCafeActive=[2,1,0,4];
-    var initActs=[3,0,1,4];
-    for(var i=0;i<4;i++) renderCatSpot(i, CAT_BREEDS[catCafeActive[i]], CAT_ACTS[initActs[i]]);
+    catCafeActs=[3,0,1,4];
+    catCafeCursor=0;
+    catCafeBusy=false;
+    for(var i=0;i<4;i++){
+      setSpotHidden(i, false);
+      renderCatSpot(i, CAT_BREEDS[catCafeActive[i]], CAT_ACTS[catCafeActs[i]]);
+    }
   }
-  function rotateCatCafe(){
-    var spot=catCafeCursor%4;
-    catCafeCursor++;
+  function pickSpotAct(spot, seed){ return spot===3 ? 4 : ((seed+spot)%4); }
+  function runSwapMove(fromSpot, toSpot){
+    var fb=getSpotBox(fromSpot), tb=getSpotBox(toSpot);
+    if(!fb || !tb){ catCafeBusy=false; return; }
+    var bA=catCafeActive[fromSpot], bB=catCafeActive[toSpot];
+    var actA=pickSpotAct(toSpot, catCafeCursor+2);
+    var actB=pickSpotAct(fromSpot, catCafeCursor+1);
+    setSpotHidden(fromSpot, true);
+    var done=0;
+    function finish(){
+      done++;
+      if(done<2) return;
+      catCafeActive[toSpot]=bA; catCafeActs[toSpot]=actA;
+      catCafeActive[fromSpot]=bB; catCafeActs[fromSpot]=actB;
+      renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);
+      renderCatSpot(fromSpot, CAT_BREEDS[bB], CAT_ACTS[actB]);
+      setSpotHidden(toSpot, false);
+      setSpotHidden(fromSpot, false);
+      catCafeBusy=false;
+    }
+    var reactDelay=Math.round((fb.high!==tb.high ? 460 : 380)*CAT_BREEDS[bA].speed);
+    moveCatActor({breed:CAT_BREEDS[bA], fromBox:fb, toBox:tb}, finish);
+    trackCatTout(function(){
+      if(!catCafeTimer) return;
+      nudgeSpot(toSpot);
+      trackCatTout(function(){
+        if(!catCafeTimer) return;
+        setSpotHidden(toSpot, true);
+        moveCatActor({breed:CAT_BREEDS[bB], fromBox:tb, toBox:fb}, finish);
+      }, 260);
+    }, reactDelay);
+  }
+  function runEnterDisplaceMove(targetSpot, side){
     var pool=[];
     for(var b=0;b<CAT_BREEDS.length;b++){
       if(catCafeActive.indexOf(b)<0) pool.push(b);
     }
-    var nextBreed=pool.length ? pool[catCafeCursor%pool.length] : ((catCafeActive[spot]+1)%CAT_BREEDS.length);
-    var nextAct=spot===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+spot)%4];
-    catCafeActive[spot]=nextBreed;
-    var el=document.getElementById('o9Spot'+spot);
-    if(!el) return;
-    el.classList.add('swap');
-    setTimeout(function(){
+    if(!pool.length){ runSwapMove(1, targetSpot); return; }
+    var newB=pool[catCafeCursor%pool.length];
+    var oldB=catCafeActive[targetSpot];
+    var tb=getSpotBox(targetSpot);
+    var refBox=getSpotBox(side<0 ? 1 : 2) || tb;
+    if(!tb || !refBox){ catCafeBusy=false; return; }
+    var entryBox=getExitBox(side, refBox);
+    var exitBox=getExitBox(-side, refBox);
+    var newAct=pickSpotAct(targetSpot, catCafeCursor+3);
+    var done=0;
+    function finish(){
+      done++;
+      if(done<2) return;
+      catCafeActive[targetSpot]=newB; catCafeActs[targetSpot]=newAct;
+      renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);
+      setSpotHidden(targetSpot, false);
+      catCafeBusy=false;
+    }
+    moveCatActor({breed:CAT_BREEDS[newB], fromBox:entryBox, toBox:tb, fadeIn:true}, finish);
+    trackCatTout(function(){
       if(!catCafeTimer) return;
-      renderCatSpot(spot, CAT_BREEDS[nextBreed], nextAct);
-      el.classList.remove('swap');
-    }, 520);
+      nudgeSpot(targetSpot);
+      trackCatTout(function(){
+        if(!catCafeTimer) return;
+        setSpotHidden(targetSpot, true);
+        moveCatActor({breed:CAT_BREEDS[oldB], fromBox:tb, toBox:exitBox, fadeOut:true}, finish);
+      }, 260);
+    }, Math.round(420*CAT_BREEDS[newB].speed));
+  }
+  function stepCatCafe(){
+    if(catCafeBusy || document.hidden) return;
+    if(!outroOverlay || outroOverlay.getAttribute('data-ostyle')!=='9' || !outroOverlay.classList.contains('on')) return;
+    var scen=catCafeCursor%5;
+    catCafeCursor++;
+    catCafeBusy=true;
+    if(scen===0) runSwapMove(2, 0);
+    else if(scen===1) runSwapMove(1, 2);
+    else if(scen===2) runEnterDisplaceMove(3, 1);
+    else if(scen===3) runSwapMove(1, 3);
+    else runEnterDisplaceMove(2, -1);
   }
   function startCatCafeLoop(){
     if(catCafeTimer) return;
     initCatCafe();
-    catCafeTimer=setInterval(rotateCatCafe, 14000);
+    catCafeStartTout=trackCatTout(stepCatCafe, 3600);
+    catCafeTimer=setInterval(stepCatCafe, 10500);
   }
   function stopCatCafeLoop(){
     if(catCafeTimer){ clearInterval(catCafeTimer); catCafeTimer=null; }
+    if(catCafeStartTout){ clearTimeout(catCafeStartTout); catCafeStartTout=null; }
+    for(var i=0;i<catCafeTouts.length;i++) clearTimeout(catCafeTouts[i]);
+    catCafeTouts=[];
+    for(var r=0;r<catCafeRafs.length;r++) cancelAnimationFrame(catCafeRafs[r]);
+    catCafeRafs=[];
+    catCafeBusy=false;
+    var stage=document.getElementById('o9Stage');
+    if(stage) stage.textContent='';
+    for(var s=0;s<4;s++){
+      var el=document.getElementById('o9Spot'+s);
+      if(el){ el.classList.remove('moving'); el.classList.remove('nudge'); }
+    }
   }
   var outroDmSigs={};
   var outroReportedErr={};
