@@ -302,6 +302,7 @@ namespace MusicToppin.Tests
                           oh.Contains("ot5-musicbox") && oh.Contains("ot5-medallion") && oh.Contains("ot5-rune-ring") &&
                           oh.Contains("if(oStyle<0 || oStyle>7) oStyle=0;") &&
                           oh.Contains("ot6-center") && oh.Contains("ot7-deck") &&
+                          oh.Contains("ot7-sky-lights") && oh.Contains("ot7NeonFlicker") &&
                           oh.Contains("has-custom-bg") &&
                           !oh.Contains("ot5-gramo") && !oh.Contains("GRAMOPHONE") &&
                           oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&

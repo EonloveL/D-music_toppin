@@ -2325,6 +2325,23 @@ internal sealed class OverlayServer : IDisposable
   #outroOverlay.has-custom-bg .ot7-default-bg{opacity:0;}
   .ot7-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(8,18,28,.28) 0%,rgba(6,12,20,.56) 68%,rgba(3,6,12,.76) 100%),linear-gradient(180deg,rgba(4,10,18,.42) 0%,rgba(245,158,11,.05) 48%,rgba(3,8,16,.54) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""7""] .ot7-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(5,12,22,.62) 0%,rgba(4,8,16,.80) 100%);}
+  /* 雨夜高楼动态闪烁光效（按 cyber-rain-bg.jpg 建筑坐标定位；自定义背景时自动隐藏） */
+  .ot7-sky-lights{position:absolute;inset:0;z-index:2;pointer-events:none;mix-blend-mode:screen;transition:opacity .6s ease;}
+  #outroOverlay.has-custom-bg .ot7-sky-lights{opacity:0;}
+  .ot7-sky-lights i{position:absolute;display:block;border-radius:50%;pointer-events:none;}
+  .ot7-sky-lights .l1{left:23.5%;top:59.5%;width:10%;height:2.8%;border-radius:40%;background:radial-gradient(ellipse at center,rgba(165,243,252,.95) 0%,rgba(34,211,238,.58) 38%,transparent 76%);filter:blur(4px);animation:ot7SkyFlicker 6.8s ease-in-out infinite;}
+  .ot7-sky-lights .l2{left:41%;top:48%;width:22%;height:26%;background:radial-gradient(ellipse at center,rgba(253,230,138,.48) 0%,rgba(245,158,11,.24) 44%,transparent 74%);filter:blur(18px);animation:ot7SkyPulse 5.6s ease-in-out infinite;}
+  .ot7-sky-lights .l3{left:70%;top:27%;width:16%;height:34%;background:radial-gradient(ellipse at center,rgba(103,232,249,.42) 0%,rgba(34,211,238,.20) 46%,transparent 75%);filter:blur(14px);animation:ot7SkyFlicker 7.2s ease-in-out infinite;animation-delay:-1.8s;}
+  .ot7-sky-lights .l4{left:32%;top:29.5%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fef3c7;box-shadow:0 0 6px 2px rgba(249,115,22,.90),0 0 16px 5px rgba(245,158,11,.48);animation:ot7Beacon 2.6s ease-in-out infinite;}
+  .ot7-sky-lights .l5{left:54.6%;top:30.2%;width:6px;height:6px;transform:translate(-50%,-50%);background:#ecfeff;box-shadow:0 0 6px 2px rgba(34,211,238,.90),0 0 14px 4px rgba(6,182,212,.45);animation:ot7Beacon 3.1s ease-in-out infinite;animation-delay:-1.1s;}
+  .ot7-sky-lights .l6{left:95.2%;top:25.5%;width:7px;height:7px;transform:translate(-50%,-50%);background:#fef3c7;box-shadow:0 0 6px 2px rgba(245,158,11,.92),0 0 16px 5px rgba(234,88,12,.48);animation:ot7Beacon 2.2s ease-in-out infinite;animation-delay:-0.5s;}
+  .ot7-sky-lights .l7{left:56%;top:72%;width:20%;height:14%;background:radial-gradient(ellipse at center,rgba(251,191,36,.36) 0%,rgba(217,119,6,.16) 50%,transparent 76%);filter:blur(16px);animation:ot7SkyPulse 6.4s ease-in-out infinite;animation-delay:-2.4s;}
+  .ot7-sky-lights .l8{left:78%;top:74%;width:16%;height:14%;background:radial-gradient(ellipse at center,rgba(34,211,238,.36) 0%,rgba(8,145,178,.16) 52%,transparent 76%);filter:blur(16px);animation:ot7SkyPulse 7.8s ease-in-out infinite;animation-delay:-3.7s;}
+  @keyframes ot7SkyPulse{0%,100%{opacity:.42;}50%{opacity:.95;}}
+  @keyframes ot7PillPulse{0%,100%{opacity:.80;}50%{opacity:1;}}
+  @keyframes ot7SkyFlicker{0%,19%,21%,53%,55%,84%,100%{opacity:.88;}20%{opacity:.34;}54%{opacity:.48;}85%{opacity:.30;}}
+  @keyframes ot7Beacon{0%,100%{opacity:.22;transform:translate(-50%,-50%) scale(.8);}50%{opacity:1;transform:translate(-50%,-50%) scale(1.22);}}
+  @keyframes ot7NeonFlicker{0%,52%,55%,84%,87%,100%{opacity:1;}53.5%{opacity:.78;}85.5%{opacity:.72;}}
   .ot7-rain{position:absolute;inset:-20% -10%;z-index:2;pointer-events:none;background-image:repeating-linear-gradient(104deg,transparent 0 46px,rgba(125,211,252,.11) 46px 47.5px,transparent 47.5px 118px),repeating-linear-gradient(104deg,transparent 0 74px,rgba(253,230,138,.08) 74px 75px,transparent 75px 170px);background-size:280px 320px,360px 420px;animation:ot7Rain 1.55s linear infinite;opacity:.62;}
   @keyframes ot7Rain{0%{background-position:0 0,0 0;}100%{background-position:-68px 320px,-88px 420px;}}
   .ot7-drops{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;}
@@ -2342,18 +2359,18 @@ internal sealed class OverlayServer : IDisposable
   .ot7-box::before{left:-1px;top:-1px;border-left:2px solid #fbbf24;border-top:2px solid #fbbf24;border-top-left-radius:8px;}
   .ot7-box::after{right:-1px;bottom:-1px;border-right:2px solid #22d3ee;border-bottom:2px solid #22d3ee;border-bottom-right-radius:8px;}
   .ot7-dm-panel{left:36px;top:64px;bottom:64px;width:23.5%;max-width:410px;padding:22px 20px;display:flex;flex-direction:column;overflow:hidden;}
-  .ot7-head{font-family:Consolas,""Microsoft YaHei UI"",monospace;font-size:12.5px;font-weight:700;letter-spacing:1.5px;color:#67e8f9;padding-bottom:10px;border-bottom:1px solid rgba(34,211,238,.28);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
+  .ot7-head{font-family:Consolas,""Microsoft YaHei UI"",monospace;font-size:12.5px;font-weight:700;letter-spacing:1.5px;color:#ecfeff;text-shadow:0 0 4px rgba(34,211,238,.95),0 0 12px rgba(6,182,212,.68),0 0 22px rgba(8,145,178,.40);padding-bottom:10px;border-bottom:1px solid rgba(34,211,238,.28);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
   .ot7-led{width:7px;height:7px;border-radius:50%;background:#22d3ee;box-shadow:0 0 10px #22d3ee;display:inline-block;margin-right:7px;animation:ot7Blink 2s ease-in-out infinite;}
   @keyframes ot7Blink{0%,100%{opacity:1;}50%{opacity:.32;}}
   .ot7-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;margin-top:12px;}
   .ot7-dm-row{flex-shrink:0;padding:8px 11px;border-radius:5px;background:linear-gradient(90deg,rgba(34,211,238,.12),rgba(15,23,42,.42));border-left:2px solid #fbbf24;font-size:13.5px;line-height:1.46;color:#f0f9ff;text-shadow:0 1px 6px rgba(0,0,0,.78);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .ot7-dm-row b{color:#fcd34d;font-weight:700;margin-right:6px;}
   .ot7-center{left:50%;top:50%;transform:translate(-50%,-50%);width:41.5%;max-width:740px;max-height:80vh;padding:38px 46px 32px;text-align:center;overflow:hidden;}
-  .ot7-tele{display:flex;justify-content:space-between;align-items:center;font-family:Consolas,monospace;font-size:11.5px;letter-spacing:1.8px;color:#67e8f9;opacity:.9;padding-bottom:12px;border-bottom:1px dashed rgba(34,211,238,.28);}
-  .ot7-pill{padding:3px 10px;border-radius:4px;background:rgba(245,158,11,.16);border:1px solid rgba(251,191,36,.52);color:#fde68a;font-size:11px;letter-spacing:1.4px;}
-  .ot7-title{font-family:""Microsoft YaHei UI"",""PingFang SC"",sans-serif;font-size:clamp(30px,2.7vw,50px);font-weight:800;line-height:1.26;letter-spacing:1.6px;margin-top:24px;color:#fff7e6;text-shadow:0 0 24px rgba(245,158,11,.46),0 0 10px rgba(34,211,238,.20),0 4px 18px rgba(0,0,0,.88);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word;}
-  .ot7-rule{width:190px;height:2px;margin:22px auto;background:linear-gradient(90deg,transparent,#22d3ee 28%,#fde68a 50%,#f59e0b 72%,transparent);box-shadow:0 0 12px rgba(34,211,238,.36);}
-  .ot7-msg{font-size:clamp(16px,1.15vw,21px);line-height:1.68;max-height:calc(1.68em * 5);overflow:hidden;color:rgba(240,249,255,.94);white-space:pre-wrap;text-shadow:0 2px 12px rgba(0,0,0,.85);word-break:break-word;}
+  .ot7-tele{display:flex;justify-content:space-between;align-items:center;font-family:Consolas,monospace;font-size:11.5px;letter-spacing:1.8px;color:#ecfeff;text-shadow:0 0 4px rgba(34,211,238,.95),0 0 12px rgba(6,182,212,.68),0 0 22px rgba(8,145,178,.40);opacity:.94;padding-bottom:12px;border-bottom:1px dashed rgba(34,211,238,.36);}
+  .ot7-pill{padding:3px 10px;border-radius:4px;background:rgba(245,158,11,.18);border:1px solid rgba(253,230,138,.78);color:#fffef5;font-size:11px;letter-spacing:1.4px;box-shadow:0 0 10px rgba(251,191,36,.52),inset 0 0 8px rgba(251,191,36,.26);text-shadow:0 0 6px #fde68a,0 0 14px rgba(245,158,11,.78);animation:ot7PillPulse 4.2s ease-in-out infinite;}
+  .ot7-title{font-family:""Microsoft YaHei UI"",""PingFang SC"",sans-serif;font-size:clamp(30px,2.7vw,50px);font-weight:800;line-height:1.26;letter-spacing:1.6px;margin-top:24px;color:#fffef5;-webkit-text-stroke:.5px rgba(255,248,220,.72);text-shadow:0 0 2px #fff,0 0 7px #fde68a,0 0 16px #f59e0b,0 0 32px rgba(245,158,11,.84),0 0 60px rgba(217,119,6,.56);animation:ot7NeonFlicker 9.5s ease-in-out infinite;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word;}
+  .ot7-rule{width:210px;height:2px;margin:22px auto;background:linear-gradient(90deg,transparent,#22d3ee 22%,#ffffff 50%,#f59e0b 78%,transparent);box-shadow:0 0 8px rgba(34,211,238,.72),0 0 18px rgba(245,158,11,.56);}
+  .ot7-msg{font-size:clamp(16px,1.15vw,21px);line-height:1.68;max-height:calc(1.68em * 5);overflow:hidden;color:rgba(240,249,255,.96);white-space:pre-wrap;text-shadow:0 0 8px rgba(56,189,248,.34),0 2px 10px rgba(0,0,0,.86);word-break:break-word;}
   .ot7-foot{margin-top:26px;padding-top:12px;border-top:1px dashed rgba(251,191,36,.32);font-family:Consolas,""Microsoft YaHei UI"",monospace;font-size:12px;letter-spacing:1px;color:#fde68a;display:flex;justify-content:space-between;gap:12px;}
   .ot7-right{position:absolute;right:36px;top:64px;bottom:64px;width:23.5%;max-width:410px;z-index:3;display:flex;flex-direction:column;justify-content:center;gap:20px;overflow:hidden;}
   .ot7-deck{position:relative;flex:0 0 auto;padding:18px 20px 18px;}
@@ -2372,7 +2389,7 @@ internal sealed class OverlayServer : IDisposable
   .ot7-spec i:nth-child(6){animation-delay:-.74s;}
   .ot7-spec i:nth-child(7){animation-delay:-.28s;}
   @keyframes ot7Bar{0%,100%{transform:scaleY(.22);}42%{transform:scaleY(.92);}70%{transform:scaleY(.46);}}
-  .ot7-song{font-size:18px;font-weight:700;color:#fff7e6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 10px rgba(0,0,0,.78);}
+  .ot7-song{font-size:18px;font-weight:700;color:#fffef2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 4px rgba(253,230,138,.86),0 0 14px rgba(245,158,11,.66),0 2px 8px rgba(0,0,0,.84);}
   .ot7-art{font-size:12.5px;color:#67e8f9;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot7-lyr{font-size:13px;color:#fde68a;margin-top:8px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot7-bar{height:4px;border-radius:99px;background:rgba(34,211,238,.18);overflow:hidden;margin-top:10px;}
@@ -2836,6 +2853,7 @@ internal sealed class OverlayServer : IDisposable
   <div class=""o-theme"" data-ot=""7"">
     <div class=""ot7-default-bg""></div>
     <div class=""ot7-scrim""></div>
+    <div class=""ot7-sky-lights"" aria-hidden=""true""><i class=""l1""></i><i class=""l2""></i><i class=""l3""></i><i class=""l4""></i><i class=""l5""></i><i class=""l6""></i><i class=""l7""></i><i class=""l8""></i></div>
     <div class=""ot7-rain"" aria-hidden=""true""></div>
     <div class=""ot7-drops"" aria-hidden=""true""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class=""ot7-scan"" aria-hidden=""true""></div>
