@@ -2501,6 +2501,7 @@ internal sealed class OverlayServer : IDisposable
   .ot9-shadow{position:absolute;left:50%;bottom:3px;width:72%;height:15%;border-radius:50%;transform:translateX(-50%);background:radial-gradient(ellipse at center,rgba(54,26,10,.50) 0%,rgba(68,36,14,.24) 55%,transparent 76%);filter:blur(3px);pointer-events:none;z-index:0;}
   .ot9-spot.s0 .ot9-shadow,.ot9-spot.s3 .ot9-shadow{bottom:1px;width:64%;height:9%;background:radial-gradient(ellipse at center,rgba(38,18,6,.58) 0%,rgba(44,22,8,.22) 58%,transparent 78%);filter:blur(1.8px);}
   .ot9-cat-img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;transform-origin:50% 92%;user-select:none;filter:sepia(.09) saturate(1.06) brightness(.97) contrast(1.02);}
+  .ot9-sprite{position:relative;z-index:1;width:100%;height:100%;display:none;background-repeat:no-repeat;background-size:400% 100%;background-position:0% 0%;pointer-events:none;transform-origin:50% 92%;will-change:transform;filter:sepia(.09) saturate(1.06) brightness(.97) contrast(1.02);}
   .ot9-spot.s0 .ot9-cat-img{filter:sepia(.10) saturate(1.04) brightness(.95) contrast(1.03) drop-shadow(0 -1px 3px rgba(255,244,205,.45));}
   .ot9-spot.s3 .ot9-cat-img{filter:sepia(.13) saturate(1.06) brightness(.94) contrast(1.03);}
   .ot9-stage{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;}
@@ -4360,15 +4361,23 @@ var lastGlLyricKey='', lastOwLyricKey='';
   // 风格 9 治愈猫咖：零新增常驻定时器编排（节拍复用既有 /state 400ms 轮询时间戳，单段走位为限时 rAF 位移，停止/隐藏即取消并幂等清理）
   var catCafeActive=[], catCafeActs=[], catCafeCursor=0, catBreedCursor=0;
   var catCafeBusy=false, catCafeRunning=false, catCafeRendered=false, catCafeEpoch=0, catNextStepAt=0;
-  var catCafeRafs=[];
+  var catCafeRafs=[], catAnimsPreloaded=false;
   var CAT_BREEDS=[
-    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=30',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
-    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=30',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
-    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=30',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
-    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=30',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
-    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=30',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
-    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=30',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
+    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=30',anim:'/assets/outro/cat-orange-anim.png?v=30',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
+    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=30',anim:'/assets/outro/cat-ragdoll-anim.png?v=30',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
+    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=30',anim:'/assets/outro/cat-calico-anim.png?v=30',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
+    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=30',anim:'/assets/outro/cat-siamese-anim.png?v=30',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
+    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=30',anim:'/assets/outro/cat-british-anim.png?v=30',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
+    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=30',anim:'/assets/outro/cat-tuxedo-anim.png?v=30',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
   ];
+  function preloadCatAnims(){
+    if(catAnimsPreloaded) return;
+    catAnimsPreloaded=true;
+    for(var i=0;i<CAT_BREEDS.length;i++){
+      var im=new Image();
+      im.src=CAT_BREEDS[i].anim;
+    }
+  }
   var CAT_ACTS=[
     {id:'sleep',label:'晒太阳打盹',fx:'Zzz'},
     {id:'play',label:'扑毛线球',fx:'✦'},
@@ -4763,6 +4772,10 @@ var lastGlLyricKey='', lastOwLyricKey='';
     img.alt='';
     img.draggable=false;
     wrap.appendChild(img);
+    var sprite=document.createElement('div');
+    sprite.className='ot9-sprite';
+    sprite.style.backgroundImage='url(\''+b.anim+'\')';
+    wrap.appendChild(sprite);
     var fx=document.createElement('span');
     fx.className='ot9-cat-fx';
     fx.textContent=m.fxText;
@@ -4773,12 +4786,37 @@ var lastGlLyricKey='', lastOwLyricKey='';
     wrap.appendChild(tag);
     actor.appendChild(wrap);
 
+    var lastPose=-99;
+    function setActorPose(mode, tf){
+      if(mode!==lastPose){
+        lastPose=mode;
+        if(mode<0){
+          img.style.display='block';
+          sprite.style.display='none';
+        } else {
+          img.style.display='none';
+          sprite.style.display='block';
+          sprite.style.backgroundPosition=(mode*33.3333).toFixed(4)+'% 0%';
+        }
+      }
+      if(mode<0) img.style.transform=tf;
+      else sprite.style.transform=tf;
+    }
+
     function applyFrameAt(elapsedMs){
       var p=sampleCatMotion(m, elapsedMs);
       var hop=p.hop, persp=p.persp;
+      var pose=-1;
+      if(p.t>0.01 && p.t<0.99){
+        if(m.kind==='walk') pose=Math.floor(p.t*m.nHops*2)%2;
+        else if(m.kind==='jump-up') pose=p.t<0.14 ? -1 : (p.t<0.56 ? 2 : (p.t<0.86 ? 3 : -1));
+        else if(m.kind==='jump-down') pose=p.t<0.12 ? -1 : (p.t<0.28 ? 2 : (p.t<0.86 ? 3 : -1));
+        else pose=p.t<0.14 ? -1 : (p.t<0.54 ? 2 : (p.t<0.86 ? 3 : -1));
+      }
+      var rOut=(pose===2 || pose===3) ? p.rot*0.45 : p.rot;
       actor.style.transform='translate3d('+(p.cx-fb.w*0.5).toFixed(1)+'px,'+(p.cy-fb.h*0.5).toFixed(1)+'px,0)';
       wrap.style.transform='translate3d(0,'+(-hop).toFixed(1)+'px,0) scale('+persp.toFixed(3)+')';
-      img.style.transform='scaleX('+(p.facing*p.sx).toFixed(3)+') scaleY('+p.sy.toFixed(3)+') rotate('+p.rot.toFixed(2)+'deg)';
+      setActorPose(pose, 'scaleX('+(p.facing*p.sx).toFixed(3)+') scaleY('+p.sy.toFixed(3)+') rotate('+rOut.toFixed(2)+'deg)');
       var shFade=Math.max(0.30, 1-hop/80), shScale=persp*Math.max(0.45, 1-hop/90);
       sh.style.opacity=shFade.toFixed(3);
       sh.style.transform='translateX(-50%) scale('+shScale.toFixed(3)+')';
@@ -4809,6 +4847,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(el && el.classList.contains('nudge')) el.classList.remove('nudge');
   }
   function initCatCafe(){
+    preloadCatAnims();
     catCafeActive=[2,1,0,4];
     catCafeActs=[3,0,1,4];
     catCafeCursor=0;

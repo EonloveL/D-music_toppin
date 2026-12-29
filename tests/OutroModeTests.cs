@@ -314,6 +314,12 @@ namespace MusicToppin.Tests
                           oh.Contains("/assets/outro/cat-siamese.png") &&
                           oh.Contains("/assets/outro/cat-british.png") &&
                           oh.Contains("/assets/outro/cat-tuxedo.png") &&
+                          oh.Contains("/assets/outro/cat-orange-anim.png") &&
+                          oh.Contains("/assets/outro/cat-ragdoll-anim.png") &&
+                          oh.Contains("/assets/outro/cat-calico-anim.png") &&
+                          oh.Contains("/assets/outro/cat-siamese-anim.png") &&
+                          oh.Contains("/assets/outro/cat-british-anim.png") &&
+                          oh.Contains("/assets/outro/cat-tuxedo-anim.png") &&
                           oh.Contains("ot5-musicbox") && oh.Contains("ot5-medallion") && oh.Contains("ot5-rune-ring") &&
                           oh.Contains("if(oStyle<0 || oStyle>9) oStyle=0;") &&
                           oh.Contains("ot6-center") && oh.Contains("ot7-deck") &&
@@ -321,6 +327,7 @@ namespace MusicToppin.Tests
                           oh.Contains("ot8-chime") && oh.Contains("ot8-glints") && oh.Contains("ot8-bubbles") && oh.Contains("ot8-radio") &&
                           oh.Contains("ot9-cats") && oh.Contains("ot9-chalk") && oh.Contains("ot9-cork") &&
                           oh.Contains("id=\"o9Stage\"") && oh.Contains(".ot9-stage") && oh.Contains(".ot9-shadow") &&
+                          oh.Contains(".ot9-sprite") && oh.Contains("preloadCatAnims") && oh.Contains("setActorPose") &&
                           oh.Contains("moveCatActor") && oh.Contains("jump-up") && oh.Contains("jump-down") && oh.Contains("jump-across") &&
                           oh.Contains("trait:'chubby'") && oh.Contains("trait:'graceful'") && oh.Contains("trait:'playful'") &&
                           oh.Contains("trait:'agile'") && oh.Contains("trait:'steady'") && oh.Contains("trait:'parkour'") &&
@@ -346,6 +353,12 @@ namespace MusicToppin.Tests
                           OverlayServer.OutroAssetPath("cat-siamese.png") != null &&
                           OverlayServer.OutroAssetPath("cat-british.png") != null &&
                           OverlayServer.OutroAssetPath("cat-tuxedo.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-orange-anim.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-ragdoll-anim.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-calico-anim.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-siamese-anim.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-british-anim.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-tuxedo-anim.png") != null &&
                           OverlayServer.OutroAssetPath("../evil.png") == null &&
                           OverlayServer.OutroAssetPath("a/b.png") == null &&
                           OverlayServer.OutroAssetPath("bad.exe") == null &&
@@ -607,11 +620,11 @@ namespace MusicToppin.Tests
                 while (ne < oh.Length && char.IsDigit(oh[ne])) ne++;
                 if (oh.Substring(ns, ne - ns) != OverlayState.PageVersion.ToString()) allOutroAssetVerOk = false;
             }
-            TestRun.Check(outroUrlCount == 20 && allOutroAssetVerOk &&
+            TestRun.Check(outroUrlCount == 26 && allOutroAssetVerOk &&
                           oh.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion) &&
                           !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27") && !oh.Contains("?v=28") && !oh.Contains("?v=29"),
-                "outro pageVersion: 全部 20 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v29 旧残留 (count=" + outroUrlCount + ")");
+                "outro pageVersion: 全部 26 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v29 旧残留 (count=" + outroUrlCount + ")");
             // RC-M3 / v1.12.8 返修自包含纯字符串断言（零磁盘读取，干净目录单文件可运行）
             Func<string, System.Collections.Generic.List<string>> parseOutroStyles = (src) =>
             {
@@ -651,9 +664,11 @@ namespace MusicToppin.Tests
                 "hearth-parchment.png", "hearth-musicbox.jpg", "marble-gold-bg.jpg", "marble-relief-disc.jpg",
                 "cyber-rain-bg.jpg", "cyber-deck-stage.jpg", "summer-engawa-bg.jpg", "summer-mint-radio.jpg",
                 "catcafe-bg.jpg", "cat-orange.png", "cat-ragdoll.png", "cat-calico.png",
-                "cat-siamese.png", "cat-british.png", "cat-tuxedo.png"
+                "cat-siamese.png", "cat-british.png", "cat-tuxedo.png",
+                "cat-orange-anim.png", "cat-ragdoll-anim.png", "cat-calico-anim.png",
+                "cat-siamese-anim.png", "cat-british-anim.png", "cat-tuxedo-anim.png"
             };
-            TestRun.Check(refOutroFiles.SetEquals(expectedOutroFiles), "outro H5: 引用的 /assets/outro 文件名集合精确等于 19 个预期美术文件");
+            TestRun.Check(refOutroFiles.SetEquals(expectedOutroFiles), "outro H5: 引用的 /assets/outro 文件名集合精确等于 25 个预期美术文件");
 
             var siCount = 0;
             for (var siPos = oh.IndexOf("setInterval(", StringComparison.Ordinal); siPos >= 0;
