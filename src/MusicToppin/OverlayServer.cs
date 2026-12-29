@@ -2471,7 +2471,7 @@ internal sealed class OverlayServer : IDisposable
   .ot8-qrow:last-child{border-bottom:none;}
   .ot8-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-qrow small{color:#418288;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  /* ---- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 4 品种水彩立绘轮动 + 手写小黑板 + 软木猫爪便签 + 猫耳唱机） ---- */
+  /* ---- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 6 品种水彩立绘轮动 + 手写小黑板 + 软木猫爪便签 + 猫耳唱机） ---- */
   .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/catcafe-bg.jpg?v=29') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot9-default-bg{opacity:0;}
   .ot9-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(255,222,164,.08) 0%,rgba(62,36,18,.12) 68%,rgba(34,18,8,.30) 100%);}
@@ -3141,7 +3141,7 @@ internal sealed class OverlayServer : IDisposable
       </div>
     </div>
   </div>
-  <!-- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 4 品种水彩立绘轮动） -->
+  <!-- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 6 品种水彩立绘轮动） -->
   <div class=""o-theme"" data-ot=""9"">
     <div class=""ot9-default-bg"" aria-hidden=""true""></div>
     <div class=""ot9-scrim""></div>
@@ -4309,7 +4309,9 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var CAT_BREEDS=[
     {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=29'},
     {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=29'},
+    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=29'},
     {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=29'},
+    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=29'},
     {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=29'}
   ];
   var CAT_ACTS=[
@@ -4342,26 +4344,27 @@ var lastGlLyricKey='', lastOwLyricKey='';
     host.appendChild(tag);
   }
   function initCatCafe(){
-    catCafeActive=[2,1,0,3];
+    catCafeActive=[2,1,0,4];
     var initActs=[3,0,1,4];
     for(var i=0;i<4;i++) renderCatSpot(i, CAT_BREEDS[catCafeActive[i]], CAT_ACTS[initActs[i]]);
   }
   function rotateCatCafe(){
-    var a=catCafeCursor%4, b=(a+1)%4;
+    var spot=catCafeCursor%4;
     catCafeCursor++;
-    var tmp=catCafeActive[a]; catCafeActive[a]=catCafeActive[b]; catCafeActive[b]=tmp;
-    var elA=document.getElementById('o9Spot'+a), elB=document.getElementById('o9Spot'+b);
-    if(!elA || !elB) return;
-    elA.classList.add('swap');
-    elB.classList.add('swap');
-    var actA=a===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+a)%4];
-    var actB=b===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+b)%4];
+    var pool=[];
+    for(var b=0;b<CAT_BREEDS.length;b++){
+      if(catCafeActive.indexOf(b)<0) pool.push(b);
+    }
+    var nextBreed=pool.length ? pool[catCafeCursor%pool.length] : ((catCafeActive[spot]+1)%CAT_BREEDS.length);
+    var nextAct=spot===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+spot)%4];
+    catCafeActive[spot]=nextBreed;
+    var el=document.getElementById('o9Spot'+spot);
+    if(!el) return;
+    el.classList.add('swap');
     setTimeout(function(){
       if(!catCafeTimer) return;
-      renderCatSpot(a, CAT_BREEDS[catCafeActive[a]], actA);
-      renderCatSpot(b, CAT_BREEDS[catCafeActive[b]], actB);
-      elA.classList.remove('swap');
-      elB.classList.remove('swap');
+      renderCatSpot(spot, CAT_BREEDS[nextBreed], nextAct);
+      el.classList.remove('swap');
     }, 520);
   }
   function startCatCafeLoop(){

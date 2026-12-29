@@ -310,7 +310,9 @@ namespace MusicToppin.Tests
                           oh.Contains("/assets/outro/catcafe-bg.jpg") &&
                           oh.Contains("/assets/outro/cat-orange.png") &&
                           oh.Contains("/assets/outro/cat-ragdoll.png") &&
+                          oh.Contains("/assets/outro/cat-calico.png") &&
                           oh.Contains("/assets/outro/cat-siamese.png") &&
+                          oh.Contains("/assets/outro/cat-british.png") &&
                           oh.Contains("/assets/outro/cat-tuxedo.png") &&
                           oh.Contains("ot5-musicbox") && oh.Contains("ot5-medallion") && oh.Contains("ot5-rune-ring") &&
                           oh.Contains("if(oStyle<0 || oStyle>9) oStyle=0;") &&
@@ -323,7 +325,7 @@ namespace MusicToppin.Tests
                           oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&
                           oh.Contains("ot2-disc") && oh.Contains("ot3-pill") && oh.Contains("ot4-polaroid") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
-                "overlay H5: 包含 10 套下播风格（含写实夏日清凉午后 + 4 品种手绘水彩轮动治愈猫咖）、循环视频背景与退出清理");
+                "overlay H5: 包含 10 套下播风格（含写实夏日清凉午后 + 6 品种手绘水彩轮动治愈猫咖）、循环视频背景与退出清理");
             TestRun.Check(OverlayServer.OutroAssetPath("theater-curtain.jpg") != null &&
                           OverlayServer.OutroAssetPath("hearth-fireplace.png") != null &&
                           OverlayServer.OutroAssetPath("marble-gold-bg.jpg") != null &&
@@ -335,7 +337,9 @@ namespace MusicToppin.Tests
                           OverlayServer.OutroAssetPath("catcafe-bg.jpg") != null &&
                           OverlayServer.OutroAssetPath("cat-orange.png") != null &&
                           OverlayServer.OutroAssetPath("cat-ragdoll.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-calico.png") != null &&
                           OverlayServer.OutroAssetPath("cat-siamese.png") != null &&
+                          OverlayServer.OutroAssetPath("cat-british.png") != null &&
                           OverlayServer.OutroAssetPath("cat-tuxedo.png") != null &&
                           OverlayServer.OutroAssetPath("../evil.png") == null &&
                           OverlayServer.OutroAssetPath("a/b.png") == null &&
@@ -598,11 +602,11 @@ namespace MusicToppin.Tests
                 while (ne < oh.Length && char.IsDigit(oh[ne])) ne++;
                 if (oh.Substring(ns, ne - ns) != OverlayState.PageVersion.ToString()) allOutroAssetVerOk = false;
             }
-            TestRun.Check(outroUrlCount == 18 && allOutroAssetVerOk &&
+            TestRun.Check(outroUrlCount == 20 && allOutroAssetVerOk &&
                           oh.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion) &&
                           !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27") && !oh.Contains("?v=28"),
-                "outro pageVersion: 全部 18 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v28 旧残留 (count=" + outroUrlCount + ")");
+                "outro pageVersion: 全部 20 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v28 旧残留 (count=" + outroUrlCount + ")");
             TestRun.Check(OverlayServer.OutroAssetPath(" theater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg ") == null &&
                           OverlayServer.OutroAssetPath("\ttheater-bg.jpg") == null && OverlayServer.OutroAssetPath("theater-bg.jpg\t") == null &&
                           OverlayServer.OutroAssetPath("theater-bg.jpg") != null,
