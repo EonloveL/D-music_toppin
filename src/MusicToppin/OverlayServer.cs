@@ -4352,7 +4352,10 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var outroCovLastNonce=-1;
   var outroLastCompact=-1;
   var outroSigOQ='', outroSigO2Q='', outroSigO4Q='', outroSigO5Q='', outroSigO6Q='', outroSigO7Q='', outroSigO8Q='', outroSigO9Q='', outroSigODm='';
-  // 风格 9 治愈猫咖：零新增常驻定时器编排（节拍复用既有 /state 400ms 轮询时间戳，单段走位为限时 rAF 位移，停止/隐藏即取消并幂等清理）
+  // 风格 9 治愈猫咖：按用户设计决定采用「4 帧动作图集 + 无上下文字标签 + 固定轮换跑位剧本」编排；
+  // 固定三段串行接力（onDone 回调串联，零新增常驻定时器与延时回调）：任意时刻最多只有 1 只猫在移动（在飞 rAF <=1），
+  // 路径折线与驻留 hub 均经离线全品种几何核验（4 档推荐视口下不碰旁观静态猫/不碰文字/卡片遮挡余量 >=0.38/不出视口顶底），
+  // 节拍复用既有 400ms 轮询时间戳，停止/切走/隐藏即取消在飞 rAF 并幂等清理（含驻留演员）。
   var catCafeActive=[], catCafeActs=[], catCafeCursor=0, catBreedCursor=0;
   var catCafeBusy=false, catCafeRunning=false, catCafeRendered=false, catCafeEpoch=0, catNextStepAt=0;
   var catCafeRafs=[], catAnimsPreloaded=false;
@@ -4364,14 +4367,6 @@ var lastGlLyricKey='', lastOwLyricKey='';
     {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=30',anim:'/assets/outro/cat-british-anim.png?v=30',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
     {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=30',anim:'/assets/outro/cat-tuxedo-anim.png?v=30',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
   ];
-  function preloadCatAnims(){
-    if(catAnimsPreloaded) return;
-    catAnimsPreloaded=true;
-    for(var i=0;i<CAT_BREEDS.length;i++){
-      var im=new Image();
-      im.src=CAT_BREEDS[i].anim;
-    }
-  }
   var CAT_ACTS=[
     {id:'sleep',label:'晒太阳打盹',fx:'Zzz'},
     {id:'play',label:'扑毛线球',fx:'✦'},
@@ -4381,6 +4376,14 @@ var lastGlLyricKey='', lastOwLyricKey='';
   ];
   function catLerp(a,b,t){ return a+(b-a)*t; }
   function catEaseInOut(t){ return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+  function preloadCatAnims(){
+    if(catAnimsPreloaded) return;
+    catAnimsPreloaded=true;
+    for(var i=0;i<CAT_BREEDS.length;i++){
+      var im=new Image();
+      im.src=CAT_BREEDS[i].anim;
+    }
+  }
   function renderCatSpot(spotIdx, breed, act){
     var host=document.getElementById('o9Spot'+spotIdx);
     if(!host) return;
@@ -4422,9 +4425,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function nudgeSpot(idx){
     var el=document.getElementById('o9Spot'+idx);
     if(!el) return;
-    el.classList.remove('nudge');
-    void el.offsetWidth;
-    el.classList.add('nudge');
+    if(!el.classList.contains('nudge')) el.classList.add('nudge');
+    else { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); }
   }
   function kindOfMove(fb, tb){
     if(fb.high && !tb.high) return 'jump-down';
@@ -4444,129 +4446,59 @@ var lastGlLyricKey='', lastOwLyricKey='';
     for(var i=0;i<ts.length;i++){ if(ts[i].getAttribute('data-ot')==='9') return ts[i]; }
     return null;
   }
-  // 黑板内容连续内区（kicker 顶到 foot 底满内宽合并为一块，避免路径在行间缝隙斜穿黑板内部只露半身后又消失；演员层 z-index:2 低于卡片 z-index:3 双保险）
-  function getCatTextObstacles(){
+  // 4 块互不重叠的实色卡片外框（z-index:3 高于演员层 z-index:2）：固定剧本走廊中线公式输入（仅场景起点测量一次）
+  function getCatSolidCardRects(){
     var stage=document.getElementById('o9Stage'), root=catThemeRoot();
     if(!stage || !root) return [];
     var sr=stage.getBoundingClientRect(), out=[];
-    var c=rectInStage(root.querySelector('.ot9-chalk'), sr);
-    var k=rectInStage(root.querySelector('.ot9-chalk .ot9-kicker'), sr);
-    var f=rectInStage(root.querySelector('.ot9-chalk .ot9-foot'), sr);
-    if(c && k && f){
-      var y0=k.y-8, y1=f.y+f.h+8;
-      out.push({x:c.x+8, y:y0, w:Math.max(20, c.w-16), h:Math.max(20, y1-y0)});
-      return out;
-    }
-    var sels=['.ot9-chalk .ot9-kicker','.ot9-chalk .js-otitle','.ot9-chalk .js-omsg','.ot9-chalk .ot9-foot'];
+    var sels=['.ot9-cork','.ot9-chalk','.ot9-player','.ot9-queue'];
     for(var i=0;i<sels.length;i++){
-      var list=root.querySelectorAll(sels[i]);
-      for(var j=0;j<list.length;j++){
-        var rc=rectInStage(list[j], sr);
-        if(rc) out.push(rc);
-      }
+      var rc=rectInStage(root.querySelector(sels[i]), sr);
+      if(rc && rc.w>2 && rc.h>2) out.push(rc);
     }
     return out;
   }
-  // 未参与本次移动且当前可见的静态坑位猫身矩形（硬避障，杜绝横穿静止猫）
-  function getCatStaticSpotRects(excludeA, excludeB){
-    var stage=document.getElementById('o9Stage');
-    if(!stage) return [];
-    var sr=stage.getBoundingClientRect(), out=[];
-    for(var s=0;s<4;s++){
-      if(s===excludeA || s===excludeB) continue;
-      var host=document.getElementById('o9Spot'+s);
-      if(!host || host.classList.contains('moving') || !host.children.length) continue;
-      var wr=rectInStage(host.querySelector('.ot9-cat-wrap'), sr);
-      if(wr) out.push(wr);
+  // 固定走廊命名锚点（确定性公式，按场景起点实测的坑位/卡片矩形计算，返回「脚底/盒底 Y」坐标；无任何搜索）
+  function choreoAnchor(name, W, H, spots, cards, catW, catH){
+    var cork=cards[0], chalk=cards[1], player=cards[2], queue=cards[3];
+    if(!cork || !chalk || !player || !queue) return {x:W*0.5, y:H*0.85};
+    var rightL=Math.min(player.x, queue.x);
+    var s0=spots[0], s1=spots[1], s2=spots[2], s3=spots[3];
+    var leftLaneX=(cork.x+cork.w+chalk.x)*0.5, rightLaneX=(chalk.x+chalk.w+rightL)*0.5;
+    var floorY=s1.y+s1.h, lowFloorY=Math.min(H-catH*0.5-16, floorY+28);
+    var aboveChalkFootY=chalk.y-4, belowChalkFootY=chalk.y+chalk.h+catH+14;
+    var hubMidX=(s1.x+s1.w+s2.x)*0.5;
+    switch(name){
+      case 'leftLaneHi': return {x:leftLaneX, y:Math.max(40, chalk.y-30)};
+      case 'leftLaneMid': return {x:leftLaneX, y:(chalk.y+floorY)*0.5};
+      case 'leftLaneLow': return {x:leftLaneX, y:Math.min(floorY, belowChalkFootY)};
+      case 'rightLaneHi': return {x:rightLaneX, y:Math.max(40, chalk.y-30)};
+      case 'rightLaneMid': return {x:rightLaneX, y:(chalk.y+floorY)*0.5};
+      case 'rightLaneLow': return {x:rightLaneX, y:Math.min(floorY, belowChalkFootY)};
+      case 'leftCorrTop': return {x:leftLaneX, y:aboveChalkFootY};
+      case 'rightCorrTop': return {x:rightLaneX, y:aboveChalkFootY};
+      case 'leftFloor': return {x:(cork.x+cork.w+s1.x)*0.5, y:floorY};
+      case 'rightFloor': return {x:(s2.x+s2.w+rightL)*0.5, y:floorY};
+      case 'hubMid': return {x:hubMidX, y:floorY};
+      case 'hubMidLow': return {x:hubMidX, y:lowFloorY};
+      case 'leftDeep': return {x:leftLaneX+20, y:lowFloorY};
+      case 'rightDeep': return {x:rightLaneX-20, y:lowFloorY};
+      case 'aboveLeft': return {x:(leftLaneX+hubMidX)*0.5, y:aboveChalkFootY};
+      case 'aboveMid': return {x:W*0.5, y:aboveChalkFootY};
+      case 'aboveRight': return {x:(rightLaneX+hubMidX)*0.5, y:aboveChalkFootY};
+      case 'topLeftOpen': return {x:Math.max(80, leftLaneX), y:Math.max(55, s0.y-catH*0.4)};
+      case 'topRightOpen': return {x:Math.min(W-80, rightLaneX), y:Math.max(55, s3.y-catH*0.4)};
     }
-    return out;
+    return {x:W*0.5, y:floorY};
   }
-  function segHitsRect(x1,y1,x2,y2, L, T, R, B){
-    if(Math.max(x1,x2)<=L || Math.min(x1,x2)>=R || Math.max(y1,y2)<=T || Math.min(y1,y2)>=B) return false;
-    var dx=x2-x1, dy=y2-y1, t0=0, t1=1;
-    function clipP(p, q){
-      if(Math.abs(p)<1e-9) return q>=0;
-      var r=q/p;
-      if(p<0){ if(r>t1) return false; if(r>t0) t0=r; }
-      else { if(r<t0) return false; if(r<t1) t1=r; }
-      return true;
-    }
-    if(!clipP(-dx, x1-L)) return false;
-    if(!clipP(dx, R-x1)) return false;
-    if(!clipP(-dy, y1-T)) return false;
-    if(!clipP(dy, B-y1)) return false;
-    return t0 < t1 - 1e-6;
-  }
-  function pointInRects(p, rects, eps){
-    for(var i=0;i<rects.length;i++){
-      var r=rects[i];
-      if(p.x>r.L+eps && p.x<r.R-eps && p.y>r.T+eps && p.y<r.B-eps) return true;
-    }
-    return false;
-  }
-  // 可见性图 + Dijkstra：障碍按猫半宽、猫底包络（padTop）与猫标签顶包络（padBot）非对称外扩，折线不穿外扩矩形内部
-  function planCatRoute(startPt, endPt, obstacles, fbW, fbH, maxPersp, hopAmp){
-    var stage=document.getElementById('o9Stage');
-    var sr=stage ? stage.getBoundingClientRect() : {width:1920, height:1080};
-    var W=sr.width||1920, H=sr.height||1080;
-    var padX=fbW*0.5*Math.max(1,maxPersp)*1.08+3;
-    var padTop=fbH*0.5+4;
-    var padBot=fbH*(maxPersp-0.5)+hopAmp+4;
-    var exR=[];
-    for(var i=0;i<obstacles.length;i++){
-      var r=obstacles[i];
-      var e={L:r.x-padX, R:r.x+r.w+padX, T:r.y-padTop, B:r.y+r.h+padBot};
-      if(e.R-e.L>2 && e.B-e.T>2) exR.push(e);
-    }
-    var minX=8, maxX=Math.max(minX, W-8);
-    var minY=Math.max(20, fbH*(maxPersp-0.5)+hopAmp+8), maxY=Math.max(minY, H-fbH*0.5-12);
-    function cl(p){
-      return {x:Math.max(minX,Math.min(maxX,p.x)), y:Math.max(minY,Math.min(maxY,p.y))};
-    }
-    var sNode={x:startPt.x,y:startPt.y}, eNode={x:endPt.x,y:endPt.y};
-    var pts=[sNode, eNode];
-    for(var e2=0;e2<exR.length;e2++){
-      var q=exR[e2];
-      var cands=[{x:q.L,y:q.T},{x:q.R,y:q.T},{x:q.L,y:q.B},{x:q.R,y:q.B}];
-      for(var c=0;c<4;c++){
-        var p=cl(cands[c]), dup=false;
-        for(var u=0;u<pts.length;u++){ if(Math.abs(pts[u].x-p.x)<4 && Math.abs(pts[u].y-p.y)<4){ dup=true; break; } }
-        if(!dup && !pointInRects(p, exR, 1.2)) pts.push(p);
-      }
-    }
-    var n=pts.length;
-    if(n<2 || pointInRects(sNode, exR, 0.6) || pointInRects(eNode, exR, 0.6)) return null;
-    function okEdge(a, b){
-      var pa=pts[a], pb=pts[b];
-      for(var k=0;k<exR.length;k++){
-        var r=exR[k];
-        if(segHitsRect(pa.x,pa.y,pb.x,pb.y, r.L+0.6, r.T+0.6, r.R-0.6, r.B-0.6)) return false;
-      }
-      return true;
-    }
-    var dist=[], prev=[], used=[];
-    for(var d=0;d<n;d++){ dist[d]=Infinity; prev[d]=-1; used[d]=false; }
-    dist[0]=0;
-    for(var it=0;it<n;it++){
-      var bi=-1, bd=Infinity;
-      for(var j=0;j<n;j++){ if(!used[j] && dist[j]<bd){ bd=dist[j]; bi=j; } }
-      if(bi<0 || bi===1) break;
-      used[bi]=true;
-      for(var j2=0;j2<n;j2++){
-        if(used[j2]) continue;
-        var w=Math.sqrt(Math.pow(pts[bi].x-pts[j2].x,2)+Math.pow(pts[bi].y-pts[j2].y,2));
-        if(bd+w >= dist[j2]) continue;
-        if(!okEdge(bi, j2)) continue;
-        dist[j2]=bd+w; prev[j2]=bi;
-      }
-    }
-    if(!isFinite(dist[1])) return null;
-    var out=[], cur=1, guard=0;
-    while(cur>=0 && guard++<n+2){ out.unshift(pts[cur]); cur=prev[cur]; }
-    if(out.length<2) return null;
-    return out;
-  }
-  // 连续解析时间轴运动对象（delayMs 并入时间轴，无需嵌套延时回调；rot/sx/sy/hop/persp 全程连续无分段跳变）
+  // 离线设计器在真实 Edge 4 档推荐视口 + 全 6 品种速度曲线下逐点核验通过的固定三段跑位剧本表（运行时只查表，零路径搜索）
+  var CAT_SWAP_PLANS={
+    '1,0':{fromSpot:1,toSpot:0,hubName:'topLeftOpen',viaB1:[],viaA:['leftLaneLow','leftCorrTop'],viaB3:['leftLaneLow']},
+    '0,3':{fromSpot:0,toSpot:3,hubName:'leftLaneHi',viaB1:['topLeftOpen'],viaA:[],viaB3:[]},
+    '2,3':{fromSpot:2,toSpot:3,hubName:'aboveRight',viaB1:['rightLaneHi'],viaA:['rightDeep','rightLaneHi'],viaB3:['rightLaneHi','rightDeep']}
+  };
+  var CAT_ENTER_PLAN={targetSpot:3,side:-1,hubName:'leftLaneMid',viaEnter1:[],viaExit:['topLeftOpen','leftLaneHi'],viaEnter3:['topLeftOpen']};
+
   function catPoseAt(m, t){
     if(t<=0.01 || t>=0.99) return -1;
     if(m.kind==='walk') return Math.floor(t*m.nHops*2)%2;
@@ -4574,25 +4506,23 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(m.kind==='jump-down') return t<0.12 ? -1 : (t<0.28 ? 2 : (t<0.86 ? 3 : -1));
     return t<0.14 ? -1 : (t<0.54 ? 2 : (t<0.86 ? 3 : -1));
   }
-  function buildCatMotion(breed, fb, tb, pathPts, delayMs, kind, label, fxText, goneAfterDone, tagAbove){
-    var pts=(pathPts && pathPts.length>=2) ? pathPts : [{x:fb.x+fb.w*0.5,y:fb.y+fb.h*0.5},{x:tb.x+tb.w*0.5,y:tb.y+tb.h*0.5}];
-    var cum=[0], totalLen=0, segFacing=[];
-    var lastF=(pts[pts.length-1].x-pts[0].x)>=0 ? 1 : -1;
-    for(var ci=1;ci<pts.length;ci++){
-      totalLen+=Math.sqrt(Math.pow(pts[ci].x-pts[ci-1].x,2)+Math.pow(pts[ci].y-pts[ci-1].y,2));
-      cum.push(totalLen);
-      var sdx=pts[ci].x-pts[ci-1].x;
-      if(Math.abs(sdx)>=2) lastF=sdx>=0 ? 1 : -1;
-      segFacing.push(lastF);
+  // footPts 为「脚底/盒底 Y」折线（首点=起点盒底、末点=目标盒底）；连续解析运动曲线保证 rot/sx/sy/hop/persp 全程无分段跳变
+  function buildFixedCatMotion(breed, fbBox, tbBox, footPts, kind, parkAtEnd){
+    var cum=[0], total=0, segFacing=[], i;
+    for(i=1;i<footPts.length;i++){
+      total+=Math.sqrt(Math.pow(footPts[i].x-footPts[i-1].x,2)+Math.pow(footPts[i].y-footPts[i-1].y,2));
+      cum.push(total);
+      var sdx=footPts[i].x-footPts[i-1].x;
+      var prevF=i>=2 ? segFacing[i-2] : ((footPts[footPts.length-1].x-footPts[0].x)>=0?1:-1);
+      segFacing.push(Math.abs(sdx)>=2 ? (sdx>=0?1:-1) : prevF);
     }
-    if(totalLen<2) totalLen=2;
+    if(total<2) total=2;
     var hopAmp=Math.min(18, 5+breed.stepAmp*0.7);
-    var baseMs=Math.max(980, Math.min(2150, 760+totalLen*1.05));
+    var baseMs=Math.max(880, Math.min(1700, 650+total*0.85));
     return {
-      b:breed, fb:fb, tb:tb, fbW:fb.w, fbH:fb.h, pts:pts, cum:cum, totalLen:totalLen, segFacing:segFacing,
-      dur:Math.round(baseMs*breed.speed), delayMs:delayMs||0, nHops:Math.max(2, Math.round(totalLen/155)),
-      hopAmp:hopAmp, endScale:(fb.w>1 ? tb.w/fb.w : 1), maxPersp:Math.max(1, fb.w>1 ? tb.w/fb.w : 1),
-      kind:kind, goneAfterDone:!!goneAfterDone
+      b:breed, fb:fbBox, tb:tbBox, fbW:fbBox.w, fbH:fbBox.h, pts:footPts, cum:cum, totalLen:total, segFacing:segFacing,
+      dur:Math.round(baseMs*breed.speed), delayMs:0, nHops:Math.max(2, Math.round(total/155)), hopAmp:hopAmp,
+      endScale:(fbBox.w>1 ? tbBox.w/fbBox.w : 1), kind:kind, parkAtEnd:!!parkAtEnd
     };
   }
   function sampleCatMotion(m, elapsedMs){
@@ -4602,8 +4532,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
     while(k<m.cum.length-2 && m.cum[k+1]<s) k++;
     var segLen=m.cum[k+1]-m.cum[k];
     var lt=segLen>0.001 ? (s-m.cum[k])/segLen : 0;
-    if(lt<0) lt=0; if(lt>1) lt=1;
-    var cx=catLerp(m.pts[k].x,m.pts[k+1].x,lt), cy=catLerp(m.pts[k].y,m.pts[k+1].y,lt);
+    if(lt<0) lt=0; else if(lt>1) lt=1;
+    var cx=catLerp(m.pts[k].x,m.pts[k+1].x,lt), footY=catLerp(m.pts[k].y,m.pts[k+1].y,lt), cy=footY-m.fbH*0.5;
     var facing=m.segFacing[k]||1;
     var env=Math.sin(t*Math.PI);
     var hop=Math.abs(Math.sin(t*Math.PI*m.nHops))*m.hopAmp*env;
@@ -4612,139 +4542,9 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var sy=1-crouch-land+env*0.05, sx=1+crouch*0.6+land*0.7-env*0.03;
     var rot=facing*(env*m.b.tiltMax*0.32 + Math.sin(t*Math.PI*2*m.nHops)*m.b.waddle*0.26*env);
     var persp=catLerp(1, m.endScale, u);
-    return {t:t, cx:cx, cy:cy, hop:hop, persp:persp, facing:facing, sx:sx, sy:sy, rot:rot};
+    return {t:t, cx:cx, footY:footY, cy:cy, hop:hop, persp:persp, facing:facing, sx:sx, sy:sy, rot:rot};
   }
-  // 与 moveCatActor 写入 DOM 的 transform 完全同源：猫身 .ot9-cat-wrap 实框（按用户设计决定已去掉猫上下文字标签，无标签碰撞面）
-  function catBodyBox(m, elapsedMs){
-    var p=sampleCatMotion(m, elapsedMs);
-    return {L:p.cx-m.fbW*p.persp*0.5, T:p.cy+m.fbH*0.5-m.fbH*p.persp-p.hop, R:p.cx+m.fbW*p.persp*0.5, B:p.cy+m.fbH*0.5-p.hop};
-  }
-  function catSettledBox(m){
-    return {L:m.tb.x, T:m.tb.y, R:m.tb.x+m.tb.w, B:m.tb.y+m.tb.h};
-  }
-  function boxOverlapArea(a, b){
-    var w=Math.min(a.R,b.R)-Math.max(a.L,b.L), h=Math.min(a.B,b.B)-Math.max(a.T,b.T);
-    return (w>0 && h>0) ? w*h : 0;
-  }
-  function boxInViewport(box, W, H){
-    return Math.min(box.R,W)-Math.max(box.L,0)>2 && Math.min(box.B,H)-Math.max(box.T,0)>2;
-  }
-  function boxOverlapAreaPadded(a, b, pad){
-    var w=Math.min(a.R+pad,b.R+pad)-Math.max(a.L-pad,b.L-pad);
-    var h=Math.min(a.B+pad,b.B+pad)-Math.max(a.T-pad,b.T-pad);
-    return (w>0 && h>0) ? w*h : 0;
-  }
-  // 逐时刻（全时间轴 180 采样点）校验：移动猫身不碰文字/旁观静态猫、双猫身互不重叠（>=2px 间距）、不裁出视口顶底、任意时刻可见猫数与品种数 >=4
-  function rectToBox(r){
-    return {L:r.x, T:r.y, R:r.x+r.w, B:r.y+r.h};
-  }
-  function validateCatPair(mA, mB, textRects, catRects, W, H, otherBreedIds){
-    var tFinA=mA.delayMs+mA.dur, tFinB=mB.delayMs+mB.dur;
-    var tMax=Math.max(tFinA, tFinB), steps=180;
-    var textBoxes=[], catBoxes=[];
-    for(var ti=0;ti<textRects.length;ti++) textBoxes.push(rectToBox(textRects[ti]));
-    for(var ci=0;ci<catRects.length;ci++) catBoxes.push(rectToBox(catRects[ci]));
-    for(var i=0;i<=steps;i++){
-      var tMs=tMax*i/steps;
-      var aSettled=tMs>=tFinA, bSettled=tMs>=tFinB;
-      var aBox=null, bBox=null, aVis=false, bVis=false, aGone=false, bGone=false;
-      if(aSettled){
-        if(mA.goneAfterDone){ aGone=true; }
-        else { aBox=catSettledBox(mA); aVis=true; }
-      } else {
-        aBox=catBodyBox(mA, tMs);
-        if(aBox.B>H-2 || aBox.T<1) return false;
-        for(var ta=0;ta<textBoxes.length;ta++){ if(boxOverlapArea(aBox, textBoxes[ta])>0.5) return false; }
-        for(var sa=0;sa<catBoxes.length;sa++){ if(boxOverlapAreaPadded(aBox, catBoxes[sa], 1)>0) return false; }
-        aVis=(tMs<mA.delayMs) || boxInViewport(aBox, W, H);
-      }
-      if(bSettled){
-        if(mB.goneAfterDone){ bGone=true; }
-        else { bBox=catSettledBox(mB); bVis=true; }
-      } else {
-        bBox=catBodyBox(mB, tMs);
-        if(bBox.B>H-2 || bBox.T<1) return false;
-        for(var tb2=0;tb2<textBoxes.length;tb2++){ if(boxOverlapArea(bBox, textBoxes[tb2])>0.5) return false; }
-        for(var sb=0;sb<catBoxes.length;sb++){ if(boxOverlapAreaPadded(bBox, catBoxes[sb], 1)>0) return false; }
-        bVis=(tMs<mB.delayMs) || boxInViewport(bBox, W, H);
-      }
-      if(!aGone && !bGone && aBox && bBox && boxOverlapAreaPadded(aBox, bBox, 1)>0) return false;
-      var vc=otherBreedIds.length, breeds={};
-      for(var bi=0;bi<otherBreedIds.length;bi++) breeds['id'+otherBreedIds[bi]]=true;
-      if(aVis){ vc++; breeds['id'+mA.breedIdx]=true; }
-      if(bVis){ vc++; breeds['id'+mB.breedIdx]=true; }
-      var bc=0; for(var kk in breeds){ if(Object.prototype.hasOwnProperty.call(breeds,kk)) bc++; }
-      if(vc<4 || bc<4) return false;
-    }
-    return true;
-  }
-  function buildRoutePool(sPt, ePt, viaPts, obstacles, mProto){
-    var routes=[];
-    var stage=document.getElementById('o9Stage');
-    var sr=stage ? stage.getBoundingClientRect() : {width:1920, height:1080};
-    var W=sr.width||1920, H=sr.height||1080;
-    var loY=Math.max(32, mProto.fbH*0.5+mProto.hopAmp+34), hiY=Math.max(loY, H-mProto.fbH*0.5-16);
-    var direct=planCatRoute(sPt, ePt, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
-    if(direct) routes.push(direct);
-    for(var v=0;v<viaPts.length && routes.length<6;v++){
-      var rawVia=viaPts[v];
-      if(!rawVia) continue;
-      var via={x:Math.max(48, Math.min(W-48, rawVia.x)), y:Math.max(loY, Math.min(hiY, rawVia.y))};
-      if(Math.sqrt(Math.pow(via.x-sPt.x,2)+Math.pow(via.y-sPt.y,2))<36) continue;
-      if(Math.sqrt(Math.pow(via.x-ePt.x,2)+Math.pow(via.y-ePt.y,2))<36) continue;
-      var l1=planCatRoute(sPt, via, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
-      if(!l1) continue;
-      var l2=planCatRoute(via, ePt, obstacles, mProto.fbW, mProto.fbH, mProto.maxPersp, mProto.hopAmp);
-      if(!l2) continue;
-      var cat=l1.concat(l2.slice(1));
-      var dup=false;
-      for(var r=0;r<routes.length;r++){
-        var r0=routes[r];
-        if(Math.abs(r0.length-cat.length)<=1){
-          var m0=r0[Math.floor(r0.length/2)], mc=cat[Math.floor(cat.length/2)];
-          if(Math.abs(m0.x-mc.x)<24 && Math.abs(m0.y-mc.y)<24){ dup=true; break; }
-        }
-      }
-      if(!dup) routes.push(cat);
-    }
-    return routes;
-  }
-  function pairViaPoints(sA, eA, W, H){
-    var dx=eA.x-sA.x, dy=eA.y-sA.y, L=Math.sqrt(dx*dx+dy*dy)||1;
-    var nx=-dy/L, ny=dx/L, mx=(sA.x+eA.x)*0.5, my=(sA.y+eA.y)*0.5;
-    var offs=[100, -100, 185, -185, 275, -275, 40, -40], out=[];
-    for(var i=0;i<offs.length;i++) out.push({x:mx+nx*offs[i], y:my+ny*offs[i]});
-    out.push({x:Math.max(60,W*0.32), y:Math.max(80, Math.min(sA.y,eA.y)-90)});
-    out.push({x:Math.min(W-60,W*0.68), y:Math.max(80, Math.min(sA.y,eA.y)-90)});
-    return out;
-  }
-  function findPairMotions(breedA, breedB, bIdxA, bIdxB, fromA, toA, fromB, toB, labelA, labelB, kindA, kindB, goneB, tagAboveA, tagAboveB, delayOptsA, delayOptsB, catRects, textRects, W, H, otherBreeds){
-    var sA={x:fromA.x+fromA.w*0.5, y:fromA.y+fromA.h*0.5}, eA={x:toA.x+toA.w*0.5, y:toA.y+toA.h*0.5};
-    var sB={x:fromB.x+fromB.w*0.5, y:fromB.y+fromB.h*0.5}, eB={x:toB.x+toB.w*0.5, y:toB.y+toB.h*0.5};
-    var viaA=pairViaPoints(sA, eA, W, H), viaB=pairViaPoints(sB, eB, W, H);
-    var protoA=buildCatMotion(breedA, fromA, toA, [sA,eA], 0, kindA, labelA, null, false, tagAboveA);
-    var protoB=buildCatMotion(breedB, fromB, toB, [sB,eB], 0, kindB, labelB, null, goneB, tagAboveB);
-    var tiers=[catRects.concat(textRects), catRects];
-    for(var ti=0;ti<tiers.length;ti++){
-      var rObs=tiers[ti];
-      var poolA=buildRoutePool(sA, eA, viaA, rObs, protoA);
-      var poolB=buildRoutePool(sB, eB, viaB, rObs, protoB);
-      var checkTexts=(ti===0) ? textRects : [];
-      for(var diA=0;diA<delayOptsA.length;diA++){
-        for(var diB=0;diB<delayOptsB.length;diB++){
-          for(var ia=0;ia<poolA.length;ia++){
-            for(var ib=0;ib<poolB.length;ib++){
-              var mA=buildCatMotion(breedA, fromA, toA, poolA[ia], delayOptsA[diA], kindA, labelA, null, false, tagAboveA); mA.breedIdx=bIdxA;
-              var mB=buildCatMotion(breedB, fromB, toB, poolB[ib], delayOptsB[diB], kindB, labelB, null, goneB, tagAboveB); mB.breedIdx=bIdxB;
-              if(validateCatPair(mA, mB, checkTexts, catRects, W, H, otherBreeds)) return {mA:mA, mB:mB};
-            }
-          }
-        }
-      }
-    }
-    return null;
-  }
-  // 有限时长单段 rAF 位移：frame 入口即移除已触发的 rafId，catCafeRafs 恒等于当前在飞回调数（<=2）
+  // 有限时长单段 rAF 位移：入 DOM 前先同步 applyFrameAt(0) 落位；parkAtEnd 驻留腿结束时停 rAF 保留干净立绘 DOM 供下一腿接力
   function moveCatActor(m, onDone){
     var stage=document.getElementById('o9Stage');
     if(!stage || !catCafeRunning){ if(onDone) onDone(); return; }
@@ -4787,11 +4587,9 @@ var lastGlLyricKey='', lastOwLyricKey='';
       if(mode<0) img.style.transform=tf;
       else sprite.style.transform=tf;
     }
-
     function applyFrameAt(elapsedMs){
       var p=sampleCatMotion(m, elapsedMs);
-      var hop=p.hop, persp=p.persp;
-      var pose=catPoseAt(m, p.t);
+      var hop=p.hop, persp=p.persp, pose=catPoseAt(m, p.t);
       var rOut=(pose===2 || pose===3) ? p.rot*0.45 : p.rot;
       actor.style.transform='translate3d('+(p.cx-fb.w*0.5).toFixed(1)+'px,'+(p.cy-fb.h*0.5).toFixed(1)+'px,0)';
       wrap.style.transform='translate3d(0,'+(-hop).toFixed(1)+'px,0) scale('+persp.toFixed(3)+')';
@@ -4814,17 +4612,176 @@ var lastGlLyricKey='', lastOwLyricKey='';
         rafId=requestAnimationFrame(frame);
         catCafeRafs.push(rafId);
       } else {
-        if(actor.parentNode) actor.parentNode.removeChild(actor);
+        if(m.parkAtEnd){
+          if(!actor.classList.contains('ot9-parked')) actor.classList.add('ot9-parked');
+        } else if(actor.parentNode){
+          actor.parentNode.removeChild(actor);
+        }
         if(onDone) onDone();
       }
     }
     rafId=requestAnimationFrame(frame);
     catCafeRafs.push(rafId);
   }
-  function nudgeReset(idx){
-    var el=document.getElementById('o9Spot'+idx);
-    if(el && el.classList.contains('nudge')) el.classList.remove('nudge');
+  function clearParkedActors(){
+    var stage=document.getElementById('o9Stage');
+    if(!stage) return;
+    var pk=stage.querySelectorAll('.ot9-parked');
+    for(var i=pk.length-1;i>=0;i--){ if(pk[i].parentNode) pk[i].parentNode.removeChild(pk[i]); }
   }
+  function footPolyOf(fbBox, tbBox, viaNames, spots, cards, W, H){
+    var pts=[{x:fbBox.x+fbBox.w*0.5, y:fbBox.y+fbBox.h}], i;
+    for(i=0;i<viaNames.length;i++){
+      var a=choreoAnchor(viaNames[i], W, H, spots, cards, fbBox.w, fbBox.h);
+      pts.push({x:a.x, y:a.y});
+    }
+    pts.push({x:tbBox.x+tbBox.w*0.5, y:tbBox.y+tbBox.h});
+    return pts;
+  }
+  function hubBoxFor(hubName, w, h, spots, cards, W, H){
+    var a=choreoAnchor(hubName, W, H, spots, cards, w, h);
+    return {x:a.x-w*0.5, y:a.y-h, w:w, h:h, high:false};
+  }
+  // 串行腿执行器：上一腿 onDone 后才启动下一腿，严格保证同一时刻至多一只猫在跑（零双猫对撞、品种速度差零影响）
+  function runCatLegChain(steps){
+    var myEpoch=catCafeEpoch;
+    var idx=0;
+    function nextStep(){
+      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+      if(idx>=steps.length){ catCafeBusy=false; return; }
+      var st=steps[idx++];
+      if(st.before) st.before();
+      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+      moveCatActor(st.m, function(){
+        if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+        if(st.after) st.after();
+        nextStep();
+      });
+    }
+    nextStep();
+  }
+  function pickSpotAct(spot, seed){ return spot===3 ? 4 : ((seed+spot)%4); }
+  function pickPoolBreed(){
+    var pool=[];
+    for(var b=0;b<CAT_BREEDS.length;b++){
+      if(catCafeActive.indexOf(b)<0) pool.push(b);
+    }
+    if(!pool.length) return -1;
+    var newB=pool[0];
+    for(var k=1;k<=6;k++){
+      var cand=(catBreedCursor+k)%CAT_BREEDS.length;
+      if(pool.indexOf(cand)>=0){ newB=cand; break; }
+    }
+    catBreedCursor=(newB+1)%CAT_BREEDS.length;
+    return newB;
+  }
+
+  function runSwapMove(fromSpot, toSpot){
+    if(!catCafeRunning){ catCafeBusy=false; return; }
+    var myEpoch=catCafeEpoch;
+    var P=CAT_SWAP_PLANS[fromSpot+','+toSpot];
+    var stage=document.getElementById('o9Stage');
+    if(!P || !stage){ catCafeBusy=false; return; }
+    var sr=stage.getBoundingClientRect(), W=sr.width||1920, H=sr.height||1080;
+    var spots=[], i;
+    for(i=0;i<4;i++){ spots.push(getSpotBox(i)); }
+    var cards=getCatSolidCardRects();
+    if(!spots[0] || !spots[1] || !spots[2] || !spots[3] || cards.length<4){ catCafeBusy=false; return; }
+    var bA=catCafeActive[fromSpot], bB=catCafeActive[toSpot];
+    var actA=pickSpotAct(toSpot, catCafeCursor+2), actB=pickSpotAct(fromSpot, catCafeCursor+1);
+    var fbA=spots[fromSpot], fbB=spots[toSpot], tbA=spots[toSpot], tbB=spots[fromSpot];
+    var hubB=hubBoxFor(P.hubName, fbB.w, fbB.h, spots, cards, W, H);
+    var m1=buildFixedCatMotion(CAT_BREEDS[bB], fbB, hubB, footPolyOf(fbB, hubB, P.viaB1, spots, cards, W, H), kindOfMove(fbB, hubB), true);
+    var m2=buildFixedCatMotion(CAT_BREEDS[bA], fbA, tbA, footPolyOf(fbA, tbA, P.viaA, spots, cards, W, H), kindOfMove(fbA, tbA), false);
+    var m3=buildFixedCatMotion(CAT_BREEDS[bB], hubB, tbB, footPolyOf(hubB, tbB, P.viaB3, spots, cards, W, H), kindOfMove(hubB, tbB), false);
+    runCatLegChain([
+      { m:m1, before:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          setSpotHidden(toSpot, true);
+        }, after:null },
+      { m:m2, before:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          setSpotHidden(fromSpot, true);
+        }, after:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          catCafeActive[toSpot]=bA; catCafeActs[toSpot]=actA;
+          renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);
+          setSpotHidden(toSpot, false);
+        } },
+      { m:m3, before:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          clearParkedActors();
+          setSpotHidden(fromSpot, true);
+        }, after:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          catCafeActive[fromSpot]=bB; catCafeActs[fromSpot]=actB;
+          renderCatSpot(fromSpot, CAT_BREEDS[bB], CAT_ACTS[actB]);
+          setSpotHidden(fromSpot, false);
+        } }
+    ]);
+  }
+
+  function runEnterDisplaceMove(targetSpot){
+    if(!catCafeRunning){ catCafeBusy=false; return; }
+    var myEpoch=catCafeEpoch;
+    var P=CAT_ENTER_PLAN;
+    var stage=document.getElementById('o9Stage');
+    if(!P || !stage){ catCafeBusy=false; return; }
+    var newB=pickPoolBreed();
+    if(newB<0){ catCafeBusy=false; return; }
+    var oldB=catCafeActive[targetSpot];
+    var newAct=pickSpotAct(targetSpot, catCafeCursor+3);
+    var sr=stage.getBoundingClientRect(), W=sr.width||1920, H=sr.height||1080;
+    var spots=[], i;
+    for(i=0;i<4;i++){ spots.push(getSpotBox(i)); }
+    var cards=getCatSolidCardRects();
+    if(!spots[0] || !spots[1] || !spots[2] || !spots[3] || cards.length<4){ catCafeBusy=false; return; }
+    var tb=spots[targetSpot], side=P.side;
+    var entryBox={x:(side<0 ? (-tb.w*0.15) : (W-tb.w*0.85)), y:tb.y, w:tb.w, h:tb.h, high:false};
+    var hubNew=hubBoxFor(P.hubName, tb.w, tb.h, spots, cards, W, H);
+    var exitBox={x:(side<0 ? (-tb.w*1.35) : (W+tb.w*0.35)), y:tb.y, w:tb.w, h:tb.h, high:false};
+    var m1=buildFixedCatMotion(CAT_BREEDS[newB], entryBox, hubNew, footPolyOf(entryBox, hubNew, P.viaEnter1, spots, cards, W, H), 'walk', true);
+    var m2=buildFixedCatMotion(CAT_BREEDS[oldB], tb, exitBox, footPolyOf(tb, exitBox, P.viaExit, spots, cards, W, H), kindOfMove(tb, exitBox), false);
+    var m3=buildFixedCatMotion(CAT_BREEDS[newB], hubNew, tb, footPolyOf(hubNew, tb, P.viaEnter3, spots, cards, W, H), kindOfMove(hubNew, tb), false);
+    runCatLegChain([
+      { m:m1, before:null, after:null },
+      { m:m2, before:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          setSpotHidden(targetSpot, true);
+        }, after:null },
+      { m:m3, before:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          clearParkedActors();
+          setSpotHidden(targetSpot, true);
+        }, after:function(){
+          if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
+          catCafeActive[targetSpot]=newB; catCafeActs[targetSpot]=newAct;
+          renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);
+          setSpotHidden(targetSpot, false);
+        } }
+    ]);
+  }
+
+  // 非推荐矮视口（<680px 高，含 540/600 高度）：确定性原地轻弹轮换，不派跨房间移动演员，保证静态坑位零重叠/零裁切
+  function runSmallViewportStep(scen){
+    if(scen%2===0){
+      var tmpA=catCafeActive[1], tmpAct=catCafeActs[1];
+      catCafeActive[1]=catCafeActive[2]; catCafeActs[1]=catCafeActs[2];
+      catCafeActive[2]=tmpA; catCafeActs[2]=tmpAct;
+      renderCatSpot(1, CAT_BREEDS[catCafeActive[1]], CAT_ACTS[catCafeActs[1]]);
+      renderCatSpot(2, CAT_BREEDS[catCafeActive[2]], CAT_ACTS[catCafeActs[2]]);
+      nudgeSpot(1); nudgeSpot(2);
+    } else {
+      var newB=pickPoolBreed();
+      if(newB>=0){
+        catCafeActive[3]=newB; catCafeActs[3]=pickSpotAct(3, catCafeCursor+3);
+        renderCatSpot(3, CAT_BREEDS[newB], CAT_ACTS[catCafeActs[3]]);
+        nudgeSpot(3);
+      }
+    }
+    catCafeBusy=false;
+  }
+
   function initCatCafe(){
     preloadCatAnims();
     catCafeActive=[2,1,0,4];
@@ -4836,144 +4793,25 @@ var lastGlLyricKey='', lastOwLyricKey='';
     if(stage && stage.childNodes.length) stage.textContent='';
     for(var i=0;i<4;i++){
       setSpotHidden(i, false);
-      nudgeReset(i);
+      var el=document.getElementById('o9Spot'+i);
+      if(el && el.classList.contains('nudge')) el.classList.remove('nudge');
       renderCatSpot(i, CAT_BREEDS[catCafeActive[i]], CAT_ACTS[catCafeActs[i]]);
     }
   }
-  function pickSpotAct(spot, seed){ return spot===3 ? 4 : ((seed+spot)%4); }
-
-  function runSwapMove(fromSpot, toSpot){
-    if(!catCafeRunning){ catCafeBusy=false; return; }
-    var myEpoch=catCafeEpoch;
-    var fb=getSpotBox(fromSpot), tb=getSpotBox(toSpot);
-    if(!fb || !tb){ catCafeBusy=false; return; }
-    var bA=catCafeActive[fromSpot], bB=catCafeActive[toSpot];
-    var actA=pickSpotAct(toSpot, catCafeCursor+2), actB=pickSpotAct(fromSpot, catCafeCursor+1);
-    var stage=document.getElementById('o9Stage');
-    var sr=stage ? stage.getBoundingClientRect() : {width:1920,height:1080};
-    var W=sr.width||1920, H=sr.height||1080;
-
-    function fallbackInstant(){
-      if(!catCafeRunning || myEpoch!==catCafeEpoch){ catCafeBusy=false; return; }
-      catCafeActive[toSpot]=bA; catCafeActs[toSpot]=actA;
-      catCafeActive[fromSpot]=bB; catCafeActs[fromSpot]=actB;
-      renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);
-      renderCatSpot(fromSpot, CAT_BREEDS[bB], CAT_ACTS[actB]);
-      setSpotHidden(toSpot, false);
-      setSpotHidden(fromSpot, false);
-      nudgeSpot(toSpot); nudgeSpot(fromSpot);
-      catCafeBusy=false;
-    }
-
-    var catRects=getCatStaticSpotRects(fromSpot, toSpot), textRects=getCatTextObstacles();
-    var otherBreeds=[];
-    for(var os=0;os<4;os++){ if(os!==fromSpot && os!==toSpot) otherBreeds.push(catCafeActive[os]); }
-    var chosen=findPairMotions(CAT_BREEDS[bA], CAT_BREEDS[bB], bA, bB, fb, tb, tb, fb, null, null, kindOfMove(fb,tb), kindOfMove(tb,fb), false,
-                               (toSpot===0 || toSpot===3), (fromSpot===0 || fromSpot===3), [0], [0, 140, 280], catRects, textRects, W, H, otherBreeds);
-    if(!chosen){ fallbackInstant(); return; }
-
-    setSpotHidden(fromSpot, true);
-    setSpotHidden(toSpot, true);
-    var doneA=false, doneB=false;
-    function releaseLock(){
-      if(doneA && doneB && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;
-    }
-    function finishA(){
-      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
-      catCafeActive[toSpot]=bA; catCafeActs[toSpot]=actA;
-      renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);
-      setSpotHidden(toSpot, false);
-      doneA=true; releaseLock();
-    }
-    function finishB(){
-      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
-      catCafeActive[fromSpot]=bB; catCafeActs[fromSpot]=actB;
-      renderCatSpot(fromSpot, CAT_BREEDS[bB], CAT_ACTS[actB]);
-      setSpotHidden(fromSpot, false);
-      doneB=true; releaseLock();
-    }
-    moveCatActor(chosen.mA, finishA);
-    moveCatActor(chosen.mB, finishB);
-  }
-
-  function runEnterDisplaceMove(targetSpot){
-    if(!catCafeRunning){ catCafeBusy=false; return; }
-    var myEpoch=catCafeEpoch;
-    var pool=[];
-    for(var b=0;b<CAT_BREEDS.length;b++){
-      if(catCafeActive.indexOf(b)<0) pool.push(b);
-    }
-    if(!pool.length){ catCafeBusy=false; return; }
-    var tb=getSpotBox(targetSpot);
-    if(!tb){ catCafeBusy=false; return; }
-    // 循环游标在替补品种池中公平轮换，保证 6 个品种快速且均匀登场
-    var newB=pool[0];
-    for(var k=1;k<=6;k++){
-      var cand=(catBreedCursor+k)%CAT_BREEDS.length;
-      if(pool.indexOf(cand)>=0){ newB=cand; break; }
-    }
-    catBreedCursor=(newB+1)%CAT_BREEDS.length;
-
-    var oldB=catCafeActive[targetSpot];
-    var stage=document.getElementById('o9Stage');
-    var sr=stage ? stage.getBoundingClientRect() : {width:1920,height:1080};
-    var W=sr.width||1920, H=sr.height||1080;
-    // 坑位所在侧统一进退（0/1 走左侧，2/3 走右侧），新猫从屏幕同侧边缘走入，旧猫向同侧屏外走出
-    var side=(targetSpot===0 || targetSpot===1) ? -1 : 1;
-    var entryLeft=side<0 ? (-tb.w*0.2) : (W-tb.w*0.8);
-    var exitLeft=side<0 ? (-tb.w*1.25) : (W+tb.w*0.25);
-    var entryBox={x:entryLeft, y:tb.y, w:tb.w, h:tb.h, high:tb.high};
-    var exitBox={x:exitLeft, y:tb.y, w:tb.w, h:tb.h, high:tb.high};
-    var newAct=pickSpotAct(targetSpot, catCafeCursor+3);
-
-    function fallbackEnter(){
-      if(!catCafeRunning || myEpoch!==catCafeEpoch){ catCafeBusy=false; return; }
-      catCafeActive[targetSpot]=newB; catCafeActs[targetSpot]=newAct;
-      renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);
-      setSpotHidden(targetSpot, false);
-      nudgeSpot(targetSpot);
-      catCafeBusy=false;
-    }
-
-    var catRects=getCatStaticSpotRects(targetSpot, -1), textRects=getCatTextObstacles();
-    var otherBreeds=[];
-    for(var os=0;os<4;os++){ if(os!==targetSpot) otherBreeds.push(catCafeActive[os]); }
-    // 返回 mA=newB（进场落到目标坑位），mB=oldB（退场离屏后移除）
-    var chosen=findPairMotions(CAT_BREEDS[newB], CAT_BREEDS[oldB], newB, oldB, entryBox, tb, tb, exitBox, '来接班啦', '下班溜达', kindOfMove(entryBox,tb), kindOfMove(tb,exitBox), true,
-                               (targetSpot===0 || targetSpot===3), true, [0, 200, 400, 650, 900], [0], catRects, textRects, W, H, otherBreeds);
-    if(!chosen){ fallbackEnter(); return; }
-
-    setSpotHidden(targetSpot, true);
-    var doneNew=false, doneOld=false;
-    function releaseLock(){
-      if(doneNew && doneOld && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;
-    }
-    function finishNew(){
-      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
-      catCafeActive[targetSpot]=newB; catCafeActs[targetSpot]=newAct;
-      renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);
-      setSpotHidden(targetSpot, false);
-      doneNew=true; releaseLock();
-    }
-    function finishOld(){
-      if(!catCafeRunning || myEpoch!==catCafeEpoch) return;
-      doneOld=true; releaseLock();
-    }
-    moveCatActor(chosen.mB, finishOld);
-    moveCatActor(chosen.mA, finishNew);
-  }
-
   function stepCatCafe(){
     if(!catCafeRunning || catCafeBusy || document.hidden) return;
     if(!outroOverlay || outroOverlay.getAttribute('data-ostyle')!=='9' || !outroOverlay.classList.contains('on')) return;
+    var stage=document.getElementById('o9Stage');
+    var sr=stage ? stage.getBoundingClientRect() : {width:0,height:0};
     var scen=catCafeCursor%5;
     catCafeCursor++;
     catCafeBusy=true;
-    if(scen===0) runSwapMove(2, 0);
-    else if(scen===1) runSwapMove(1, 2);
-    else if(scen===2) runEnterDisplaceMove(3);
-    else if(scen===3) runSwapMove(1, 3);
-    else runEnterDisplaceMove(2);
+    if(sr.height<680){ runSmallViewportStep(scen); return; }
+    if(scen===0) runSwapMove(1, 0);
+    else if(scen===1) runEnterDisplaceMove(3);
+    else if(scen===2) runSwapMove(0, 3);
+    else if(scen===3) runEnterDisplaceMove(3);
+    else runSwapMove(2, 3);
   }
   function startCatCafeLoop(){
     if(catCafeRunning || document.hidden) return;
@@ -5354,17 +5192,19 @@ var lastGlLyricKey='', lastOwLyricKey='';
         rx.appendChild(nx); rx.appendChild(qrx); h.appendChild(rx);
       }
       if(m===0){ var ex=document.createElement('div'); ex.className=cls; ex.textContent='播完当前曲目即收尾'; h.appendChild(ex); }
-      // 渲染全部候选行后由浏览器真实布局得出 h 的可用内容高（flex 收缩与父卡片 max-height 已生效），按布局行高整行裁剪，绝不写内联 maxHeight 切行
+      // 渲染候选行后取 h 当前内容盒底边 limitBottom（循环前算定一次，不随删行后容器高度变化而缩小），按亚像素最后一行 bottom 比较；
+      // 仅当最后一行确实越出内容盒底 >0.5px 才整行移除：恰好放下的行 0 误删（修 RA-R2-M1），超预算时才整行省略且无半行裁切、不写内联 maxHeight
       if(h.children.length>1){
         var hcs=window.getComputedStyle(h);
         var availH=h.clientHeight-(parseFloat(hcs.paddingTop)||0)-(parseFloat(hcs.paddingBottom)||0);
         if(availH>16){
-          var gap=parseFloat(hcs.rowGap)||0;
-          var heights=[], totalH=0;
-          for(var ci=0;ci<h.children.length;ci++){ var ch=h.children[ci].offsetHeight; heights.push(ch); totalH+=ch+(ci>0?gap:0); }
-          while(h.children.length>1 && totalH>availH-1){
+          var hr=h.getBoundingClientRect();
+          var limitBottom=hr.bottom-(parseFloat(hcs.borderBottomWidth)||0)-(parseFloat(hcs.paddingBottom)||0);
+          while(h.children.length>1){
+            var lastEl=h.lastElementChild||h.children[h.children.length-1];
+            if(!lastEl) break;
+            if(lastEl.getBoundingClientRect().bottom<=limitBottom+0.5) break;
             h.removeChild(h.lastChild);
-            totalH-=(heights.pop()||0)+gap;
           }
         }
       }

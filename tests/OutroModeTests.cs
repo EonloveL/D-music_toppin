@@ -705,28 +705,26 @@ namespace MusicToppin.Tests
                           oh.IndexOf("myEpoch!==catCafeEpoch", StringComparison.Ordinal) >= 0,
                 "outro lifecycle: 在飞 rAF 句柄入口 splice 有界追踪、stop 取消与 epoch 失效保护");
 
-            var faPos = oh.IndexOf("function finishA(){", StringComparison.Ordinal);
-            var faRender = faPos >= 0 ? oh.IndexOf("renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);", faPos, StringComparison.Ordinal) : -1;
-            var faShow = faRender >= 0 ? oh.IndexOf("setSpotHidden(toSpot, false);", faRender, StringComparison.Ordinal) : -1;
-            var faDone = faShow >= 0 ? oh.IndexOf("doneA=true; releaseLock();", faShow, StringComparison.Ordinal) : -1;
-            var fnPos = oh.IndexOf("function finishNew(){", StringComparison.Ordinal);
-            var fnRender = fnPos >= 0 ? oh.IndexOf("renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);", fnPos, StringComparison.Ordinal) : -1;
-            var fnShow = fnRender >= 0 ? oh.IndexOf("setSpotHidden(targetSpot, false);", fnRender, StringComparison.Ordinal) : -1;
-            var fnDone = fnShow >= 0 ? oh.IndexOf("doneNew=true; releaseLock();", fnShow, StringComparison.Ordinal) : -1;
-            TestRun.Check(oh.Contains("if(doneA && doneB && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;") &&
-                          oh.Contains("if(doneNew && doneOld && catCafeRunning && myEpoch===catCafeEpoch) catCafeBusy=false;") &&
-                          faPos >= 0 && faRender > faPos && faShow > faRender && faDone > faShow && (faDone - faPos) < 500 &&
-                          fnPos >= 0 && fnRender > fnPos && fnShow > fnRender && fnDone > fnShow && (fnDone - fnPos) < 500 &&
+            TestRun.Check(oh.Contains("function runCatLegChain(steps){") &&
+                          oh.Contains("var myEpoch=catCafeEpoch;") &&
+                          oh.Contains("if(idx>=steps.length){ catCafeBusy=false; return; }") &&
+                          oh.Contains("if(m.parkAtEnd){") &&
+                          oh.Contains("ot9-parked") &&
+                          oh.Contains("renderCatSpot(toSpot, CAT_BREEDS[bA], CAT_ACTS[actA]);") &&
+                          oh.Contains("setSpotHidden(toSpot, false);") &&
+                          oh.Contains("renderCatSpot(targetSpot, CAT_BREEDS[newB], CAT_ACTS[newAct]);") &&
+                          !oh.Contains("fallbackInstant") && !oh.Contains("fallbackEnter") &&
                           !oh.Contains("if(done<2) return"),
-                "outro lifecycle: 单猫落地各自立即还原坑位，done 计数只释放 busy 锁不延迟显示（RA-H2）");
+                "outro lifecycle: 固定三段串行接力由 onDone 串行推进（任意时刻至多一只猫移动），驻留坑位接力与落地即显、零瞬移兜底（RA-H2/RA-R2-M4）");
 
             TestRun.Check(oh.Contains(".ot9-stage{position:absolute;inset:0;z-index:2;") &&
-                          oh.Contains("planCatRoute") && oh.Contains("validateCatPair") &&
-                          oh.Contains("getCatStaticSpotRects(fromSpot, toSpot)") &&
-                          oh.Contains("var side=(targetSpot===0 || targetSpot===1) ? -1 : 1;") &&
-                          oh.Contains("runEnterDisplaceMove(3);") && oh.Contains("runEnterDisplaceMove(2);") &&
-                          !oh.Contains("getExitBox") && !oh.Contains("runEnterDisplaceMove(2, -1)"),
-                "outro motion: 演员层 z-index 低于卡片、可见性图绕障与逐时刻防穿模校验、同侧进退与坑位侧自动判定（RA-H3/RA-H4）");
+                          oh.Contains("getCatSolidCardRects") && oh.Contains("choreoAnchor") &&
+                          oh.Contains("CAT_SWAP_PLANS") && oh.Contains("CAT_ENTER_PLAN") &&
+                          oh.Contains("runCatLegChain(steps)") && oh.Contains("footY-m.fbH*0.5") &&
+                          oh.Contains("runEnterDisplaceMove(3);") &&
+                          !oh.Contains("planCatRoute") && !oh.Contains("findPairMotions") && !oh.Contains("prepareCatPlan") &&
+                          !oh.Contains("getExitBox"),
+                "outro motion: 采用离线全品种核验的固定走廊三段轮换剧本与 4 帧动作图集、脚底 Y 连续插值零落地跳变，无运行时路径搜索（固定轮换跑位决定）");
 
             TestRun.Check(oh.Contains("catBreedCursor") && oh.Contains("catBreedCursor=(newB+1)%CAT_BREEDS.length;") &&
                           oh.Contains("pool.indexOf(cand)>=0"),
