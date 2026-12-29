@@ -2403,35 +2403,34 @@ internal sealed class OverlayServer : IDisposable
   .ot7-qrow:last-child{border-bottom:none;}
   .ot7-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot7-qrow small{color:#fcd34d;opacity:.82;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  /* ---- 样式 8：夏日清凉午后（富士胶片柔和天蓝临海木质檐廊 + 风铃 + 波光 + 气泡 + 薄荷绿复古小收音机） ---- */
-  .ot8-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;overflow:hidden;}
-  .ot8-default-bg svg{width:100%;height:100%;display:block;}
+  /* ---- 样式 8：夏日清凉午后（富士胶片写实海边檐廊摄影 + 风铃 + 波光 + 气泡 + 薄荷绿复古收音机） ---- */
+  .ot8-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/summer-engawa-bg.jpg?v=29') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot8-default-bg{opacity:0;}
-  .ot8-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(255,252,244,.06) 0%,rgba(190,234,244,.08) 55%,rgba(34,76,92,.14) 100%);}
+  .ot8-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(255,252,244,.04) 0%,rgba(190,234,244,.06) 55%,rgba(28,68,84,.16) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""8""] .ot8-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(18,52,66,.34) 0%,rgba(10,32,42,.56) 100%);}
   .ot8-glints{position:absolute;inset:0;z-index:2;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot8-glints{opacity:0;}
   .ot8-glints i{position:absolute;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.95) 0%,rgba(224,247,255,.55) 36%,transparent 74%);animation:ot8Glint 3.4s ease-in-out infinite;}
-  .ot8-glints i:nth-child(1){left:34%;top:64%;animation-delay:0s;}
-  .ot8-glints i:nth-child(2){left:42%;top:68%;width:16px;height:16px;animation-delay:-1.1s;}
-  .ot8-glints i:nth-child(3){left:50%;top:63%;width:10px;height:10px;animation-delay:-2.3s;}
-  .ot8-glints i:nth-child(4){left:58%;top:70%;width:14px;height:14px;animation-delay:-0.7s;}
-  .ot8-glints i:nth-child(5){left:66%;top:65%;width:11px;height:11px;animation-delay:-1.8s;}
-  .ot8-glints i:nth-child(6){left:46%;top:73%;width:18px;height:18px;animation-delay:-2.9s;}
-  .ot8-glints i:nth-child(7){left:62%;top:74%;width:9px;height:9px;animation-delay:-1.4s;}
+  .ot8-glints i:nth-child(1){left:32%;top:57%;animation-delay:0s;}
+  .ot8-glints i:nth-child(2){left:40%;top:62%;width:16px;height:16px;animation-delay:-1.1s;}
+  .ot8-glints i:nth-child(3){left:49%;top:58%;width:10px;height:10px;animation-delay:-2.3s;}
+  .ot8-glints i:nth-child(4){left:58%;top:66%;width:14px;height:14px;animation-delay:-0.7s;}
+  .ot8-glints i:nth-child(5){left:66%;top:61%;width:11px;height:11px;animation-delay:-1.8s;}
+  .ot8-glints i:nth-child(6){left:45%;top:71%;width:18px;height:18px;animation-delay:-2.9s;}
+  .ot8-glints i:nth-child(7){left:63%;top:73%;width:9px;height:9px;animation-delay:-1.4s;}
   @keyframes ot8Glint{0%,100%{opacity:.14;transform:scale(.6);}50%{opacity:.92;transform:scale(1.22);}}
   .ot8-bubbles{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;}
   .ot8-bubbles i{position:absolute;bottom:-24px;border-radius:50%;border:1px solid rgba(255,255,255,.78);background:radial-gradient(circle at 30% 28%,rgba(255,255,255,.75),rgba(196,245,238,.18) 62%,transparent 100%);animation:ot8Bubble 11s ease-in infinite;}
   .ot8-bubbles i:nth-child(1){left:8%;width:10px;height:10px;animation-duration:10.5s;animation-delay:-1s;}
   .ot8-bubbles i:nth-child(2){left:15%;width:7px;height:7px;animation-duration:13s;animation-delay:-5s;}
   .ot8-bubbles i:nth-child(3){left:26%;width:12px;height:12px;animation-duration:12s;animation-delay:-3s;}
-  .ot8-bubbles i:nth-child(4){left:33%;width:6px;height:6px;animation-duration:9.5s;animation-delay:-7s;}
+  .ot8-bubbles i:nth-child(4){left:32%;width:6px;height:6px;animation-duration:9.5s;animation-delay:-7s;}
   .ot8-bubbles i:nth-child(5){left:71%;width:11px;height:11px;animation-duration:11.5s;animation-delay:-2s;}
   .ot8-bubbles i:nth-child(6){left:79%;width:8px;height:8px;animation-duration:13.5s;animation-delay:-6s;}
   .ot8-bubbles i:nth-child(7){left:88%;width:13px;height:13px;animation-duration:10.8s;animation-delay:-4s;}
   .ot8-bubbles i:nth-child(8){left:94%;width:7px;height:7px;animation-duration:12.4s;animation-delay:-8s;}
   @keyframes ot8Bubble{0%{transform:translateY(0) translateX(0);opacity:0;}15%{opacity:.78;}80%{opacity:.55;}100%{transform:translateY(-86vh) translateX(18px);opacity:0;}}
-  .ot8-chime{position:absolute;left:28.5%;top:-4px;width:96px;z-index:4;pointer-events:none;transform-origin:50% 0%;animation:ot8ChimeSway 5.4s ease-in-out infinite;}
+  .ot8-chime{position:absolute;left:30.6%;top:4.5%;width:92px;z-index:4;pointer-events:none;transform-origin:50% 0%;animation:ot8ChimeSway 5.4s ease-in-out infinite;}
   .ot8-chime-strip{transform-origin:48px 104px;animation:ot8StripSway 4.2s ease-in-out infinite;animation-delay:-0.9s;}
   @keyframes ot8ChimeSway{0%,100%{transform:rotate(-3.6deg);}50%{transform:rotate(3.6deg);}}
   @keyframes ot8StripSway{0%,100%{transform:rotate(-5.5deg);}50%{transform:rotate(5.5deg);}}
@@ -2452,13 +2451,13 @@ internal sealed class OverlayServer : IDisposable
   .ot8-foot{margin-top:24px;padding-top:12px;border-top:1px dashed rgba(94,181,170,.42);font-size:12px;letter-spacing:1px;color:#3d7a82;display:flex;justify-content:space-between;gap:12px;}
   .ot8-right{position:absolute;right:36px;top:64px;bottom:64px;width:23.5%;max-width:410px;z-index:3;display:flex;flex-direction:column;justify-content:center;gap:18px;overflow:hidden;}
   .ot8-radio{position:relative;flex:0 0 auto;padding:18px 18px 18px;}
-  .ot8-rstage{position:relative;width:100%;aspect-ratio:16/9;max-height:208px;margin:10px 0 12px;}
-  .ot8-rstage svg{width:100%;height:100%;display:block;filter:drop-shadow(0 10px 18px rgba(24,84,96,.18));}
-  .ot8-rcov{position:absolute;left:10.5%;top:22.5%;width:30%;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,#66c9c0,#9ce3d0 55%,#f7e58c);border:1.5px solid rgba(255,255,255,.86);box-shadow:0 4px 12px rgba(20,76,84,.24);display:flex;align-items:center;justify-content:center;}
-  .ot8-rcov::before{content:""♪"";font-size:28px;color:rgba(255,255,255,.92);}
+  .ot8-rstage{position:relative;width:100%;aspect-ratio:16/9;margin:10px 0 12px;border-radius:12px;overflow:hidden;box-shadow:0 10px 22px rgba(24,84,96,.20);}
+  .ot8-radio-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;}
+  .ot8-rcov{position:absolute;left:26.8%;top:44.8%;width:15.2%;aspect-ratio:1/1;border-radius:6px;overflow:hidden;background:linear-gradient(135deg,#66c9c0,#9ce3d0 55%,#f7e58c);border:1px solid rgba(255,255,255,.78);box-shadow:0 2px 8px rgba(0,0,0,.42);display:flex;align-items:center;justify-content:center;z-index:2;}
+  .ot8-rcov::before{content:""♪"";font-size:20px;color:rgba(255,255,255,.92);}
   .ot8-rcov img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:2;}
-  .ot8-req{position:absolute;left:43%;top:54%;width:14%;height:26%;display:flex;align-items:flex-end;justify-content:space-between;gap:2.5px;}
-  .ot8-req i{flex:1;height:100%;border-radius:2px;transform-origin:bottom;background:linear-gradient(180deg,#facc15 0%,#4cc9b0 60%,#38bdf8 100%);animation:ot7Bar 1.25s ease-in-out infinite;}
+  .ot8-req{position:absolute;left:43.4%;top:48.5%;width:6.8%;height:22%;display:flex;align-items:flex-end;justify-content:space-between;gap:2px;z-index:2;}
+  .ot8-req i{flex:1;height:100%;border-radius:2px;transform-origin:bottom;background:linear-gradient(180deg,#fde047 0%,#5eead4 62%,#38bdf8 100%);animation:ot7Bar 1.25s ease-in-out infinite;}
   .ot8-req i:nth-child(2){animation-delay:-.35s;}.ot8-req i:nth-child(3){animation-delay:-.68s;}.ot8-req i:nth-child(4){animation-delay:-.2s;}
   .ot8-song{font-size:18px;font-weight:700;color:#124d58;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-art{font-size:12.5px;color:#397b84;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -2472,39 +2471,37 @@ internal sealed class OverlayServer : IDisposable
   .ot8-qrow:last-child{border-bottom:none;}
   .ot8-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-qrow small{color:#418288;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  /* ---- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光 + 6 品种轮动猫咪 + 手写小黑板 + 软木猫爪便签 + 猫耳唱机） ---- */
-  .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;overflow:hidden;}
-  .ot9-default-bg svg{width:100%;height:100%;display:block;}
+  /* ---- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 4 品种水彩立绘轮动 + 手写小黑板 + 软木猫爪便签 + 猫耳唱机） ---- */
+  .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/catcafe-bg.jpg?v=29') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot9-default-bg{opacity:0;}
-  .ot9-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(255,222,164,.10) 0%,rgba(62,36,18,.14) 68%,rgba(34,18,8,.34) 100%);}
+  .ot9-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(255,222,164,.08) 0%,rgba(62,36,18,.12) 68%,rgba(34,18,8,.30) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""9""] .ot9-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(38,24,14,.38) 0%,rgba(24,14,8,.62) 100%);}
   .ot9-cats{position:absolute;inset:0;z-index:4;pointer-events:none;}
-  .ot9-spot{position:absolute;display:flex;flex-direction:column;align-items:center;transition:opacity .55s ease,transform .55s ease;}
-  .ot9-spot.swap{opacity:0;transform:translateY(8px) scale(.94);}
-  .ot9-spot.s0{left:30.2%;top:4.2%;}
-  .ot9-spot.s1{left:35.2%;bottom:4.6%;}
-  .ot9-spot.s2{left:57.8%;bottom:4.2%;}
-  .ot9-spot.s3{right:28.2%;top:3.0%;}
-  .ot9-cat-wrap{position:relative;width:132px;height:112px;display:flex;align-items:flex-end;justify-content:center;filter:drop-shadow(0 8px 14px rgba(46,24,10,.30));}
-  .ot9-cat-wrap svg{width:132px;height:112px;display:block;overflow:visible;}
+  .ot9-spot{position:absolute;display:flex;flex-direction:column;align-items:center;pointer-events:none;z-index:5;transition:opacity .55s ease;}
+  .ot9-spot .ot9-cat-wrap{transition:transform .55s ease;}
+  .ot9-spot.swap{opacity:0;}
+  .ot9-spot.swap .ot9-cat-wrap{transform:translateY(8px) scale(.94);}
+  .ot9-spot.s0{left:28px;bottom:calc(100% + 7px);}
+  .ot9-spot.s1{left:38.2%;bottom:13.2%;transform:translateX(-50%);}
+  .ot9-spot.s2{left:61.6%;bottom:13.2%;transform:translateX(-50%);}
+  .ot9-spot.s3{left:50%;bottom:calc(100% + 1px);transform:translateX(-50%);}
+  .ot9-spot.s0 .ot9-cat-tag,.ot9-spot.s3 .ot9-cat-tag{order:-1;margin-top:0;margin-bottom:2px;}
+  .ot9-cat-wrap{position:relative;width:clamp(92px,7.6vw,146px);height:clamp(84px,7vw,134px);display:flex;align-items:flex-end;justify-content:center;filter:drop-shadow(0 6px 12px rgba(46,24,10,.30));}
+  .ot9-spot.s3 .ot9-cat-wrap{width:clamp(80px,6.8vw,130px);height:clamp(73px,6.2vw,119px);}
+  .ot9-cat-img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;transform-origin:50% 92%;user-select:none;}
   .ot9-cat-tag{margin-top:2px;padding:2px 10px;border-radius:999px;background:rgba(255,246,228,.92);border:1px solid rgba(152,102,56,.42);color:#5a371b;font-size:11px;font-weight:700;letter-spacing:.4px;box-shadow:0 3px 8px rgba(42,22,8,.16);white-space:nowrap;}
-  .ot9-cat-fx{position:absolute;right:6px;top:4px;font-size:15px;font-weight:800;color:#8a4b1f;text-shadow:0 0 6px #fffaf0,0 1px 0 #fffaf0;pointer-events:none;animation:ot9Fx 2.6s ease-in-out infinite;}
+  .ot9-cat-fx{position:absolute;right:4px;top:4px;font-size:15px;font-weight:800;color:#8a4b1f;text-shadow:0 0 6px #fffaf0,0 1px 0 #fffaf0;pointer-events:none;animation:ot9Fx 2.6s ease-in-out infinite;}
   @keyframes ot9Fx{0%,100%{opacity:.2;transform:translateY(4px) scale(.9);}50%{opacity:1;transform:translateY(-8px) scale(1.1);}}
-  .ot9-cat-body{transform-origin:66px 86px;}
-  .ot9-act-sleep .ot9-cat-body{animation:ot9Breathe 3.2s ease-in-out infinite;}
-  .ot9-act-play .ot9-cat-body{animation:ot9Bounce 1.15s ease-in-out infinite;}
-  .ot9-act-groom .ot9-cat-body{animation:ot9Groom 2.1s ease-in-out infinite;}
-  .ot9-act-watch .ot9-cat-head{transform-origin:66px 56px;animation:ot9Tilt 3.4s ease-in-out infinite;}
-  .ot9-act-music .ot9-cat-body{animation:ot9Nod 1.8s ease-in-out infinite;}
-  .ot9-cat-tail{transform-origin:94px 80px;animation:ot9Wag 2.4s ease-in-out infinite;}
-  .ot9-cat-ball{transform-origin:30px 92px;animation:ot9Ball 1.3s ease-in-out infinite;}
-  @keyframes ot9Breathe{0%,100%{transform:scale(1,1);}50%{transform:scale(1.03,0.95);}}
+  .ot9-act-sleep .ot9-cat-img{animation:ot9Breathe 3.2s ease-in-out infinite;}
+  .ot9-act-play .ot9-cat-img{animation:ot9Bounce 1.25s ease-in-out infinite;}
+  .ot9-act-groom .ot9-cat-img{animation:ot9Groom 2.2s ease-in-out infinite;}
+  .ot9-act-watch .ot9-cat-img{animation:ot9Tilt 3.4s ease-in-out infinite;}
+  .ot9-act-music .ot9-cat-img{animation:ot9Nod 1.8s ease-in-out infinite;}
+  @keyframes ot9Breathe{0%,100%{transform:scale(1,1);}50%{transform:scale(1.03,0.96);}}
   @keyframes ot9Bounce{0%,100%{transform:translateY(0);}45%{transform:translateY(-5px);}}
-  @keyframes ot9Groom{0%,100%{transform:rotate(0deg);}50%{transform:rotate(-2.5deg);}}
-  @keyframes ot9Tilt{0%,100%{transform:rotate(-6deg);}50%{transform:rotate(6deg);}}
-  @keyframes ot9Nod{0%,100%{transform:rotate(0deg) translateY(0);}50%{transform:rotate(2deg) translateY(-2px);}}
-  @keyframes ot9Wag{0%,100%{transform:rotate(-8deg);}50%{transform:rotate(12deg);}}
-  @keyframes ot9Ball{0%,100%{transform:translateX(0) rotate(0deg);}50%{transform:translateX(-10px) rotate(-42deg);}}
+  @keyframes ot9Groom{0%,100%{transform:rotate(0deg);}50%{transform:rotate(-2.4deg);}}
+  @keyframes ot9Tilt{0%,100%{transform:rotate(-3deg);}50%{transform:rotate(3deg);}}
+  @keyframes ot9Nod{0%,100%{transform:rotate(0deg) translateY(0);}50%{transform:rotate(1.8deg) translateY(-2.5px);}}
   /* 左：软木塞猫爪便签弹幕墙 */
   .ot9-cork{position:absolute;left:34px;top:64px;bottom:64px;width:23.5%;max-width:410px;z-index:3;box-sizing:border-box;padding:20px 18px;border-radius:16px;background:radial-gradient(rgba(122,74,32,.22) 1.4px,transparent 1.8px) 0 0/16px 16px,radial-gradient(rgba(96,56,22,.16) 1.2px,transparent 1.6px) 8px 9px/21px 21px,linear-gradient(155deg,#d6a874 0%,#bf8d57 52%,#ad7a46 100%);border:10px solid #6e4526;box-shadow:0 22px 48px rgba(34,18,6,.42),inset 0 2px 14px rgba(56,30,10,.38);display:flex;flex-direction:column;overflow:hidden;}
   .ot9-chead{font-family:""Microsoft YaHei UI"",sans-serif;font-size:13.5px;font-weight:700;letter-spacing:1px;color:#fff7e8;text-shadow:0 1px 4px rgba(64,34,10,.55);padding-bottom:9px;border-bottom:1.5px dashed rgba(255,244,218,.45);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;}
@@ -2516,7 +2513,7 @@ internal sealed class OverlayServer : IDisposable
   .ot9-dm-row:nth-child(even)::before{background:#5bb8a0;}
   .ot9-dm-row b{color:#a85124;font-weight:700;margin-right:6px;}
   /* 中：猫咖手写小黑板感谢牌 */
-  .ot9-chalk{position:absolute;left:50%;top:50%;transform:translate(-50%,-52%);width:40.5%;max-width:720px;max-height:66vh;z-index:3;box-sizing:border-box;padding:34px 44px 36px;border-radius:14px;background:radial-gradient(ellipse at 35% 28%,rgba(255,255,255,.06) 0%,transparent 65%),linear-gradient(160deg,#2d4237 0%,#22342c 60%,#1d2c26 100%);border:12px solid #7c4f2c;box-shadow:0 26px 56px rgba(28,14,6,.48),inset 0 2px 18px rgba(0,0,0,.44),inset 0 0 0 2px rgba(255,244,218,.14);text-align:center;overflow:hidden;color:#fff8e8;}
+  .ot9-chalk{position:absolute;left:50%;top:50%;transform:translate(-50%,-52%);width:40.5%;max-width:720px;max-height:66vh;z-index:3;box-sizing:border-box;padding:34px 44px 36px;border-radius:14px;background:radial-gradient(ellipse at 35% 28%,rgba(255,255,255,.06) 0%,transparent 65%),linear-gradient(160deg,#2d4237 0%,#22342c 60%,#1d2c26 100%);border:12px solid #7c4f2c;box-shadow:0 26px 56px rgba(28,14,6,.48),inset 0 2px 18px rgba(0,0,0,.44),inset 0 0 0 2px rgba(255,244,218,.14);text-align:center;overflow:visible;color:#fff8e8;}
   .ot9-chalk::after{content:"""";position:absolute;left:18%;right:18%;bottom:8px;height:5px;border-radius:99px;background:linear-gradient(90deg,#f5efe0 0 12%,transparent 12% 72%,#f7c8c8 72% 82%,transparent 82% 100%);opacity:.86;pointer-events:none;}
   .ot9-kicker{display:inline-flex;align-items:center;gap:8px;padding:4px 14px;border-radius:999px;border:1px dashed rgba(253,230,170,.64);color:#fde6aa;font-size:12px;letter-spacing:1.8px;}
   .ot9-title{font-family:""Microsoft YaHei UI"",""Songti SC"",serif;font-size:clamp(28px,2.5vw,46px);font-weight:700;line-height:1.28;letter-spacing:1.4px;margin-top:18px;color:#fff9ec;text-shadow:0 0 2px rgba(255,250,235,.5),0 2px 12px rgba(0,0,0,.35);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;word-break:break-word;}
@@ -2647,9 +2644,9 @@ internal sealed class OverlayServer : IDisposable
      .ot8-msg{font-size:14.5px;line-height:1.52;max-height:calc(1.52em * 4);}
      .ot8-foot{margin-top:14px;padding-top:9px;font-size:11px;}
      .ot8-radio{padding:12px 14px;}
-     .ot8-rstage{max-height:142px;margin:6px 0 8px;}
+     .ot8-rstage{margin:6px 0 8px;}
      .ot8-queue,.ot9-queue{padding:11px 14px;max-height:190px;}
-     .ot8-chime{left:27.5%;width:72px;}
+     .ot8-chime{left:30.6%;top:4.5%;width:68px;}
      .ot9-right{top:68px;bottom:24px;right:20px;gap:12px;}
      .ot9-chalk{padding:22px 26px 26px;max-height:62vh;}
      .ot9-title{font-size:clamp(20px,2.0vw,32px);margin-top:10px;}
@@ -2661,12 +2658,10 @@ internal sealed class OverlayServer : IDisposable
      .ot9-disc{width:88px;height:88px;}
      .ot9-dcov{width:40px;height:40px;}
      .ot9-arm{height:60px;right:20px;top:12px;}
-     .ot9-cat-wrap,.ot9-cat-wrap svg{width:98px;height:84px;}
+     .ot9-cat-wrap{width:92px;height:84px;}
+     .ot9-spot.s3 .ot9-cat-wrap{width:84px;height:77px;}
      .ot9-cat-tag{font-size:10px;padding:1.5px 8px;}
-     .ot9-spot.s0{left:29.5%;top:2.2%;}
-     .ot9-spot.s1{left:34.2%;bottom:3.6%;}
-     .ot9-spot.s2{left:56.8%;bottom:3.4%;}
-     .ot9-spot.s3{right:28%;top:1.4%;}
+     .ot9-spot.s0{left:22px;bottom:calc(100% + 7px);}
    }
    /* 超长文案自适应（data-compact=1/2 放在媒体查询之后以确保优先；标题用整行 line-clamp，正文用整行 line-height 倍数避免半行切字） */
    #outroOverlay[data-compact=""1""] .outro-pill{padding:5px 12px;font-size:12px;}
@@ -3078,86 +3073,9 @@ internal sealed class OverlayServer : IDisposable
       </div>
     </div>
   </div>
-  <!-- 样式 8：夏日清凉午后（分层 SVG 可无缝替换为写实 JPG） -->
+  <!-- 样式 8：夏日清凉午后（富士胶片写实海边檐廊摄影 + 薄荷绿复古收音机） -->
   <div class=""o-theme"" data-ot=""8"">
-    <div class=""ot8-default-bg"" aria-hidden=""true"">
-      <svg viewBox=""0 0 1920 1080"" preserveAspectRatio=""xMidYMid slice"">
-        <defs>
-          <linearGradient id=""ot8Sky"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#6dbde6""/>
-            <stop offset=""46%"" stop-color=""#a8dcf2""/>
-            <stop offset=""72%"" stop-color=""#dff5f4""/>
-            <stop offset=""100%"" stop-color=""#eaf7f1""/>
-          </linearGradient>
-          <linearGradient id=""ot8Sea"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#3797c7""/>
-            <stop offset=""45%"" stop-color=""#58b8d6""/>
-            <stop offset=""100%"" stop-color=""#9be0e4""/>
-          </linearGradient>
-          <linearGradient id=""ot8Wood"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#d9b78c""/>
-            <stop offset=""55%"" stop-color=""#c29869""/>
-            <stop offset=""100%"" stop-color=""#9b7248""/>
-          </linearGradient>
-          <linearGradient id=""ot8CurtainL"" x1=""0"" y1=""0"" x2=""1"" y2=""0"">
-            <stop offset=""0%"" stop-color=""#fffef9"" stop-opacity="".88""/>
-            <stop offset=""65%"" stop-color=""#f7fbf9"" stop-opacity="".42""/>
-            <stop offset=""100%"" stop-color=""#ffffff"" stop-opacity=""0""/>
-          </linearGradient>
-          <linearGradient id=""ot8CurtainR"" x1=""1"" y1=""0"" x2=""0"" y2=""0"">
-            <stop offset=""0%"" stop-color=""#fffef9"" stop-opacity="".88""/>
-            <stop offset=""65%"" stop-color=""#f7fbf9"" stop-opacity="".42""/>
-            <stop offset=""100%"" stop-color=""#ffffff"" stop-opacity=""0""/>
-          </linearGradient>
-        </defs>
-        <rect width=""1920"" height=""1080"" fill=""url(#ot8Sky)""/>
-        <circle cx=""1420"" cy=""220"" r=""180"" fill=""#fff9e4"" opacity="".45""/>
-        <!-- 积雨云层 -->
-        <g fill=""#fffdf7"" opacity="".92"">
-          <ellipse cx=""940"" cy=""520"" rx=""160"" ry=""105""/>
-          <ellipse cx=""1060"" cy=""465"" rx=""135"" ry=""115""/>
-          <ellipse cx=""1190"" cy=""515"" rx=""150"" ry=""95""/>
-          <ellipse cx=""780"" cy=""548"" rx=""140"" ry=""78""/>
-          <ellipse cx=""520"" cy=""560"" rx=""160"" ry=""64""/>
-          <ellipse cx=""1430"" cy=""556"" rx=""175"" ry=""72""/>
-          <rect x=""380"" y=""552"" width=""1220"" height=""86"" fill=""#f3f9fa""/>
-        </g>
-        <!-- 远海与柔和波纹 -->
-        <path d=""M0 634 Q420 618 760 632 T1920 628 L1920 886 L0 886 Z"" fill=""url(#ot8Sea)""/>
-        <g fill=""none"" stroke=""#e8fbff"" stroke-width=""3"" stroke-linecap=""round"" opacity="".42"">
-          <path d=""M520 692 Q610 686 700 692""/><path d=""M840 726 Q980 718 1120 726""/>
-          <path d=""M1200 698 Q1310 692 1420 698""/><path d=""M640 782 Q780 774 920 782""/>
-          <path d=""M1060 806 Q1190 798 1320 806""/>
-        </g>
-        <!-- 远岸绿意 -->
-        <path d=""M0 628 Q160 578 330 618 L390 634 L0 634 Z"" fill=""#6db89b"" opacity="".55""/>
-        <path d=""M1540 632 Q1710 568 1920 610 L1920 636 L1540 636 Z"" fill=""#69b19a"" opacity="".50""/>
-        <!-- 檐廊木框与飘动白纱帘 -->
-        <path d=""M0 36 L260 36 Q210 380 288 860 L0 860 Z"" fill=""url(#ot8CurtainL)""/>
-        <path d=""M1920 36 L1660 36 Q1710 380 1632 860 L1920 860 Z"" fill=""url(#ot8CurtainR)""/>
-        <rect x=""0"" y=""0"" width=""1920"" height=""36"" fill=""#a87f54""/>
-        <rect x=""0"" y=""36"" width=""1920"" height=""10"" fill=""#7d5a38"" opacity="".45""/>
-        <rect x=""0"" y=""0"" width=""28"" height=""1080"" fill=""#b3895d""/>
-        <rect x=""1892"" y=""0"" width=""28"" height=""1080"" fill=""#b3895d""/>
-        <!-- 前景阳光木质窗台 + 冰镇波子汽水 + 柠檬片 -->
-        <rect x=""0"" y=""876"" width=""1920"" height=""204"" fill=""url(#ot8Wood)""/>
-        <rect x=""0"" y=""876"" width=""1920"" height=""12"" fill=""#e8caa2"" opacity="".65""/>
-        <ellipse cx=""780"" cy=""960"" rx=""240"" ry=""32"" fill=""#fff8dc"" opacity="".20""/>
-        <ellipse cx=""1260"" cy=""948"" rx=""190"" ry=""24"" fill=""#fff8dc"" opacity="".18""/>
-        <g transform=""translate(545,794)"">
-          <ellipse cx=""26"" cy=""172"" rx=""36"" ry=""10"" fill=""#6b4b2c"" opacity="".28""/>
-          <path d=""M16 0 L36 0 L38 42 Q54 62 54 90 L54 162 Q54 172 44 172 L8 172 Q-2 172 -2 162 L-2 90 Q-2 62 14 42 Z"" fill=""rgba(176,242,238,.78)"" stroke=""#ffffff"" stroke-width=""2.5""/>
-          <rect x=""2"" y=""92"" width=""48"" height=""74"" rx=""6"" fill=""rgba(116,222,208,.58)""/>
-          <circle cx=""26"" cy=""32"" r=""8"" fill=""#b8f3ff"" stroke=""#fff"" stroke-width=""1.5""/>
-          <circle cx=""16"" cy=""118"" r=""3"" fill=""#fff"" opacity="".8""/><circle cx=""34"" cy=""138"" r=""4"" fill=""#fff"" opacity="".75""/>
-          <ellipse cx=""74"" cy=""162"" rx=""28"" ry=""16"" fill=""#fde047"" stroke=""#fffce0"" stroke-width=""3""/>
-        </g>
-        <g transform=""translate(1330,906)"">
-          <ellipse cx=""44"" cy=""52"" rx=""48"" ry=""22"" fill=""#facc15"" stroke=""#fffce0"" stroke-width=""4""/>
-          <path d=""M6 52 A38 14 0 0 0 82 52"" fill=""none"" stroke=""#fffce0"" stroke-width=""2""/>
-        </g>
-      </svg>
-    </div>
+    <div class=""ot8-default-bg"" aria-hidden=""true""></div>
     <div class=""ot8-scrim""></div>
     <div class=""ot8-glints"" aria-hidden=""true""><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class=""ot8-bubbles"" aria-hidden=""true""><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -3207,27 +3125,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot8-card ot8-radio"">
         <div class=""ot8-head""><span>MINT RADIO · 午后FM</span><span>CH 88.6</span></div>
         <div class=""ot8-rstage"">
-          <svg viewBox=""0 0 360 200"" fill=""none"" aria-hidden=""true"">
-            <rect x=""42"" y=""16"" width=""14"" height=""16"" rx=""4"" fill=""#cbd5e1""/>
-            <rect x=""14"" y=""28"" width=""332"" height=""158"" rx=""24"" fill=""#7fd4bb"" stroke=""#4ea995"" stroke-width=""3""/>
-            <rect x=""24"" y=""36"" width=""312"" height=""142"" rx=""18"" fill=""#90dfca""/>
-            <rect x=""32"" y=""44"" width=""180"" height=""124"" rx=""12"" fill=""#264c56"" stroke=""#fffaf0"" stroke-width=""3""/>
-            <line x1=""154"" y1=""56"" x2=""198"" y2=""56"" stroke=""#99f6e4"" stroke-width=""2"" opacity="".65""/>
-            <line x1=""154"" y1=""68"" x2=""198"" y2=""68"" stroke=""#99f6e4"" stroke-width=""1.5"" opacity="".45""/>
-            <line x1=""154"" y1=""80"" x2=""198"" y2=""80"" stroke=""#99f6e4"" stroke-width=""1.5"" opacity="".45""/>
-            <line x1=""174"" y1=""48"" x2=""174"" y2=""92"" stroke=""#fb7185"" stroke-width=""2.5"" stroke-linecap=""round""/>
-            <!-- 扬声器格栅 -->
-            <g fill=""#3f8f82"" opacity="".72"">
-              <rect x=""230"" y=""52"" width=""88"" height=""5"" rx=""2.5""/><rect x=""230"" y=""66"" width=""88"" height=""5"" rx=""2.5""/>
-              <rect x=""230"" y=""80"" width=""88"" height=""5"" rx=""2.5""/><rect x=""230"" y=""94"" width=""88"" height=""5"" rx=""2.5""/>
-              <rect x=""230"" y=""108"" width=""88"" height=""5"" rx=""2.5""/>
-            </g>
-            <!-- 复古银白旋钮 -->
-            <circle cx=""250"" cy=""146"" r=""18"" fill=""#fffaf0"" stroke=""#4ea995"" stroke-width=""2.5""/>
-            <circle cx=""250"" cy=""146"" r=""10"" fill=""#d6ece7""/>
-            <circle cx=""300"" cy=""146"" r=""18"" fill=""#fffaf0"" stroke=""#4ea995"" stroke-width=""2.5""/>
-            <line x1=""300"" y1=""134"" x2=""300"" y2=""144"" stroke=""#4ea995"" stroke-width=""2.5"" stroke-linecap=""round""/>
-          </svg>
+          <img class=""ot8-radio-bg"" src=""/assets/outro/summer-mint-radio.jpg?v=29"" alt="""" />
           <div class=""ot8-rcov""><img class=""js-ocov"" alt="""" /></div>
           <div class=""ot8-req"" aria-hidden=""true""><i></i><i></i><i></i><i></i></div>
         </div>
@@ -3243,73 +3141,20 @@ internal sealed class OverlayServer : IDisposable
       </div>
     </div>
   </div>
-  <!-- 样式 9：治愈猫咖 · 喵呜茶话会（分层 SVG + 6 品种猫咪轮动生态） -->
+  <!-- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 4 品种水彩立绘轮动） -->
   <div class=""o-theme"" data-ot=""9"">
-    <div class=""ot9-default-bg"" aria-hidden=""true"">
-      <svg viewBox=""0 0 1920 1080"" preserveAspectRatio=""xMidYMid slice"">
-        <defs>
-          <linearGradient id=""ot9Wall"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#f7ead6""/>
-            <stop offset=""68%"" stop-color=""#ead2b3""/>
-            <stop offset=""100%"" stop-color=""#d4b28a""/>
-          </linearGradient>
-          <linearGradient id=""ot9Floor"" x1=""0"" y1=""0"" x2=""0"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#ba8a5c""/>
-            <stop offset=""100%"" stop-color=""#8f6038""/>
-          </linearGradient>
-          <linearGradient id=""ot9Sun"" x1=""0"" y1=""0"" x2=""1"" y2=""1"">
-            <stop offset=""0%"" stop-color=""#fff4c2"" stop-opacity="".42""/>
-            <stop offset=""100%"" stop-color=""#fff4c2"" stop-opacity=""0""/>
-          </linearGradient>
-          <radialGradient id=""ot9Lamp"" cx=""50%"" cy=""50%"" r=""50%"">
-            <stop offset=""0%"" stop-color=""#ffe8a6"" stop-opacity="".8""/>
-            <stop offset=""100%"" stop-color=""#f59e0b"" stop-opacity=""0""/>
-          </radialGradient>
-        </defs>
-        <rect width=""1920"" height=""1080"" fill=""url(#ot9Wall)""/>
-        <!-- 拱形阳光落地窗 -->
-        <path d=""M590 790 L590 210 A370 185 0 0 1 1330 210 L1330 790 Z"" fill=""#d6ecfa"" opacity="".86"" stroke=""#8c623d"" stroke-width=""16""/>
-        <path d=""M610 560 Q820 490 1030 560 T1310 530 L1310 780 L610 780 Z"" fill=""#a8d5a2"" opacity="".45""/>
-        <line x1=""960"" y1=""26"" x2=""960"" y2=""790"" stroke=""#8c623d"" stroke-width=""12""/>
-        <line x1=""590"" y1=""420"" x2=""1330"" y2=""420"" stroke=""#8c623d"" stroke-width=""12""/>
-        <!-- 斜射午后暖光束 -->
-        <polygon points=""600,120 1280,160 1560,1080 420,1080"" fill=""url(#ot9Sun)""/>
-        <!-- 壁挂木质跳台 -->
-        <rect x=""540"" y=""152"" width=""240"" height=""20"" rx=""6"" fill=""#8d5c34""/>
-        <rect x=""1190"" y=""138"" width=""210"" height=""18"" rx=""6"" fill=""#8d5c34""/>
-        <!-- 爱迪生暖光吊灯 -->
-        <line x1=""490"" y1=""0"" x2=""490"" y2=""110"" stroke=""#5c381e"" stroke-width=""4""/>
-        <circle cx=""490"" cy=""124"" r=""62"" fill=""url(#ot9Lamp)""/>
-        <circle cx=""490"" cy=""124"" r=""14"" fill=""#fff2be""/>
-        <line x1=""1440"" y1=""0"" x2=""1440"" y2=""92"" stroke=""#5c381e"" stroke-width=""4""/>
-        <circle cx=""1440"" cy=""106"" r=""58"" fill=""url(#ot9Lamp)""/>
-        <circle cx=""1440"" cy=""106"" r=""13"" fill=""#fff2be""/>
-        <!-- 木地板与暖圆地毯 -->
-        <rect x=""0"" y=""804"" width=""1920"" height=""276"" fill=""url(#ot9Floor)""/>
-        <ellipse cx=""960"" cy=""968"" rx=""480"" ry=""76"" fill=""#efe0c6"" stroke=""#cfa77b"" stroke-width=""6""/>
-        <ellipse cx=""960"" cy=""968"" rx=""420"" ry=""58"" fill=""none"" stroke=""#dfb98b"" stroke-width=""3"" stroke-dasharray=""14 10""/>
-        <!-- 左右软垫与绿植装饰 -->
-        <ellipse cx=""745"" cy=""968"" rx=""86"" ry=""24"" fill=""#f4b6a8"" stroke=""#c97b6c"" stroke-width=""3""/>
-        <ellipse cx=""1180"" cy=""974"" rx=""82"" ry=""22"" fill=""#b8dec8"" stroke=""#6ca88a"" stroke-width=""3""/>
-        <g transform=""translate(1390,740)"">
-          <path d=""M22 68 L62 68 L54 116 L30 116 Z"" fill=""#c27d52""/>
-          <ellipse cx=""24"" cy=""46"" rx=""22"" ry=""32"" fill=""#6da373"" transform=""rotate(-28 24 46)""/>
-          <ellipse cx=""58"" cy=""44"" rx=""20"" ry=""30"" fill=""#598e62"" transform=""rotate(24 58 44)""/>
-        </g>
-      </svg>
-    </div>
+    <div class=""ot9-default-bg"" aria-hidden=""true""></div>
     <div class=""ot9-scrim""></div>
     <div class=""ot9-cats"" aria-hidden=""true"">
-      <div class=""ot9-spot s0"" id=""o9Spot0""></div>
       <div class=""ot9-spot s1"" id=""o9Spot1""></div>
       <div class=""ot9-spot s2"" id=""o9Spot2""></div>
-      <div class=""ot9-spot s3"" id=""o9Spot3""></div>
     </div>
     <div class=""ot9-cork"">
       <div class=""ot9-chead""><span>🐾 猫爪便签 · 弹幕留念</span><span class=""js-odmcnt"">0</span></div>
       <div class=""ot9-dm-list"" id=""o9Dm""></div>
     </div>
     <div class=""ot9-chalk"">
+      <div class=""ot9-spot s0"" id=""o9Spot0"" aria-hidden=""true""></div>
       <div class=""ot9-kicker""><span>☕ NEKO CAFE · 喵呜打烊小黑板</span></div>
       <div class=""ot9-title js-otitle""></div>
       <div class=""ot9-paw-rule"">✦ · ♥ · ✦</div>
@@ -3318,6 +3163,7 @@ internal sealed class OverlayServer : IDisposable
     </div>
     <div class=""ot9-right"">
       <div class=""ot9-player"">
+        <div class=""ot9-spot s3"" id=""o9Spot3"" aria-hidden=""true""></div>
         <span class=""ot9-ear-l"" aria-hidden=""true""></span>
         <span class=""ot9-ear-r"" aria-hidden=""true""></span>
         <div class=""ot9-ptag""><span>🐾 吧台猫耳唱机</span><span>PURR FM</span></div>
@@ -4461,12 +4307,10 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var outroSigOQ='', outroSigO2Q='', outroSigO4Q='', outroSigO5Q='', outroSigO6Q='', outroSigO7Q='', outroSigO8Q='', outroSigO9Q='', outroSigODm='';
   var catCafeTimer=null, catCafeActive=[], catCafeCursor=0;
   var CAT_BREEDS=[
-    {id:'orange',name:'大橘',body:'#f0a250',head:'#f4b064',ear:'#e28638',patch:'#d9772c',eye:'#3d2817',belly:'#fff1d6'},
-    {id:'ragdoll',name:'布偶',body:'#f9f3e8',head:'#faf4eb',ear:'#8c6d56',patch:'#9b7b63',eye:'#2e6fb8',belly:'#ffffff'},
-    {id:'calico',name:'三花',body:'#fcf8f0',head:'#fcf8f0',ear:'#eb8a3d',patch:'#3c322d',eye:'#4e3422',belly:'#ffffff'},
-    {id:'siamese',name:'暹罗',body:'#f1e2c8',head:'#eddcc0',ear:'#5a3c2b',patch:'#5a3c2b',eye:'#2d87d4',belly:'#f9f1e1'},
-    {id:'british',name:'英短',body:'#8d97a4',head:'#9aa4b2',ear:'#6c7582',patch:'#76808f',eye:'#d98218',belly:'#bcc4cf'},
-    {id:'tuxedo',name:'奶牛',body:'#2f3138',head:'#2f3138',ear:'#232429',patch:'#ffffff',eye:'#73b848',belly:'#ffffff'}
+    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=29'},
+    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=29'},
+    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=29'},
+    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=29'}
   ];
   var CAT_ACTS=[
     {id:'sleep',label:'晒太阳打盹',fx:'Zzz'},
@@ -4475,60 +4319,18 @@ var lastGlLyricKey='', lastOwLyricKey='';
     {id:'watch',label:'歪头看弹幕',fx:'?'},
     {id:'music',label:'晃尾听歌',fx:'♪'}
   ];
-  function svgEl(tag, attrs){
-    var n=document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for(var k in attrs){ if(Object.prototype.hasOwnProperty.call(attrs,k)) n.setAttribute(k, String(attrs[k])); }
-    return n;
-  }
   function renderCatSpot(spotIdx, breed, act){
     var host=document.getElementById('o9Spot'+spotIdx);
     if(!host) return;
     host.textContent='';
     var wrap=document.createElement('div');
     wrap.className='ot9-cat-wrap ot9-act-'+act.id;
-    var sv=svgEl('svg',{viewBox:'0 0 132 112'});
-    var bodyG=svgEl('g',{'class':'ot9-cat-body'});
-    var tailG=svgEl('g',{'class':'ot9-cat-tail'});
-    tailG.appendChild(svgEl('path',{d:'M92 84 C112 80 120 62 112 46',fill:'none',stroke:breed.id==='siamese'||breed.id==='ragdoll'?breed.patch:breed.body,'stroke-width':'10','stroke-linecap':'round'}));
-    bodyG.appendChild(tailG);
-    if(act.id==='sleep'){
-      bodyG.appendChild(svgEl('ellipse',{cx:'68',cy:'84',rx:'36',ry:'20',fill:breed.body}));
-      bodyG.appendChild(svgEl('ellipse',{cx:'70',cy:'88',rx:'24',ry:'12',fill:breed.belly,opacity:'0.7'}));
-    } else {
-      bodyG.appendChild(svgEl('ellipse',{cx:'66',cy:'80',rx:'28',ry:'24',fill:breed.body}));
-      bodyG.appendChild(svgEl('ellipse',{cx:'66',cy:'85',rx:'16',ry:'15',fill:breed.belly,opacity:'0.85'}));
-    }
-    if(breed.id==='calico') bodyG.appendChild(svgEl('ellipse',{cx:'80',cy:'78',rx:'12',ry:'9',fill:'#eb8a3d'}));
-    if(breed.id==='orange') bodyG.appendChild(svgEl('path',{d:'M50 74 Q66 68 82 74 M48 84 Q66 78 84 84',fill:'none',stroke:breed.patch,'stroke-width':'3.5','stroke-linecap':'round',opacity:'0.55'}));
-    var hy=act.id==='sleep'?72:52;
-    var headG=svgEl('g',{'class':'ot9-cat-head'});
-    headG.appendChild(svgEl('polygon',{points:'44,'+(hy-6)+' 38,'+(hy-28)+' 58,'+(hy-16),fill:breed.ear}));
-    headG.appendChild(svgEl('polygon',{points:'88,'+(hy-6)+' 94,'+(hy-28)+' 74,'+(hy-16),fill:breed.id==='calico'?'#3c322d':breed.ear}));
-    headG.appendChild(svgEl('ellipse',{cx:'66',cy:hy,rx:'28',ry:'22',fill:breed.head}));
-    if(breed.id==='siamese'||breed.id==='ragdoll') headG.appendChild(svgEl('ellipse',{cx:'66',cy:(hy+2),rx:'18',ry:'14',fill:breed.patch,opacity:'0.85'}));
-    if(breed.id==='tuxedo') headG.appendChild(svgEl('polygon',{points:'66,'+(hy+2)+' 54,'+(hy+20)+' 78,'+(hy+20),fill:'#ffffff'}));
-    if(breed.id==='calico') headG.appendChild(svgEl('circle',{cx:'49',cy:(hy-8),r:'9',fill:'#eb8a3d'}));
-    if(breed.id==='orange') headG.appendChild(svgEl('path',{d:'M58 '+(hy-14)+' L60 '+(hy-8)+' M66 '+(hy-16)+' L66 '+(hy-8)+' M74 '+(hy-14)+' L72 '+(hy-8),stroke:breed.patch,'stroke-width':'2.6','stroke-linecap':'round',opacity:'0.65'}));
-    if(act.id==='sleep'||act.id==='music'){
-      var eyPath=act.id==='sleep'
-        ? 'M50 '+(hy+1)+' Q55 '+(hy+6)+' 60 '+(hy+1)+' M72 '+(hy+1)+' Q77 '+(hy+6)+' 82 '+(hy+1)
-        : 'M50 '+(hy+2)+' Q55 '+(hy-4)+' 60 '+(hy+2)+' M72 '+(hy+2)+' Q77 '+(hy-4)+' 82 '+(hy+2);
-      headG.appendChild(svgEl('path',{d:eyPath,fill:'none',stroke:breed.id==='siamese'||breed.id==='ragdoll'?'#fff6ea':'#2b1e16','stroke-width':'2.6','stroke-linecap':'round'}));
-    } else {
-      headG.appendChild(svgEl('circle',{cx:'55',cy:(hy-1),r:'4.2',fill:breed.eye}));
-      headG.appendChild(svgEl('circle',{cx:'77',cy:(hy-1),r:'4.2',fill:breed.eye}));
-      headG.appendChild(svgEl('circle',{cx:'53.6',cy:(hy-2.4),r:'1.5',fill:'#fff'}));
-      headG.appendChild(svgEl('circle',{cx:'75.6',cy:(hy-2.4),r:'1.5',fill:'#fff'}));
-    }
-    headG.appendChild(svgEl('ellipse',{cx:'47',cy:(hy+5),rx:'4.5',ry:'2.6',fill:'#f5a8a8',opacity:'0.65'}));
-    headG.appendChild(svgEl('ellipse',{cx:'85',cy:(hy+5),rx:'4.5',ry:'2.6',fill:'#f5a8a8',opacity:'0.65'}));
-    headG.appendChild(svgEl('path',{d:'M62 '+(hy+6)+' L66 '+(hy+10)+' L70 '+(hy+6)+' M66 '+(hy+10)+' Q63 '+(hy+14)+' 60 '+(hy+12)+' M66 '+(hy+10)+' Q69 '+(hy+14)+' 72 '+(hy+12),fill:'none',stroke:'#523524','stroke-width':'1.8','stroke-linecap':'round'}));
-    bodyG.appendChild(headG);
-    if(act.id==='play'){
-      bodyG.appendChild(svgEl('circle',{cx:'30',cy:'92',r:'10',fill:'#f48fb1',stroke:'#fff','stroke-width':'1.5','class':'ot9-cat-ball'}));
-    }
-    sv.appendChild(bodyG);
-    wrap.appendChild(sv);
+    var img=document.createElement('img');
+    img.className='ot9-cat-img';
+    img.src=breed.src;
+    img.alt='';
+    img.draggable=false;
+    wrap.appendChild(img);
     var fx=document.createElement('span');
     fx.className='ot9-cat-fx';
     fx.textContent=act.fx;
@@ -4540,27 +4342,26 @@ var lastGlLyricKey='', lastOwLyricKey='';
     host.appendChild(tag);
   }
   function initCatCafe(){
-    catCafeActive=[0,1,2,3];
+    catCafeActive=[2,1,0,3];
     var initActs=[3,0,1,4];
     for(var i=0;i<4;i++) renderCatSpot(i, CAT_BREEDS[catCafeActive[i]], CAT_ACTS[initActs[i]]);
   }
   function rotateCatCafe(){
-    var spot=catCafeCursor%4;
+    var a=catCafeCursor%4, b=(a+1)%4;
     catCafeCursor++;
-    var pool=[];
-    for(var b=0;b<CAT_BREEDS.length;b++){
-      if(catCafeActive.indexOf(b)<0) pool.push(b);
-    }
-    var nextBreed=pool.length ? pool[catCafeCursor%pool.length] : ((catCafeActive[spot]+1)%CAT_BREEDS.length);
-    var nextAct=spot===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+spot)%4];
-    catCafeActive[spot]=nextBreed;
-    var el=document.getElementById('o9Spot'+spot);
-    if(!el) return;
-    el.classList.add('swap');
+    var tmp=catCafeActive[a]; catCafeActive[a]=catCafeActive[b]; catCafeActive[b]=tmp;
+    var elA=document.getElementById('o9Spot'+a), elB=document.getElementById('o9Spot'+b);
+    if(!elA || !elB) return;
+    elA.classList.add('swap');
+    elB.classList.add('swap');
+    var actA=a===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+a)%4];
+    var actB=b===3 ? CAT_ACTS[4] : CAT_ACTS[(catCafeCursor+b)%4];
     setTimeout(function(){
       if(!catCafeTimer) return;
-      renderCatSpot(spot, CAT_BREEDS[nextBreed], nextAct);
-      el.classList.remove('swap');
+      renderCatSpot(a, CAT_BREEDS[catCafeActive[a]], actA);
+      renderCatSpot(b, CAT_BREEDS[catCafeActive[b]], actB);
+      elA.classList.remove('swap');
+      elB.classList.remove('swap');
     }, 520);
   }
   function startCatCafeLoop(){
