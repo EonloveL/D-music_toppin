@@ -604,7 +604,7 @@ namespace MusicToppin.Tests
             TestRun.Check(oh.Contains(".ot5-mtag{font-size:10px;letter-spacing:.3px;}") && oh.Contains(".ot5-mtag>span{white-space:nowrap;}"),
                 "outro css: 720p 留音匣标题紧凑字距防孤字换行");
 
-            TestRun.Check(OverlayState.PageVersion == 30, "outro pageVersion: 已升至 30");
+            TestRun.Check(OverlayState.PageVersion == 31, "outro pageVersion: 已升至 31");
             var outroUrlCount = 0;
             var allOutroAssetVerOk = true;
             var outroPathToken = "/assets/outro/";
@@ -623,8 +623,8 @@ namespace MusicToppin.Tests
             TestRun.Check(outroUrlCount == 26 && allOutroAssetVerOk &&
                           oh.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion) &&
-                          !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27") && !oh.Contains("?v=28") && !oh.Contains("?v=29"),
-                "outro pageVersion: 全部 26 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v29 旧残留 (count=" + outroUrlCount + ")");
+                          !oh.Contains("?v=24") && !oh.Contains("?v=25") && !oh.Contains("?v=26") && !oh.Contains("?v=27") && !oh.Contains("?v=28") && !oh.Contains("?v=29") && !oh.Contains("?v=30"),
+                "outro pageVersion: 全部 26 处美术 URL、OW 接口与握手缓存参数都等于当前 PageVersion 且无 v24–v30 旧残留 (count=" + outroUrlCount + ")");
             // RC-M3 / v1.12.8 返修自包含纯字符串断言（零磁盘读取，干净目录单文件可运行）
             Func<string, System.Collections.Generic.List<string>> parseOutroStyles = (src) =>
             {

@@ -185,6 +185,24 @@ namespace MusicToppin.Tests
             TestRun.Check(u360.Contains("qn=16") && !u360.Contains("high_quality=1"), "bilibili: 360P URL 不带 high_quality");
             TestRun.Check(u480.Contains("qn=32") && !u480.Contains("high_quality=1"), "bilibili: 480P URL 不带 high_quality");
             TestRun.Check(u720.Contains("qn=64") && u720.Contains("high_quality=1"), "bilibili: 720P URL 带 high_quality=1");
+
+            // 回归：新增扩展样式（样式 5..12，如日系杂志侧标）叠层点歌列表：
+            // 1) 开启点歌列表但暂无观众点歌（默认歌单/空队列）时仍显示列表与提示；
+            // 2) ?ow=compact 仅隐藏样式 3（守望先锋），不影响其他样式；
+            // 3) 480×240 等小源具有紧凑点歌列表样式与四角落避让，不压盖卡片。
+            TestRun.Check(page.Contains("!(owCompact && st.style === 3)") &&
+                          !page.Contains("st.queueListEnabled && !owCompact && queueItems.length > 0"),
+                "overlay queue: 开启点歌列表时不因空队列隐藏，且 ?ow=compact 仅作用于样式 3");
+            TestRun.Check(page.Contains("播放列表 · 暂无点歌") &&
+                          page.Contains("发「点歌 歌名」即可加入队列") &&
+                          page.Contains("var qSmallExt = !!(st && st.style >= 5 && st.style <= 12"),
+                "overlay queue: 空队列展示当前/默认歌单下一首与点歌提示，且扩展样式小源启用紧凑截断");
+            TestRun.Check(page.Contains("body.style-ext #owQueue{width:158px !important;") &&
+                          page.Contains("body.style-ext.has-small-q.sq-tr #extStyle") &&
+                          page.Contains("body.style-ext.has-small-q.sq-tl #extStyle") &&
+                          page.Contains("body.style-ext.has-small-q.sq-br #extStyle") &&
+                          page.Contains("body.style-ext.has-small-q.sq-bl #extStyle"),
+                "overlay queue: 样式 5..12 小源具备紧凑 #owQueue 与四角避让 CSS");
         }
     }
 }

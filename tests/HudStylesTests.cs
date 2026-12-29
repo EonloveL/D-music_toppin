@@ -126,10 +126,10 @@ namespace MusicToppin.Tests
                           lj["playedCount"].AsInt == 23 && lj["timelineEstimated"].AsBool,
                 "overlay json: playedCount/timelineEstimated/lyricsEnabled/lines 字段真实存在且值一致");
 
-            TestRun.Check(OverlayState.PageVersion == 30, "overlay: PageVersion 已升至 30");
+            TestRun.Check(OverlayState.PageVersion == 31, "overlay: PageVersion 已升至 31");
             var html = OverlayServer.PageHtml;
             TestRun.Check(html.Contains("st.pageVersion !== " + OverlayState.PageVersion), "overlay: 页面版本握手常量与 PageVersion 一致");
-            TestRun.Check(html.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") && !html.Contains("/lyrics/state?v=29") && !html.Contains("/lyrics/state?v=28") && !html.Contains("/lyrics/state?v=27") && !html.Contains("/lyrics/state?v=25"),
+            TestRun.Check(html.Contains("'/lyrics/state?v=" + OverlayState.PageVersion + "'") && !html.Contains("/lyrics/state?v=30") && !html.Contains("/lyrics/state?v=29") && !html.Contains("/lyrics/state?v=28") && !html.Contains("/lyrics/state?v=27") && !html.Contains("/lyrics/state?v=25"),
                 "overlay: /lyrics/state 接口版本精确等于 PageVersion 且无旧版残留");
             TestRun.Check(OverlayServer.VideoPageHtml.Contains("VIDEO_PAGE_VERSION=" + OverlayState.PageVersion) &&
                           !OverlayServer.VideoPageHtml.Contains("__VPV__"), "video page: VIDEO_PAGE_VERSION 与 PageVersion 一致且无占位残留");

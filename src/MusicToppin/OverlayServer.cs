@@ -94,7 +94,7 @@ internal sealed class OverlayState
     public List<OverlayDanmakuItem> OutroDanmaku = new List<OverlayDanmakuItem>();
 
     /// <summary>页面结构版本：页面内常量不一致时自动 reload，避免旧页面一直跑。</summary>
-    public const int PageVersion = 30;
+    public const int PageVersion = 31;
 
     /// <summary>桌面 HUD 归一化位置（0..1，按工作区可移动范围映射）；大画布浏览器源同步定位用，样式 3（守望先锋）始终关闭。</summary>
     public bool HudPosSync;
@@ -1712,7 +1712,7 @@ internal sealed class OverlayServer : IDisposable
   .ow-right.fallback .ow-fb-artist{font-size:14px;color:#9fb0c6;margin-top:5px;overflow-wrap:anywhere;}
   .ow-fallback.hidden{display:none;}
   /* 点歌列表（仅浏览器源；位置和大小可配） */
-  #owQueue{position:fixed;z-index:9;width:340px;padding:10px 14px;border-radius:12px;background:rgba(14,17,23,.82);
+  #owQueue{position:fixed;z-index:9;width:340px;max-width:calc(100vw - 48px);padding:10px 14px;border-radius:12px;background:rgba(14,17,23,.82);
     box-shadow:0 0 0 1px rgba(255,255,255,.10);color:#eaf2ff;font-family:'Microsoft YaHei UI',sans-serif;pointer-events:none;}
   #owQueue.hidden{display:none;}
   #owQueue.q-tl{left:24px;top:24px;}
@@ -1727,6 +1727,7 @@ internal sealed class OverlayServer : IDisposable
   #owQueue .q-current .q-idx{color:var(--accent,#FF3B30);}
   #owQueue .q-current .q-name{color:#ffffff;font-weight:600;}
   #owQueue .q-pinned .q-name{color:#FFD166;font-weight:700;}
+  #owQueue .q-empty{color:#8ea1b8;font-size:calc(var(--q-scale,1) * 12px);opacity:.88;}
 
   /* 付费留言（醒目留言 / SC）：所有样式共用，固定在直播画面顶部 */
   .sc-banner{position:fixed;left:50%;top:20px;transform:translate(-50%,-12px);z-index:30;display:none;
@@ -1886,6 +1887,30 @@ internal sealed class OverlayServer : IDisposable
     body.style-ext.has-ext-toast #extStyle{transform:translateY(16px) scale(.76);}
     body.style-ext.has-sc:not(.sc-top).has-ext-toast #extStyle,
     body.style-ext.has-sc.sc-top.has-ext-toast #extStyle{transform:translateY(0) scale(.7);}
+  }
+  @media (max-height:300px){
+    body.style-ext #owQueue{width:158px !important;max-width:calc(100vw - 12px);padding:6px 8px;border-radius:10px;background:rgba(14,17,23,.90);border:1px solid rgba(255,255,255,.10);max-height:122px;overflow:hidden;box-sizing:border-box;}
+    body.style-ext #owQueue.q-tl{left:6px;top:6px;right:auto;bottom:auto;}
+    body.style-ext #owQueue.q-tr{right:6px;top:6px;left:auto;bottom:auto;}
+    body.style-ext #owQueue.q-bl{left:6px;bottom:6px;right:auto;top:auto;}
+    body.style-ext #owQueue.q-br{right:6px;bottom:6px;left:auto;top:auto;}
+    body.style-ext #owQueue .q-title{font-size:10px;margin-bottom:3px;}
+    body.style-ext #owQueue .q-row{font-size:10.5px;gap:4px;}
+    body.style-ext #owQueue .q-idx{width:14px;}
+    body.style-ext #owQueue .q-who{display:none;}
+    body.style-ext #owQueue .q-empty{font-size:10px;}
+    body.style-ext.has-small-q.sq-tl #extStyle{transform:translate(76px,22px) scale(.68);}
+    body.style-ext.has-small-q.sq-tr #extStyle{transform:translate(-76px,22px) scale(.68);}
+    body.style-ext.has-small-q.sq-bl #extStyle{transform:translate(76px,-22px) scale(.68);}
+    body.style-ext.has-small-q.sq-br #extStyle{transform:translate(-76px,-22px) scale(.68);}
+    body.style-ext.has-small-q.has-sc.sq-tl #extStyle,
+    body.style-ext.has-small-q.has-ext-toast.sq-tl #extStyle{transform:translate(78px,0) scale(.64);}
+    body.style-ext.has-small-q.has-sc.sq-tr #extStyle,
+    body.style-ext.has-small-q.has-ext-toast.sq-tr #extStyle{transform:translate(-78px,0) scale(.64);}
+    body.style-ext.has-small-q.has-sc.sq-bl #extStyle,
+    body.style-ext.has-small-q.has-ext-toast.sq-bl #extStyle{transform:translate(78px,0) scale(.64);}
+    body.style-ext.has-small-q.has-sc.sq-br #extStyle,
+    body.style-ext.has-small-q.has-ext-toast.sq-br #extStyle{transform:translate(-78px,0) scale(.64);}
   }
   #extStyle.on{display:flex;}
   #extStyle .ext-card{display:none;}
@@ -2073,19 +2098,19 @@ internal sealed class OverlayServer : IDisposable
   .outro-q-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;}
   .outro-q-req{font-size:11.5px;color:rgba(255,255,255,.78);flex-shrink:0;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 1：复古影院剧场（写实天鹅绒幕布可拉开/合上 + 经典放映厅底景） ---- */
-  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot1-default-bg{position:absolute;inset:0;background:url('/assets/outro/theater-bg.jpg?v=31') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot1-default-bg{opacity:0;}
   .ot1-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(14,8,6,.10) 30%,rgba(6,2,2,.62) 100%);pointer-events:none;z-index:1;}
   .ot1-screen-frame{position:absolute;top:76px;bottom:84px;left:10%;right:10%;border:1px solid rgba(226,178,86,.34);box-shadow:inset 0 0 90px rgba(0,0,0,.58);pointer-events:none;z-index:1;}
   .ot1-curtain{position:absolute;top:64px;bottom:76px;width:58%;z-index:4;pointer-events:none;overflow:hidden;background:transparent;transition:transform 1.6s cubic-bezier(.42,0,.18,1),box-shadow 1.2s ease;will-change:transform;}
-  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=30') right center/cover no-repeat;}
+  .ot1-curtain::before{content:"""";position:absolute;inset:0;background:url('/assets/outro/theater-curtain.jpg?v=31') right center/cover no-repeat;}
   .ot1-curtain::after{content:"""";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(90deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-curtain-l{left:-7%;transform:translateX(-72%);box-shadow:18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r{right:-7%;transform:translateX(72%);box-shadow:-18px 0 48px rgba(0,0,0,.78);}
   .ot1-curtain-r::before{transform:scaleX(-1);}
   .ot1-curtain-r::after{background:linear-gradient(180deg,rgba(0,0,0,.58) 0%,rgba(0,0,0,0) 20%,rgba(0,0,0,0) 76%,rgba(0,0,0,.64) 100%),linear-gradient(270deg,rgba(0,0,0,.46) 0%,transparent 18%,transparent 86%,rgba(0,0,0,.22) 100%);}
   .ot1-closed-glow{position:absolute;inset:64px 0 76px 0;z-index:4;pointer-events:none;opacity:0;background:#2b060b;transition:opacity 1.2s ease;}
-  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=30');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
+  .ot1-closed-glow::before,.ot1-closed-glow::after{content:"""";position:absolute;top:0;bottom:0;width:50%;background-image:radial-gradient(ellipse at 50% 50%,rgba(120,24,32,.24) 0%,rgba(92,14,20,.22) 100%),linear-gradient(270deg,rgba(28,4,8,.34) 0%,rgba(0,0,0,0) 8%),linear-gradient(180deg,rgba(0,0,0,.50) 0%,rgba(0,0,0,0) 18%,rgba(0,0,0,0) 78%,rgba(0,0,0,.56) 100%),url('/assets/outro/theater-curtain.jpg?v=31');background-position:center center,right center,center center,left center;background-size:100% 100%,100% 100%,100% 100%,150.6% auto;background-repeat:no-repeat;}
   .ot1-closed-glow::before{left:0;}
   .ot1-closed-glow::after{right:0;transform:scaleX(-1);}
   #outroOverlay[data-curtain=""closed""] .ot1-curtain-l{transform:translateX(12%);}
@@ -2212,7 +2237,7 @@ internal sealed class OverlayServer : IDisposable
   .ot4-pbar{height:3px;background:#e7e5e4;border-radius:99px;overflow:hidden;margin-top:8px;}
   .ot4-pbar i{display:block;height:100%;width:0;background:#fb7185;}
   /* ---- 样式 5：中古奇幻 · 冬日壁炉（近景暖光红砖石墙烟囱 + 红砖 D&D 壁炉/武器/魔法器具 + 火漆羊皮卷 + 附魔留音匣） ---- */
-  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot5-default-bg{position:absolute;inset:0;background:url('/assets/outro/hearth-cabin-bg.jpg?v=31') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot5-default-bg{opacity:0;}
   .ot5-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 80%,rgba(255,154,42,.36) 0%,rgba(186,68,14,.18) 42%,rgba(28,12,5,.26) 74%,rgba(14,6,2,.54) 100%),linear-gradient(180deg,rgba(20,9,4,.30) 0%,rgba(255,172,64,.06) 50%,rgba(16,7,2,.32) 100%);}
   .ot5-motes{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}
@@ -2224,7 +2249,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-motes i:nth-child(5){left:65%;animation-duration:11.5s;animation-delay:-5s;width:3.5px;height:3.5px;}
   .ot5-motes i:nth-child(6){left:74%;animation-duration:14s;animation-delay:-8s;width:4px;height:4px;opacity:.45;}
   @keyframes ot5Mote{0%{transform:translateY(0) translateX(0);opacity:0;}18%{opacity:.78;}80%{opacity:.36;}100%{transform:translateY(-64vh) translateX(22px);opacity:0;}}
-  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=30') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
+  .ot5-scroll-wrap{position:absolute;left:max(16px,1.25vw);top:50%;transform:translateY(-50%);width:min(570px,30vw,calc(50vw - 38px - min(20.75vw,330px)),calc((100vh - 72px)*0.6407));aspect-ratio:551 / 860;z-index:3;box-sizing:border-box;background:url('/assets/outro/hearth-parchment.png?v=31') center/100% 100% no-repeat;filter:drop-shadow(0 24px 44px rgba(0,0,0,.64)) drop-shadow(0 0 18px rgba(245,148,38,.14));color:#2f1b0e;}
   .ot5-scroll-inner{position:absolute;left:15%;right:15%;top:21.8%;bottom:9%;display:flex;flex-direction:column;overflow:hidden;}
   .ot5-shead{font-family:""Songti SC"",""STSong"",""Georgia"",serif;font-size:15px;font-weight:700;letter-spacing:1.6px;color:#5a2810;padding-bottom:8px;padding-right:0;border-bottom:1.5px solid rgba(110,58,18,.34);flex-shrink:0;}
   .ot5-dm-list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;margin-top:12px;}
@@ -2273,7 +2298,7 @@ internal sealed class OverlayServer : IDisposable
   .ot5-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot5-qrow small{color:rgba(253,224,171,.66);flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 6：白大理石 · 鎏金浮雕（卡拉卡塔暖白大理石 + 24K 鎏金脉络 + 阳雕金字 / 阴刻石雕） ---- */
-  .ot6-default-bg{position:absolute;inset:0;background:url('/assets/outro/marble-gold-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot6-default-bg{position:absolute;inset:0;background:url('/assets/outro/marble-gold-bg.jpg?v=31') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot6-default-bg{opacity:0;}
   .ot6-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 42%,rgba(255,252,245,.14) 0%,rgba(232,222,204,.16) 58%,rgba(128,108,78,.28) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""6""] .ot6-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(24,20,16,.28) 0%,rgba(18,14,10,.52) 100%);}
@@ -2323,7 +2348,7 @@ internal sealed class OverlayServer : IDisposable
   .ot6-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot6-qrow small{color:#8a7046;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 7：赛博朋克 · 雨夜霓虹（银翼杀手 2049 暖琥珀金 + 电光青雾雨高空落地窗 + 全息终端 HUD） ---- */
-  .ot7-default-bg{position:absolute;inset:0;background:url('/assets/outro/cyber-rain-bg.jpg?v=30') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
+  .ot7-default-bg{position:absolute;inset:0;background:url('/assets/outro/cyber-rain-bg.jpg?v=31') center/cover no-repeat;z-index:0;pointer-events:none;transition:opacity .6s ease;}
   #outroOverlay.has-custom-bg .ot7-default-bg{opacity:0;}
   .ot7-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(8,18,28,.28) 0%,rgba(6,12,20,.56) 68%,rgba(3,6,12,.76) 100%),linear-gradient(180deg,rgba(4,10,18,.42) 0%,rgba(245,158,11,.05) 48%,rgba(3,8,16,.54) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""7""] .ot7-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(5,12,22,.62) 0%,rgba(4,8,16,.80) 100%);}
@@ -2412,7 +2437,7 @@ internal sealed class OverlayServer : IDisposable
   .ot7-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot7-qrow small{color:#fcd34d;opacity:.82;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 8：夏日清凉午后（富士胶片写实海边檐廊摄影 + 风铃 + 波光 + 气泡 + 薄荷绿复古收音机） ---- */
-  .ot8-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/summer-engawa-bg.jpg?v=30') center/cover no-repeat;}
+  .ot8-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/summer-engawa-bg.jpg?v=31') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot8-default-bg{opacity:0;}
   .ot8-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(255,252,244,.04) 0%,rgba(190,234,244,.06) 55%,rgba(28,68,84,.16) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""8""] .ot8-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(18,52,66,.34) 0%,rgba(10,32,42,.56) 100%);}
@@ -2480,7 +2505,7 @@ internal sealed class OverlayServer : IDisposable
   .ot8-qrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .ot8-qrow small{color:#418288;flex-shrink:0;max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   /* ---- 样式 9：治愈猫咖 · 喵呜茶话会（日系绘本暖光背景 + 6 品种水彩立绘轮动 + 手写小黑板 + 软木猫爪便签 + 猫耳唱机） ---- */
-  .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/catcafe-bg.jpg?v=30') center/cover no-repeat;}
+  .ot9-default-bg{position:absolute;inset:0;z-index:0;pointer-events:none;transition:opacity .6s ease;background:url('/assets/outro/catcafe-bg.jpg?v=31') center/cover no-repeat;}
   #outroOverlay.has-custom-bg .ot9-default-bg{opacity:0;}
   .ot9-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(ellipse at 50% 44%,rgba(255,222,164,.08) 0%,rgba(62,36,18,.12) 68%,rgba(34,18,8,.30) 100%);}
   #outroOverlay.has-custom-bg[data-ostyle=""9""] .ot9-scrim{background:radial-gradient(ellipse at 50% 48%,rgba(38,24,14,.38) 0%,rgba(24,14,8,.62) 100%);}
@@ -2998,7 +3023,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-pfoot""><span>炉火未熄 · 已停止接收新点歌</span><span class=""js-odate""></span></div>
     </div>
     <div class=""ot5-hearth"" aria-hidden=""true"">
-      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=30"" alt="""" />
+      <img class=""ot5-hearth-img"" src=""/assets/outro/hearth-fireplace.png?v=31"" alt="""" />
       <div class=""ot5-fire-pulse""></div>
       <div class=""ot5-sparks""><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
@@ -3006,7 +3031,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot5-musicbox"">
         <div class=""ot5-mtag""><span>✦ ARCANE MUSIC BOX · 附魔留音匣</span><small>发条共鸣中</small></div>
         <div class=""ot5-mb-stage"">
-          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=30"" alt="""" />
+          <img class=""ot5-mb-bg"" src=""/assets/outro/hearth-musicbox.jpg?v=31"" alt="""" />
           <div class=""ot5-rune-wrap"" aria-hidden=""true""><div class=""ot5-rune-ring""></div></div>
           <div class=""ot5-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
@@ -3058,7 +3083,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot6-panel ot6-player"">
         <div class=""ot6-mtag""><span>✦ RELIEF DISC · 浮雕留声</span><span>FINALE</span></div>
         <div class=""ot6-disc-wrap"">
-          <img class=""ot6-disc-img"" src=""/assets/outro/marble-relief-disc.jpg?v=30"" alt="""" />
+          <img class=""ot6-disc-img"" src=""/assets/outro/marble-relief-disc.jpg?v=31"" alt="""" />
           <div class=""ot6-medallion""><img class=""js-ocov"" alt="""" /></div>
         </div>
         <div class=""ot6-song js-osong"">当前没有播放</div>
@@ -3096,7 +3121,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot7-box ot7-deck"">
         <div class=""ot7-head""><span>// AUDIO_DECK</span><span>REEL-2049</span></div>
         <div class=""ot7-stage"">
-          <img class=""ot7-stage-bg"" src=""/assets/outro/cyber-deck-stage.jpg?v=30"" alt="""" />
+          <img class=""ot7-stage-bg"" src=""/assets/outro/cyber-deck-stage.jpg?v=31"" alt="""" />
           <div class=""ot7-stage-ov"">
             <div class=""ot7-cov""><img class=""js-ocov"" alt="""" /></div>
             <div class=""ot7-spec"" aria-hidden=""true""><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -3166,7 +3191,7 @@ internal sealed class OverlayServer : IDisposable
       <div class=""ot8-card ot8-radio"">
         <div class=""ot8-head""><span>MINT RADIO · 午后FM</span><span>CH 88.6</span></div>
         <div class=""ot8-rstage"">
-          <img class=""ot8-radio-bg"" src=""/assets/outro/summer-mint-radio.jpg?v=30"" alt="""" />
+          <img class=""ot8-radio-bg"" src=""/assets/outro/summer-mint-radio.jpg?v=31"" alt="""" />
           <div class=""ot8-rcov""><img class=""js-ocov"" alt="""" /></div>
           <div class=""ot8-req"" aria-hidden=""true""><i></i><i></i><i></i><i></i></div>
         </div>
@@ -4360,12 +4385,12 @@ var lastGlLyricKey='', lastOwLyricKey='';
   var catCafeBusy=false, catCafeRunning=false, catCafeRendered=false, catCafeEpoch=0, catNextStepAt=0;
   var catCafeRafs=[], catAnimsPreloaded=false;
   var CAT_BREEDS=[
-    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=30',anim:'/assets/outro/cat-orange-anim.png?v=30',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
-    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=30',anim:'/assets/outro/cat-ragdoll-anim.png?v=30',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
-    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=30',anim:'/assets/outro/cat-calico-anim.png?v=30',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
-    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=30',anim:'/assets/outro/cat-siamese-anim.png?v=30',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
-    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=30',anim:'/assets/outro/cat-british-anim.png?v=30',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
-    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=30',anim:'/assets/outro/cat-tuxedo-anim.png?v=30',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
+    {id:'orange',name:'大橘',src:'/assets/outro/cat-orange.png?v=31',anim:'/assets/outro/cat-orange-anim.png?v=31',trait:'chubby',speed:1.32,waddle:7.5,stepFreq:4,stepAmp:7,crouchY:0.78,arcBoost:0.86,landSquash:0.79,tiltMax:11,walkWord:'圆滚滚溜达',upWord:'奋力蹦上高处',downWord:'咚地跳下软垫'},
+    {id:'ragdoll',name:'布偶',src:'/assets/outro/cat-ragdoll.png?v=31',anim:'/assets/outro/cat-ragdoll-anim.png?v=31',trait:'graceful',speed:1.28,waddle:2.5,stepFreq:3,stepAmp:4,crouchY:0.91,arcBoost:1.12,landSquash:0.93,tiltMax:6,walkWord:'优雅慢步',upWord:'轻盈跃上',downWord:'飘然落座'},
+    {id:'calico',name:'三花',src:'/assets/outro/cat-calico.png?v=31',anim:'/assets/outro/cat-calico-anim.png?v=31',trait:'playful',speed:0.82,waddle:6.0,stepFreq:5,stepAmp:15,crouchY:0.84,arcBoost:1.18,landSquash:0.86,tiltMax:15,walkWord:'蹦蹦跳跳',upWord:'轻快扑上',downWord:'俏皮跃下'},
+    {id:'siamese',name:'暹罗',src:'/assets/outro/cat-siamese.png?v=31',anim:'/assets/outro/cat-siamese-anim.png?v=31',trait:'agile',speed:0.76,waddle:2.0,stepFreq:5,stepAmp:5,crouchY:0.86,arcBoost:1.28,landSquash:0.92,tiltMax:14,walkWord:'矫健疾步',upWord:'敏捷腾跃',downWord:'利落纵身下跳'},
+    {id:'british',name:'英短',src:'/assets/outro/cat-british.png?v=31',anim:'/assets/outro/cat-british-anim.png?v=31',trait:'steady',speed:1.20,waddle:3.8,stepFreq:4,stepAmp:5.5,crouchY:0.83,arcBoost:0.92,landSquash:0.84,tiltMax:7,walkWord:'沉稳踱步',upWord:'蓄力稳跳',downWord:'稳稳跳下'},
+    {id:'tuxedo',name:'奶牛',src:'/assets/outro/cat-tuxedo.png?v=31',anim:'/assets/outro/cat-tuxedo-anim.png?v=31',trait:'parkour',speed:0.74,waddle:9.5,stepFreq:6,stepAmp:17,crouchY:0.80,arcBoost:1.24,landSquash:0.82,tiltMax:18,walkWord:'鬼马跑酷',upWord:'弹射飞跃',downWord:'炫技俯冲'}
   ];
   var CAT_ACTS=[
     {id:'sleep',label:'晒太阳打盹',fx:'Zzz'},
@@ -5325,7 +5350,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
       try { mtPv = sessionStorage.getItem('mt_pv'); } catch(e) { mtPv = null; }
       var urlPv = null;
       try { urlPv = new URLSearchParams(location.search).get('pv'); } catch(e) { urlPv = null; }
-      if(st.pageVersion !== 30){
+      if(st.pageVersion !== 31){
         if(mtPv !== String(st.pageVersion) && urlPv !== String(st.pageVersion)){
           try { sessionStorage.setItem('mt_pv', String(st.pageVersion)); } catch(e) {}
           // 保留 ow=compact / align / pet / preview / sc 等参数，只更新 pv/t
@@ -5359,6 +5384,8 @@ var lastGlLyricKey='', lastOwLyricKey='';
       applyHudSyncPosition(null);
       wrap.className=''; ow.className=''; vinyl.className=''; if(extStyle) extStyle.className='';
       if(lyricsGlobal) lyricsGlobal.className='hidden';
+      if(owQueue){ owQueue.className='hidden'; owQueueSig=''; }
+      if(document.body){ document.body.classList.remove('has-small-q','sq-tl','sq-tr','sq-bl','sq-br'); }
       applyOutro(st);
       return;
     }
@@ -5486,24 +5513,34 @@ var lastGlLyricKey='', lastOwLyricKey='';
 
   // 全局点歌列表：queueList 在服务端已包含「当前行 + 前 8 首待播」，
   // 每行歌名/点歌人/编号都来自同一行数据，不再混用 st.title/st.requester，避免切歌间隙错位。
+  // 当用户显式开启列表但暂无观众点歌时，仍展示当前曲目/默认歌单下一首与空队列提示，避免样式 5..12 叠层完全看不见列表。
   function updateQueueList(st){
     if(!owQueue) return;
-    var queueItems = st.queueList || [];
-    // 440×240 等小高度黑胶源：只放前 5 条（1 当前 + 前 4 待播），末行交给「… 还有 N 首」完整展示，避免 9~10 行被 max-height 截半
+    var queueItems = (st && st.queueList) ? st.queueList : [];
+    // 440×240 黑胶源 / 480×240 扩展样式小源：只放前 5 条，末行交给「… 还有 N 首」完整展示，避免被 max-height 截半
     var qSmallVinyl = !!(st && st.style === 4 && window.matchMedia && window.matchMedia('(max-height:260px)').matches);
-    var renderItems = qSmallVinyl ? queueItems.slice(0, 5) : queueItems;
-    var qVisible = st.queueListEnabled && !owCompact && queueItems.length > 0;
-    var qCorner = st.queueListCorner || 'tr';
-    var qScale = Number(st.queueListScale);
+    var qSmallExt = !!(st && st.style >= 5 && st.style <= 12 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);
+    var qSmall = qSmallVinyl || qSmallExt;
+    var renderItems = qSmall ? queueItems.slice(0, 5) : queueItems;
+    // ?ow=compact 仅在守望先锋模式（样式 3）下隐藏点歌列表，切到其他样式时恢复显示
+    var qVisible = !!(st && st.queueListEnabled && !(owCompact && st.style === 3));
+    var qCorner = (st && st.queueListCorner) || 'tr';
+    var qScale = Number(st && st.queueListScale);
     if(!isFinite(qScale) || qScale <= 0) qScale = 1;
 
     var pendingRendered = 0;
     for(var c=0; c<renderItems.length; c++){ if(!renderItems[c].current) pendingRendered++; }
-    var qTotal = Number(st.pendingQueueCount);
+    var qTotal = Number(st && st.pendingQueueCount);
     if(!isFinite(qTotal) || qTotal < pendingRendered) qTotal = pendingRendered;
 
-    // 用 JSON 数组序列化做签名，避免歌名/昵称里含 |、~ 等分隔符造成签名碰撞不刷新；qSmallVinyl 跨 260px 阈值变化也触发重排
-    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal, qSmallVinyl];
+    var isEmptyQueue = queueItems.length === 0;
+    var emptyShow = isEmptyQueue && !!(st && st.show && st.title);
+    var emptyTitle = emptyShow ? (st.title || '') : '';
+    var emptyPlat = emptyShow ? (st.currentPlatform || '') : '';
+    var emptyNext = isEmptyQueue && st && st.nextTitle ? st.nextTitle : '';
+
+    // 用 JSON 数组序列化做签名，避免歌名/昵称里含 |、~ 等分隔符造成签名碰撞不刷新；qSmall 跨阈值变化也触发重排
+    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal, qSmall, emptyShow, emptyTitle, emptyPlat, emptyNext];
     for(var qi=0; qi<queueItems.length; qi++){
       qSigParts.push(queueItems[qi].current?1:0, queueItems[qi].title||'', queueItems[qi].requester||'',
                      queueItems[qi].platform||'', queueItems[qi].pinned?1:0, queueItems[qi].priorityTier||0);
@@ -5526,8 +5563,35 @@ var lastGlLyricKey='', lastOwLyricKey='';
     owQueue.className = 'q-' + qCorner;
     owQueue.style.setProperty('--q-scale', qScale);
     owQueue.style.width = (340 * qScale) + 'px';
-    owQueueTitle.textContent = '播放列表' + (qTotal > 0 ? ' · 待播 ' + qTotal + ' 首' : '');
     owQueueRows.textContent = '';
+
+    if(isEmptyQueue){
+      owQueueTitle.textContent = '播放列表 · 暂无点歌';
+      if(emptyShow){
+        var curRow=document.createElement('div'); curRow.className='q-row q-current';
+        var curIdx=document.createElement('span'); curIdx.className='q-idx'; curIdx.textContent='▶';
+        var curName=document.createElement('span'); curName.className='q-name'; curName.textContent=emptyTitle;
+        var curWho=document.createElement('span'); curWho.className='q-who'; curWho.textContent=emptyPlat || '默认播放';
+        curRow.appendChild(curIdx); curRow.appendChild(curName); curRow.appendChild(curWho);
+        owQueueRows.appendChild(curRow);
+      }
+      if(emptyNext){
+        var nxtRow=document.createElement('div'); nxtRow.className='q-row';
+        var nxtIdx=document.createElement('span'); nxtIdx.className='q-idx'; nxtIdx.textContent='▸';
+        var nxtName=document.createElement('span'); nxtName.className='q-name'; nxtName.textContent=emptyNext;
+        var nxtWho=document.createElement('span'); nxtWho.className='q-who'; nxtWho.textContent='默认歌单';
+        nxtRow.appendChild(nxtIdx); nxtRow.appendChild(nxtName); nxtRow.appendChild(nxtWho);
+        owQueueRows.appendChild(nxtRow);
+      }
+      var hintRow=document.createElement('div'); hintRow.className='q-row q-empty';
+      var hintName=document.createElement('span'); hintName.className='q-name';
+      hintName.textContent = emptyShow ? '发「点歌 歌名」即可加入队列' : '队列空闲 · 发「点歌 歌名」点播';
+      hintRow.appendChild(hintName);
+      owQueueRows.appendChild(hintRow);
+      return;
+    }
+
+    owQueueTitle.textContent = '播放列表' + (qTotal > 0 ? ' · 待播 ' + qTotal + ' 首' : '');
 
     var pendingNo = 1;
     for(var ri=0; ri<renderItems.length; ri++){
@@ -5575,7 +5639,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
   function applyOw(){
     if(owBusy) return;
     owBusy=true;
-    var req = '/lyrics/state?v=30' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
+    var req = '/lyrics/state?v=31' + (owBooted ? '' : '&boot=1') + '&t=' + Date.now();
     owBooted = true;
     fetchJson(req).then(function(st){
       owBusy=false;
