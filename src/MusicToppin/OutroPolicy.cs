@@ -180,7 +180,7 @@ internal static class OutroPolicy
         }
     }
 
-    public const int OutroStyleCount = 8;
+    public const int OutroStyleCount = 10;
 
     public static int ClampOutroStyle(int style)
     {
@@ -198,6 +198,8 @@ internal static class OutroPolicy
             case 5: return "中古奇幻 · 冬日壁炉";
             case 6: return "白大理石 · 鎏金浮雕";
             case 7: return "赛博朋克 · 雨夜霓虹";
+            case 8: return "夏日清凉午后";
+            case 9: return "治愈猫咖 · 喵呜茶话会";
             default: return "苹果液态玻璃";
         }
     }

@@ -78,7 +78,9 @@ namespace MusicToppin.Tests
                           OutroPolicy.ClampOutroStyle(5) == 5 &&
                           OutroPolicy.ClampOutroStyle(6) == 6 &&
                           OutroPolicy.ClampOutroStyle(7) == 7 &&
-                          OutroPolicy.ClampOutroStyle(8) == 0 &&
+                          OutroPolicy.ClampOutroStyle(8) == 8 &&
+                          OutroPolicy.ClampOutroStyle(9) == 9 &&
+                          OutroPolicy.ClampOutroStyle(10) == 0 &&
                           OutroPolicy.ClampOutroStyle(99) == 0 &&
                           OutroPolicy.OutroStyleLabel(0) == "苹果液态玻璃" &&
                           OutroPolicy.OutroStyleLabel(1) == "复古影院剧场" &&
@@ -87,8 +89,10 @@ namespace MusicToppin.Tests
                           OutroPolicy.OutroStyleLabel(4) == "日系明信片 / 拍立得" &&
                           OutroPolicy.OutroStyleLabel(5) == "中古奇幻 · 冬日壁炉" &&
                           OutroPolicy.OutroStyleLabel(6) == "白大理石 · 鎏金浮雕" &&
-                          OutroPolicy.OutroStyleLabel(7) == "赛博朋克 · 雨夜霓虹",
-                "outro: 8 套下播风格编号夹紧与名称映射正确");
+                          OutroPolicy.OutroStyleLabel(7) == "赛博朋克 · 雨夜霓虹" &&
+                          OutroPolicy.OutroStyleLabel(8) == "夏日清凉午后" &&
+                          OutroPolicy.OutroStyleLabel(9) == "治愈猫咖 · 喵呜茶话会",
+                "outro: 10 套下播风格编号夹紧与名称映射正确");
 
             RemoteActionInput inp;
             string err;
@@ -135,7 +139,7 @@ namespace MusicToppin.Tests
             var badStyleBodies = new[]
             {
                 "", "{}", "null", "{\"value\":null}", "{\"value\":\"1\"}", "{\"value\":true}",
-                "{\"value\":1.5}", "{\"value\":-1}", "{\"value\":8}", "{\"value\":99}",
+                "{\"value\":1.5}", "{\"value\":-1}", "{\"value\":10}", "{\"value\":99}",
                 "{\"value\":2147483648}", "{\"value\":1} trailing", "{\"value\":[[[[[[[[[1]]]]]]]]]}"
             };
             var allBadRejected = true;
@@ -144,12 +148,12 @@ namespace MusicToppin.Tests
                 if (RemoteValidation.ParseActionBody("/api/action/outro/style", bb, out inp, out err)) { allBadRejected = false; break; }
             }
             var allGoodAccepted = true;
-            for (var sv = 0; sv <= 7; sv++)
+            for (var sv = 0; sv <= 9; sv++)
             {
                 if (!RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":" + sv + "}", out inp, out err) || inp.OutroStyle != sv)
                     allGoodAccepted = false;
             }
-            TestRun.Check(allBadRejected && allGoodAccepted, "remote: outro/style ParseActionBody 13 类非法 body 全拒、0-7 全收");
+            TestRun.Check(allBadRejected && allGoodAccepted, "remote: outro/style ParseActionBody 13 类非法 body 全拒、0-9 全收");
 
             var clampSnap = Json.Parse(new RemoteStateSnapshot { OutroStyle = 99 }.ToJson(RemoteRole.Host));
             TestRun.Check(clampSnap["controls"]["outroStyle"].AsInt == 0 && clampSnap["controls"]["outroStyleName"].AsString == "苹果液态玻璃",
@@ -210,10 +214,10 @@ namespace MusicToppin.Tests
                           RemoteValidation.IsHostOnlyRoute("/api/action/outro/curtain"),
                 "remote: playlist/mode、outro、outro/style 与 outro/curtain 均为主机专属路由");
             TestRun.Check(RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":1}", out inp, out err) && inp.OutroStyle == 1 &&
-                          RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":7}", out inp, out err) && inp.OutroStyle == 7 &&
+                          RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":9}", out inp, out err) && inp.OutroStyle == 9 &&
                           !RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":-1}", out inp, out err) &&
-                          !RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":8}", out inp, out err),
-                "remote: outro/style 校验 0-7 合法且越界拒绝");
+                          !RemoteValidation.ParseActionBody("/api/action/outro/style", "{\"value\":10}", out inp, out err),
+                "remote: outro/style 校验 0-9 合法且越界拒绝");
             TestRun.Check(RemoteValidation.ParseActionBody("/api/action/outro/curtain", "{\"closed\":true}", out inp, out err) && inp.OutroCurtainClosed &&
                           RemoteValidation.ParseActionBody("/api/action/outro/curtain", "{\"closed\":false}", out inp, out err) && !inp.OutroCurtainClosed &&
                           !RemoteValidation.ParseActionBody("/api/action/outro/curtain", "", out inp, out err) &&
@@ -253,10 +257,11 @@ namespace MusicToppin.Tests
                           rh.Contains("outroStyleBtns") && rh.Contains("/api/action/outro/style") &&
                           rh.Contains("复古影院剧场") && rh.Contains("中古奇幻 · 冬日壁炉") &&
                           rh.Contains("白大理石 · 鎏金浮雕") && rh.Contains("赛博朋克 · 雨夜霓虹") &&
+                          rh.Contains("夏日清凉午后") && rh.Contains("治愈猫咖 · 喵呜茶话会") &&
                           rh.Contains("outroCurtainRow") && rh.Contains("btnOutroCurtain") && rh.Contains("/api/action/outro/curtain") &&
                           rh.Contains("outroGuard") && rh.Contains("outroUnlock") && rh.Contains("btnOutroHold") &&
                           rh.Contains("OUTRO_HOLD_MS = 1500") && rh.Contains("/api/action/outro"),
-                "remote H5: 包含歌单轮播、8 套下播风格、影院幕布开关与防误触折叠+勾选+长按1.5s+二次确认");
+                "remote H5: 包含歌单轮播、10 套下播风格、影院幕布开关与防误触折叠+勾选+长按1.5s+二次确认");
             TestRun.Check(rh.IndexOf("innerHTML", StringComparison.OrdinalIgnoreCase) < 0 &&
                           rh.IndexOf("localStorage", StringComparison.OrdinalIgnoreCase) < 0,
                 "remote H5: 保持零 innerHTML / 零 localStorage 安全红线");
@@ -290,6 +295,7 @@ namespace MusicToppin.Tests
                           oh.Contains("data-ot=\"2\"") && oh.Contains("data-ot=\"3\"") &&
                           oh.Contains("data-ot=\"4\"") && oh.Contains("data-ot=\"5\"") &&
                           oh.Contains("data-ot=\"6\"") && oh.Contains("data-ot=\"7\"") &&
+                          oh.Contains("data-ot=\"8\"") && oh.Contains("data-ot=\"9\"") &&
                           oh.Contains("data-curtain") && oh.Contains("outroCurtainClosed") &&
                           oh.Contains("/assets/outro/theater-curtain.jpg") &&
                           oh.Contains("/assets/outro/hearth-fireplace.png") &&
@@ -300,15 +306,17 @@ namespace MusicToppin.Tests
                           oh.Contains("/assets/outro/cyber-rain-bg.jpg") &&
                           oh.Contains("/assets/outro/cyber-deck-stage.jpg") &&
                           oh.Contains("ot5-musicbox") && oh.Contains("ot5-medallion") && oh.Contains("ot5-rune-ring") &&
-                          oh.Contains("if(oStyle<0 || oStyle>7) oStyle=0;") &&
+                          oh.Contains("if(oStyle<0 || oStyle>9) oStyle=0;") &&
                           oh.Contains("ot6-center") && oh.Contains("ot7-deck") &&
                           oh.Contains("ot7-sky-lights") && oh.Contains("ot7NeonFlicker") &&
+                          oh.Contains("ot8-chime") && oh.Contains("ot8-glints") && oh.Contains("ot8-bubbles") && oh.Contains("ot8-radio") &&
+                          oh.Contains("ot9-cats") && oh.Contains("ot9-chalk") && oh.Contains("ot9-cork") && oh.Contains("startCatCafeLoop") &&
                           oh.Contains("has-custom-bg") &&
                           !oh.Contains("ot5-gramo") && !oh.Contains("GRAMOPHONE") &&
                           oh.Contains("GRAND THEATER") && oh.Contains("ot1-curtain") &&
                           oh.Contains("ot2-disc") && oh.Contains("ot3-pill") && oh.Contains("ot4-polaroid") &&
                           oh.Contains("st.pageVersion !== " + OverlayState.PageVersion),
-                "overlay H5: 包含 8 套写实下播风格（含大理石鎏金浮雕 + 赛博朋克雨夜霓虹）、循环视频背景与退出清理");
+                "overlay H5: 包含 10 套下播风格（含夏日清凉午后 + 6 品种轮动治愈猫咖）、循环视频背景与退出清理");
             TestRun.Check(OverlayServer.OutroAssetPath("theater-curtain.jpg") != null &&
                           OverlayServer.OutroAssetPath("hearth-fireplace.png") != null &&
                           OverlayServer.OutroAssetPath("marble-gold-bg.jpg") != null &&
