@@ -1911,6 +1911,31 @@ internal sealed class OverlayServer : IDisposable
     body.style-ext.has-small-q.has-ext-toast.sq-bl #extStyle{transform:translate(78px,0) scale(.64);}
     body.style-ext.has-small-q.has-sc.sq-br #extStyle,
     body.style-ext.has-small-q.has-ext-toast.sq-br #extStyle{transform:translate(-78px,0) scale(.64);}
+    /* OpenCode hotfix 边界收紧：通用矮源紧凑点歌列表（覆盖普通样式 0–3 在 ≤300px 高小源与高缩放下多行放大超出视口底部的问题；与上方扩展样式规则同值，并加视口高度封顶） */
+    body #owQueue{width:158px !important;max-width:calc(100vw - 12px);padding:6px 8px;border-radius:10px;background:rgba(14,17,23,.90);border:1px solid rgba(255,255,255,.10);max-height:min(122px,calc(100vh - 12px));overflow:hidden;box-sizing:border-box;}
+    body #owQueue.q-tl{left:6px;top:6px;right:auto;bottom:auto;}
+    body #owQueue.q-tr{right:6px;top:6px;left:auto;bottom:auto;}
+    body #owQueue.q-bl{left:6px;bottom:6px;right:auto;top:auto;}
+    body #owQueue.q-br{right:6px;bottom:6px;left:auto;top:auto;}
+    body #owQueue .q-title{font-size:10px;margin-bottom:3px;}
+    body #owQueue .q-row{font-size:10.5px;gap:4px;}
+    body #owQueue .q-idx{width:14px;}
+    body #owQueue .q-who{display:none;}
+    body #owQueue .q-empty{font-size:10px;}
+    /* 水平区间硬隔离避让：flex 容器限制在列表外侧剩余区域并缩放居中，不依赖卡片具体宽度，面积重叠恒为 0（避开位置同步定位） */
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tl #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-bl #extStyle{left:170px;right:0px;top:0;bottom:0;transform:scale(.62);transition:none !important;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tr #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-br #extStyle{left:0px;right:170px;top:0;bottom:0;transform:scale(.62);transition:none !important;}
+  }
+  @media (max-height:300px) and (max-width:430px){
+    /* ≤430px 超窄矮源：列表再收窄到 128px，卡片容器让开至 140px 外并缩放 .48，保证双侧均不出视口且零重叠 */
+    body.style-ext #owQueue{width:128px !important;}
+    body #owQueue{width:128px !important;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tl #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-bl #extStyle{left:140px;right:0px;top:0;bottom:0;transform:scale(.48);transition:none !important;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tr #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-br #extStyle{left:0px;right:140px;top:0;bottom:0;transform:scale(.48);transition:none !important;}
   }
   #extStyle.on{display:flex;}
   #extStyle .ext-card{display:none;}
@@ -5521,7 +5546,11 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var qSmallVinyl = !!(st && st.style === 4 && window.matchMedia && window.matchMedia('(max-height:260px)').matches);
     var qSmallExt = !!(st && st.style >= 5 && st.style <= 12 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);
     var qSmall = qSmallVinyl || qSmallExt;
-    var renderItems = qSmall ? queueItems.slice(0, 5) : queueItems;
+    // OpenCode hotfix 边界收紧：≤300px 高的非黑胶小源（含普通样式 0–3）统一按矮源截断；≤160px 极矮窗只取前 3 条，防 compact max-height 硬裁半行
+    var qSmallTiny = !!(st && st.style !== 4 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);
+    var qSmallAll = qSmall || qSmallTiny;
+    var qSmallTake = (window.innerHeight && window.innerHeight <= 160) ? 3 : 5;
+    var renderItems = qSmallAll ? queueItems.slice(0, qSmallTake) : queueItems;
     // ?ow=compact 仅在守望先锋模式（样式 3）下隐藏点歌列表，切到其他样式时恢复显示
     var qVisible = !!(st && st.queueListEnabled && !(owCompact && st.style === 3));
     var qCorner = (st && st.queueListCorner) || 'tr';
@@ -5540,7 +5569,7 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var emptyNext = isEmptyQueue && st && st.nextTitle ? st.nextTitle : '';
 
     // 用 JSON 数组序列化做签名，避免歌名/昵称里含 |、~ 等分隔符造成签名碰撞不刷新；qSmall 跨阈值变化也触发重排
-    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal, qSmall, emptyShow, emptyTitle, emptyPlat, emptyNext];
+    var qSigParts = [qVisible, qCorner, qScale.toFixed(3), qTotal, qSmallAll, qSmallTake, emptyShow, emptyTitle, emptyPlat, emptyNext];
     for(var qi=0; qi<queueItems.length; qi++){
       qSigParts.push(queueItems[qi].current?1:0, queueItems[qi].title||'', queueItems[qi].requester||'',
                      queueItems[qi].platform||'', queueItems[qi].pinned?1:0, queueItems[qi].priorityTier||0);

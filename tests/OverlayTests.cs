@@ -203,6 +203,28 @@ namespace MusicToppin.Tests
                           page.Contains("body.style-ext.has-small-q.sq-br #extStyle") &&
                           page.Contains("body.style-ext.has-small-q.sq-bl #extStyle"),
                 "overlay queue: 样式 5..12 小源具备紧凑 #owQueue 与四角避让 CSS");
+
+            // OpenCode hotfix 边界收紧回归：矮源（≤300px 高）紧凑列表与截断对所有非黑胶样式生效（防普通样式 0–3 在 180% 缩放下超视口底部），极矮窗降前 3 条防半行硬裁
+            TestRun.Check(page.Contains("body #owQueue{width:158px !important;") &&
+                          page.Contains("max-height:min(122px,calc(100vh - 12px));overflow:hidden;box-sizing:border-box;") &&
+                          page.Contains("body #owQueue.q-tl{left:6px;top:6px;right:auto;bottom:auto;}") &&
+                          page.Contains("body #owQueue.q-br{right:6px;bottom:6px;left:auto;top:auto;"),
+                "overlay queue hotfix: ≤300px 矮源紧凑 #owQueue 通用样式与高度封顶覆盖所有样式");
+            TestRun.Check(page.Contains("var qSmallTiny = !!(st && st.style !== 4 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);") &&
+                          page.Contains("var qSmallAll = qSmall || qSmallTiny;") &&
+                          page.Contains("var qSmallTake = (window.innerHeight && window.innerHeight <= 160) ? 3 : 5;") &&
+                          page.Contains("queueItems.slice(0, qSmallTake)"),
+                "overlay queue hotfix: 非黑胶小源统一矮源截断且极矮窗降为前 3 条");
+            TestRun.Check(page.Contains("qTotal, qSmallAll, qSmallTake, emptyShow") &&
+                          page.Contains("if(owQueue){ owQueue.className='hidden'; owQueueSig=''; }") &&
+                          OverlayState.PageVersion == 31 &&
+                          !page.Contains("setInterval(updateQueueList"),
+                "overlay queue hotfix: 矮源档位纳入刷新签名、下播清理重置签名且零新增常驻定时器、PageVersion=31");
+            TestRun.Check(page.Contains("body.style-ext:not(.hud-pos-sync).has-small-q.sq-tl #extStyle") &&
+                          page.Contains("left:170px;right:0px;top:0;bottom:0;transform:scale(.62);transition:none !important;") &&
+                          page.Contains("@media (max-height:300px) and (max-width:430px){") &&
+                          page.Contains("left:0px;right:140px;top:0;bottom:0;transform:scale(.48);transition:none !important;"),
+                "overlay queue hotfix: 矮源水平区间硬隔离避让（含 ≤430px 超窄源）与位置同步保护规则存在");
         }
     }
 }
