@@ -210,8 +210,9 @@ namespace MusicToppin.Tests
                           page.Contains("body #owQueue.q-tl{left:6px;top:6px;right:auto;bottom:auto;}") &&
                           page.Contains("body #owQueue.q-br{right:6px;bottom:6px;left:auto;top:auto;"),
                 "overlay queue hotfix: ≤300px 矮源紧凑 #owQueue 通用样式与高度封顶覆盖所有样式");
-            TestRun.Check(page.Contains("var qSmallTiny = !!(st && st.style !== 4 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);") &&
-                          page.Contains("var qSmallAll = qSmall || qSmallTiny;") &&
+            TestRun.Check(page.Contains("var qSmallTiny = !!(st && window.matchMedia && window.matchMedia('(max-height:300px)').matches);") &&
+                          !page.Contains("st.style !== 4 && window.matchMedia") &&
+                          page.Contains("var qSmallAll = qSmall || qSmallTiny || qSmallMid;") &&
                           page.Contains("var qSmallTake = (window.innerHeight && window.innerHeight <= 160) ? 3 : 5;") &&
                           page.Contains("queueItems.slice(0, qSmallTake)"),
                 "overlay queue hotfix: 非黑胶小源统一矮源截断且极矮窗降为前 3 条");
@@ -225,6 +226,20 @@ namespace MusicToppin.Tests
                           page.Contains("@media (max-height:300px) and (max-width:430px){") &&
                           page.Contains("left:0px;right:140px;top:0;bottom:0;transform:scale(.48);transition:none !important;"),
                 "overlay queue hotfix: 矮源水平区间硬隔离避让（含 ≤430px 超窄源）与位置同步保护规则存在");
+
+            // RA-R129-M1 回归：黑胶样式 4 在 261–300px 高度带不再落入「CSS 限高 122px 但 JS 不截条」缝隙
+            TestRun.Check(page.Contains("var qSmallTiny = !!(st && window.matchMedia && window.matchMedia('(max-height:300px)').matches);") &&
+                          page.Contains("queueItems.slice(0, qSmallTake)"),
+                "overlay queue RA-R129-M1: ≤300px 截条覆盖黑胶样式 4，消除 261–300px 半行裁切缝隙");
+
+            // RA-R129-M2 回归：扩展样式在 301–360px 窄源（900×320 / 640×360 等）100% 缩放也启用紧凑列表与水平硬隔离
+            TestRun.Check(page.Contains("var qSmallMid = !!(st && st.style >= 5 && st.style <= 12 && window.matchMedia && window.matchMedia('(min-height:301px) and (max-height:360px) and (max-width:1000px)').matches);") &&
+                          page.Contains("@media (min-height:301px) and (max-height:360px) and (max-width:1000px){") &&
+                          page.Contains("@media (min-height:301px) and (max-height:360px) and (max-width:430px){") &&
+                          page.Contains("body.style-ext #owQueue{width:128px !important;}") &&
+                          page.Contains("body.style-ext:not(.hud-pos-sync).has-sc.sc-top.has-small-q.sq-tl #extStyle") &&
+                          page.Contains("{top:96px;}"),
+                "overlay queue RA-R129-M2: 301–360px 窄源紧凑列表与水平硬隔离规则存在且超窄覆盖齐全");
         }
     }
 }

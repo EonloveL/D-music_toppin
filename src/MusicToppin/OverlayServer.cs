@@ -1937,6 +1937,37 @@ internal sealed class OverlayServer : IDisposable
     body.style-ext:not(.hud-pos-sync).has-small-q.sq-tr #extStyle,
     body.style-ext:not(.hud-pos-sync).has-small-q.sq-br #extStyle{left:0px;right:140px;top:0;bottom:0;transform:scale(.48);transition:none !important;}
   }
+  @media (min-height:301px) and (max-height:360px) and (max-width:1000px){
+    /* RA-R129-M2：扩展样式 301–360px 窄源（如 ?ow=compact 900×320、640×360）默认 100% 缩放下的紧凑列表与水平硬隔离（与 ≤300px 区间不重叠，值保持一致） */
+    body.style-ext #owQueue{width:158px !important;max-width:calc(100vw - 12px);padding:6px 8px;border-radius:10px;background:rgba(14,17,23,.90);border:1px solid rgba(255,255,255,.10);max-height:min(122px,calc(100vh - 12px));overflow:hidden;box-sizing:border-box;}
+    body.style-ext #owQueue.q-tl{left:6px;top:6px;right:auto;bottom:auto;}
+    body.style-ext #owQueue.q-tr{right:6px;top:6px;left:auto;bottom:auto;}
+    body.style-ext #owQueue.q-bl{left:6px;bottom:6px;right:auto;top:auto;}
+    body.style-ext #owQueue.q-br{right:6px;bottom:6px;left:auto;top:auto;}
+    body.style-ext #owQueue .q-title{font-size:10px;margin-bottom:3px;}
+    body.style-ext #owQueue .q-row{font-size:10.5px;gap:4px;}
+    body.style-ext #owQueue .q-idx{width:14px;}
+    body.style-ext #owQueue .q-who{display:none;}
+    body.style-ext #owQueue .q-empty{font-size:10px;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tl #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-bl #extStyle{left:170px;right:0px;top:0;bottom:0;transform:scale(.62);transition:none !important;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tr #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-br #extStyle{left:0px;right:170px;top:0;bottom:0;transform:scale(.62);transition:none !important;}
+  }
+  @media (min-height:301px) and (max-height:360px) and (max-width:430px){
+    body.style-ext #owQueue{width:128px !important;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tl #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-bl #extStyle{left:140px;right:0px;top:0;bottom:0;transform:scale(.48);transition:none !important;}
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-tr #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-small-q.sq-br #extStyle{left:0px;right:140px;top:0;bottom:0;transform:scale(.48);transition:none !important;}
+  }
+  @media (min-height:301px) and (max-height:360px) and (max-width:1000px){
+    /* 顶部 SC（?sc=top）在场时容器下移 96px 给顶部横幅让位，保持水平硬隔离且卡片自身不碰横幅 */
+    body.style-ext:not(.hud-pos-sync).has-sc.sc-top.has-small-q.sq-tl #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-sc.sc-top.has-small-q.sq-bl #extStyle{top:96px;}
+    body.style-ext:not(.hud-pos-sync).has-sc.sc-top.has-small-q.sq-tr #extStyle,
+    body.style-ext:not(.hud-pos-sync).has-sc.sc-top.has-small-q.sq-br #extStyle{top:96px;}
+  }
   #extStyle.on{display:flex;}
   #extStyle .ext-card{display:none;}
   #extStyle .ext-card.on{display:block;}
@@ -5546,9 +5577,11 @@ var lastGlLyricKey='', lastOwLyricKey='';
     var qSmallVinyl = !!(st && st.style === 4 && window.matchMedia && window.matchMedia('(max-height:260px)').matches);
     var qSmallExt = !!(st && st.style >= 5 && st.style <= 12 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);
     var qSmall = qSmallVinyl || qSmallExt;
-    // OpenCode hotfix 边界收紧：≤300px 高的非黑胶小源（含普通样式 0–3）统一按矮源截断；≤160px 极矮窗只取前 3 条，防 compact max-height 硬裁半行
-    var qSmallTiny = !!(st && st.style !== 4 && window.matchMedia && window.matchMedia('(max-height:300px)').matches);
-    var qSmallAll = qSmall || qSmallTiny;
+    // OpenCode hotfix 边界收紧：≤300px 高所有样式（含普通样式 0–3 与黑胶样式 4）统一按矮源截断；≤160px 极矮窗只取前 3 条，防 compact max-height 硬裁半行（修 RA-R129-M1 的 261–300px 缝隙）
+    var qSmallTiny = !!(st && window.matchMedia && window.matchMedia('(max-height:300px)').matches);
+    // 扩展样式 5–12 在 301–360px 高且 ≤1000px 宽窄源（含 ?ow=compact 典型 900×320 / 640×360）也按紧凑列表截断（修 RA-R129-M2 默认 100% 缩放压卡）
+    var qSmallMid = !!(st && st.style >= 5 && st.style <= 12 && window.matchMedia && window.matchMedia('(min-height:301px) and (max-height:360px) and (max-width:1000px)').matches);
+    var qSmallAll = qSmall || qSmallTiny || qSmallMid;
     var qSmallTake = (window.innerHeight && window.innerHeight <= 160) ? 3 : 5;
     var renderItems = qSmallAll ? queueItems.slice(0, qSmallTake) : queueItems;
     // ?ow=compact 仅在守望先锋模式（样式 3）下隐藏点歌列表，切到其他样式时恢复显示
