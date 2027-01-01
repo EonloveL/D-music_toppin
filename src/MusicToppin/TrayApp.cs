@@ -6757,7 +6757,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             QQMusic.IsLoggedIn,
             QQMusic.ClientLoggedIn,
             QQMusic.Available,
-            SongResolvers.LocalMode);
+            SongResolvers.LocalMode,
+            Netease.LastFailureHint);
     }
 
     private void AddRecentDanmaku(string line)

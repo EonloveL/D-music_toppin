@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace MusicToppin;
@@ -16,7 +17,14 @@ internal static class Netease
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private const string Referer = "https://music.163.com/";
-    private const string GuestCookie = "os=pc; appver=8.9.70";
+    private const string ClientAppVer = "3.1.22";
+    private const string GuestCookie = "os=pc; appver=" + ClientAppVer;
+    private const string EapiKey = "e82ckenh8dichen8";
+    private const string EapiUrlPath = "/api/song/enhance/player/url/v1";
+    private const string EapiEndpoint = "https://interface.music.163.com/eapi/song/enhance/player/url/v1";
+
+    /// <summary>最近一次取流失败的细化原因（供提示文案展示，纯内存诊断态）。</summary>
+    internal static volatile string LastFailureHint = "";
 
     /// <summary>登录后的 cookie（空 = 游客，只能放免费曲）。</summary>
     private static string _cookie = "";
@@ -60,15 +68,69 @@ internal static class Netease
 
     private const int MaxCandidates = 5;
 
-    private static string CookieHeader()
+    private static string CookieHeader(string cookie = null)
     {
-        return CookieHeader(null);
+        return BuildCookieHeader(string.IsNullOrWhiteSpace(cookie) ? Cookie : cookie);
     }
 
-    private static string CookieHeader(string cookie)
+    /// <summary>
+    /// 规范化 Cookie 头：固定注入 os=pc; appver=3.1.22 并去重；
+    /// 已携带有效 MUSIC_U 时剔除匿名游客 MUSIC_A，避免登录态被游客令牌遮蔽降级为 30 秒试听。
+    /// </summary>
+    internal static string BuildCookieHeader(string cookie)
     {
-        var extra = string.IsNullOrWhiteSpace(cookie) ? Cookie : cookie;
-        return string.IsNullOrWhiteSpace(extra) ? GuestCookie : GuestCookie + "; " + extra;
+        if (string.IsNullOrWhiteSpace(cookie)) return GuestCookie;
+
+        var ordered = new List<string>();
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var parts = cookie.Split(';');
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i].Trim();
+            if (part.Length == 0) continue;
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            var key = part.Substring(0, eq).Trim();
+            var val = part.Substring(eq + 1).Trim();
+            if (key.Length == 0 || val.Length == 0) continue;
+            if (!values.ContainsKey(key)) ordered.Add(key);
+            values[key] = val;
+        }
+
+        string musicU;
+        var hasMusicU = values.TryGetValue("MUSIC_U", out musicU) && !string.IsNullOrWhiteSpace(musicU);
+
+        var sb = new StringBuilder();
+        sb.Append(GuestCookie);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var key = ordered[i];
+            if (string.Equals(key, "os", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(key, "appver", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (hasMusicU && string.Equals(key, "MUSIC_A", StringComparison.OrdinalIgnoreCase))
+                continue;
+            sb.Append("; ").Append(key).Append('=').Append(values[key]);
+        }
+        return sb.ToString();
+    }
+
+    internal static string ExtractCookieValue(string cookie, string key)
+    {
+        if (string.IsNullOrWhiteSpace(cookie) || string.IsNullOrWhiteSpace(key)) return "";
+        var parts = cookie.Split(';');
+        var found = "";
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i].Trim();
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            var k = part.Substring(0, eq).Trim();
+            if (!string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) continue;
+            var v = part.Substring(eq + 1).Trim();
+            if (v.Length > 0) found = v;
+        }
+        return found;
     }
 
     internal sealed class AccountProbe
@@ -118,6 +180,7 @@ internal static class Netease
 
     public static ResolvedSong Resolve(SongRequest request)
     {
+        LastFailureHint = "";
         if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
 
         var candidates = new List<Candidate>();
@@ -161,26 +224,39 @@ internal static class Netease
     {
         if (id <= 0) return null;
 
-        var info = PlayerUrlInfo(id);
-        if (info != null && info.Trial && !string.IsNullOrEmpty(info.Url))
-        {
-            // 未登录/VIP 限制时接口会返回试听地址，完整歌播不了；不要把 30 秒试听当成功
-            Logger.Write("netease: preview/trial for " + id + ", skip");
-            return null;
-        }
-
-        var url = info != null ? info.Url : null;
+        var info = FetchBestPlayerUrl(id, fee);
+        var url = info != null && info.IsPlayable ? info.Url : null;
         if (string.IsNullOrEmpty(url))
         {
             // fee=1/4 且当前登录不可用时，outer 端点通常给的就是试听；直接跳过，别等响 45 秒
-            var previewLikely = (fee == 1 || fee == 4) && !IsUsable;
+            var effectiveFee = info != null && info.Fee > 0 ? info.Fee : fee;
+            var previewLikely = (effectiveFee == 1 || effectiveFee == 4) && !IsUsable;
 
-            // 接口已标试听但没给 url（如默认歌单不知道 fee），时长又未知时无法用体积判断，宁可跳过
+            // 明确拿到试听直链、或标试听但时长未知时，不再回退 outer 避免把 30 秒试听当完整歌
+            var trialHasUrl = info != null && info.Trial && !string.IsNullOrEmpty(info.Url);
             var trialUnknownLength = info != null && info.Trial && duration <= TimeSpan.Zero;
-            if (!previewLikely && !trialUnknownLength) url = OuterUrl(id, duration);
+            if (!trialHasUrl && !previewLikely && !trialUnknownLength) url = OuterUrl(id, duration);
         }
-        if (string.IsNullOrEmpty(url)) return null;
 
+        if (string.IsNullOrEmpty(url))
+        {
+            var effectiveFee = info != null && info.Fee > 0 ? info.Fee : fee;
+            LastFailureHint = FormatPlayFailureReason(info, fee, IsUsable, IsLoggedIn, LoginValid);
+            Logger.Write(
+                "netease: resolve failed id=" + id +
+                " fee=" + effectiveFee +
+                " rootCode=" + (info != null ? info.RootCode : 0) +
+                " code=" + (info != null ? info.Code : 0) +
+                " trial=" + (info != null && info.Trial) +
+                " payed=" + (info != null ? info.Payed : 0) +
+                " br=" + (info != null ? info.Bitrate : 0) +
+                " size=" + (info != null ? info.Size : 0) +
+                " loggedIn=" + IsLoggedIn +
+                " usable=" + IsUsable);
+            return null;
+        }
+
+        LastFailureHint = "";
         return new ResolvedSong
         {
             Title = title ?? "",
@@ -288,12 +364,210 @@ internal static class Netease
     {
         public string Url = "";
         public bool Trial;
+        public int RootCode;
+        public int Code;
+        public int Fee;
+        public int Payed;
+        public int Bitrate;
+        public long Size;
+        public string Level = "";
+
+        public bool IsPlayable
+        {
+            get { return !string.IsNullOrEmpty(Url) && !Trial; }
+        }
     }
 
-    /// <summary>320k 直链；无版权时返回 null（code=404 / url 为空），试听单独标记。</summary>
-    private static PlayUrlInfo PlayerUrlInfo(long id)
+    internal static string FormatPlayFailureReason(
+        PlayUrlInfo info,
+        int detailFee,
+        bool neteaseUsable,
+        bool neteaseLoggedIn,
+        bool? neteaseLoginValid)
     {
-        var json = Get("https://music.163.com/api/song/enhance/player/url?ids=%5B" + id + "%5D&br=320000");
+        if (info != null && info.RootCode == -460)
+            return "网易云接口触发风控（-460），请稍后重试或重新同步登录态";
+
+        var effectiveFee = info != null && info.Fee > 0 ? info.Fee : detailFee;
+        if (effectiveFee == 4 && (info == null || info.Payed == 0))
+            return "网易云数字专辑付费单曲（需单独购买数字专辑）";
+
+        if (info != null && info.Trial)
+        {
+            if (neteaseUsable)
+                return "网易云仅返回 30 秒试听（当前登录账号可能无黑胶 VIP、VIP 已到期、登录态需刷新，或网络 IP 受地区限制）";
+            if (neteaseLoginValid == false)
+                return "网易云登录已失效（仅返回 30 秒试听），请重新登录";
+            return "网易云黑胶 VIP 曲目，当前为游客身份（仅返回 30 秒试听）";
+        }
+
+        if (info != null && (info.Code == 404 || info.Code == -110))
+            return "网易云无该曲目版权、受地区限制或已下架";
+
+        return "";
+    }
+
+    internal static string BuildEapiPlayerPayload(long id, string level, string cookie)
+    {
+        var hdr = new StringBuilder();
+        hdr.Append("{\"os\":\"pc\",\"appver\":\"").Append(ClientAppVer).Append("\",\"channel\":\"netease\"");
+        var musicU = ExtractCookieValue(cookie, "MUSIC_U");
+        if (musicU.Length > 0)
+        {
+            hdr.Append(",\"MUSIC_U\":\"");
+            AppendJsonEscaped(hdr, musicU);
+            hdr.Append('"');
+        }
+        var csrf = ExtractCookieValue(cookie, "__csrf");
+        if (csrf.Length > 0)
+        {
+            hdr.Append(",\"__csrf\":\"");
+            AppendJsonEscaped(hdr, csrf);
+            hdr.Append('"');
+        }
+        hdr.Append('}');
+
+        var data = new StringBuilder();
+        data.Append("{\"ids\":\"[").Append(id).Append("]\",\"level\":\"");
+        AppendJsonEscaped(data, string.IsNullOrWhiteSpace(level) ? "exhigh" : level);
+        data.Append("\",\"encodeType\":\"mp3\",\"e_r\":false,\"header\":\"");
+        AppendJsonEscaped(data, hdr.ToString());
+        data.Append("\"}");
+        return data.ToString();
+    }
+
+    internal static string EncryptEapiParams(string urlPath, string dataJson)
+    {
+        var message = "nobody" + urlPath + "use" + dataJson + "md5forencrypt";
+        string digest;
+        using (var md5 = MD5.Create())
+        {
+            var hash = md5.ComputeHash(Encoding.UTF8.GetBytes(message));
+            digest = ToHex(hash, upper: false);
+        }
+
+        var plain = Encoding.UTF8.GetBytes(urlPath + "-36cd479b6b5-" + dataJson + "-36cd479b6b5-" + digest);
+        using (var aes = Aes.Create())
+        {
+            aes.Mode = CipherMode.ECB;
+            aes.Padding = PaddingMode.PKCS7;
+            aes.Key = Encoding.ASCII.GetBytes(EapiKey);
+            using (var enc = aes.CreateEncryptor())
+            {
+                var cipher = enc.TransformFinalBlock(plain, 0, plain.Length);
+                return ToHex(cipher, upper: true);
+            }
+        }
+    }
+
+    private static string ToHex(byte[] bytes, bool upper)
+    {
+        var chars = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+        var buf = new char[bytes.Length * 2];
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            var b = bytes[i];
+            buf[i * 2] = chars[b >> 4];
+            buf[i * 2 + 1] = chars[b & 0x0F];
+        }
+        return new string(buf);
+    }
+
+    private static void AppendJsonEscaped(StringBuilder sb, string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 逐级取流：官方 PC EAPI v1 (exhigh -> standard) -> 旧版明文 v0 (320k) ->
+    /// 若检测到系统 HTTP 代理启用，再直连 (Proxy=null) 重试 EAPI v1 (exhigh -> standard)。
+    /// </summary>
+    private static PlayUrlInfo FetchBestPlayerUrl(long id, int detailFee)
+    {
+        PlayUrlInfo best = null;
+        var levels = new[] { "exhigh", "standard" };
+
+        for (var i = 0; i < levels.Length; i++)
+        {
+            var info = PlayerUrlV1Info(id, levels[i], bypassProxy: false);
+            if (info != null && info.IsPlayable) return info;
+            best = PickMoreInformative(best, info);
+        }
+
+        var legacy = PlayerUrlInfo(id, bypassProxy: false);
+        if (legacy != null && legacy.IsPlayable) return legacy;
+        best = PickMoreInformative(best, legacy);
+
+        if (HasActiveSystemProxy(new Uri(EapiEndpoint)))
+        {
+            for (var i = 0; i < levels.Length; i++)
+            {
+                var info = PlayerUrlV1Info(id, levels[i], bypassProxy: true);
+                if (info != null && info.IsPlayable)
+                {
+                    Logger.Write("netease: resolved via direct bypass-proxy for " + id + " level=" + levels[i]);
+                    return info;
+                }
+                best = PickMoreInformative(best, info);
+            }
+        }
+
+        return best;
+    }
+
+    private static PlayUrlInfo PickMoreInformative(PlayUrlInfo current, PlayUrlInfo candidate)
+    {
+        if (candidate == null) return current;
+        if (current == null) return candidate;
+        if (current.RootCode == -460) return current;
+        if (candidate.RootCode == -460) return candidate;
+        if (current.Trial) return current;
+        if (candidate.Trial) return candidate;
+        if (current.Code != 0 && current.Code != 200) return current;
+        if (candidate.Code != 0 && candidate.Code != 200) return candidate;
+        if (candidate.Fee > current.Fee) return candidate;
+        return current;
+    }
+
+    private static bool HasActiveSystemProxy(Uri uri)
+    {
+        try
+        {
+            var proxy = WebRequest.DefaultWebProxy;
+            if (proxy == null || proxy.IsBypassed(uri)) return false;
+            var resolved = proxy.GetProxy(uri);
+            return resolved != null && !string.Equals(resolved.Authority, uri.Authority, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static PlayUrlInfo PlayerUrlV1Info(long id, string level, bool bypassProxy)
+    {
+        var payload = BuildEapiPlayerPayload(id, level, Cookie);
+        var json = PostEapi(EapiEndpoint, EapiUrlPath, payload, Cookie, bypassProxy);
+        return ParsePlayUrlInfo(json);
+    }
+
+    /// <summary>旧版明文 320k 直链（作为 EAPI v1 兜底）；无版权时返回空 url，试听单独标记。</summary>
+    private static PlayUrlInfo PlayerUrlInfo(long id, bool bypassProxy = false)
+    {
+        var json = Get("https://music.163.com/api/song/enhance/player/url?ids=%5B" + id + "%5D&br=320000", null, bypassProxy);
         return ParsePlayUrlInfo(json);
     }
 
@@ -380,14 +654,23 @@ internal static class Netease
         var root = SafeParse(json);
         if (root == null) return null;
 
+        var rootCode = root["code"] != null ? root["code"].AsInt : 0;
         var data = root["data"];
-        if (data == null || data.Kind != JsonKind.Array || data.Count == 0) return null;
+        if (data == null || data.Kind != JsonKind.Array || data.Count == 0)
+        {
+            return (rootCode != 0 && rootCode != 200) ? new PlayUrlInfo { RootCode = rootCode } : null;
+        }
 
         var first = data[0];
         if (first == null) return null;
 
         var code = first["code"] != null ? first["code"].AsInt : 0;
         var url = first["url"] != null ? (first["url"].AsString ?? "") : "";
+        var fee = first["fee"] != null ? first["fee"].AsInt : 0;
+        var payed = first["payed"] != null ? first["payed"].AsInt : 0;
+        var br = first["br"] != null ? first["br"].AsInt : 0;
+        var size = first["size"] != null ? first["size"].AsLong : 0;
+        var level = first["level"] != null ? (first["level"].AsString ?? "") : "";
         var trialNode = first["freeTrialInfo"];
         var trial = trialNode != null && !trialNode.IsNull;
         if (trial && trialNode.Kind == JsonKind.Object)
@@ -398,6 +681,13 @@ internal static class Netease
         }
         return new PlayUrlInfo
         {
+            RootCode = rootCode,
+            Code = code,
+            Fee = fee,
+            Payed = payed,
+            Bitrate = br,
+            Size = size,
+            Level = level,
             Url = code == 200 && !string.IsNullOrEmpty(url) ? url : "",
             Trial = trial
         };
@@ -465,7 +755,7 @@ internal static class Netease
         }
     }
 
-    private static string Get(string url, string cookie = null)
+    private static string Get(string url, string cookie = null, bool bypassProxy = false)
     {
         try
         {
@@ -479,6 +769,7 @@ internal static class Netease
             request.Timeout = 12000;
             request.ReadWriteTimeout = 12000;
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            if (bypassProxy) request.Proxy = null;
 
             using (var response = (HttpWebResponse)request.GetResponse())
             using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
@@ -489,6 +780,46 @@ internal static class Netease
         catch (Exception ex)
         {
             Logger.Write("netease api: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static string PostEapi(string endpoint, string urlPath, string dataJson, string cookie = null, bool bypassProxy = false)
+    {
+        try
+        {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+
+            var encrypted = EncryptEapiParams(urlPath, dataJson);
+            var body = Encoding.ASCII.GetBytes("params=" + encrypted);
+
+            var request = (HttpWebRequest)WebRequest.Create(endpoint);
+            request.Method = "POST";
+            request.UserAgent = UserAgent;
+            request.Referer = Referer;
+            request.ContentType = "application/x-www-form-urlencoded";
+            request.Headers["Cookie"] = CookieHeader(cookie);
+            request.Accept = "*/*";
+            request.Timeout = 12000;
+            request.ReadWriteTimeout = 12000;
+            request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            if (bypassProxy) request.Proxy = null;
+            request.ContentLength = body.Length;
+
+            using (var reqStream = request.GetRequestStream())
+            {
+                reqStream.Write(body, 0, body.Length);
+            }
+
+            using (var response = (HttpWebResponse)request.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+            {
+                return reader.ReadToEnd();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("netease eapi: " + ex.Message);
             return null;
         }
     }

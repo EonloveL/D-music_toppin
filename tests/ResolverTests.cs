@@ -212,6 +212,15 @@ namespace MusicToppin.Tests
                     qqLoggedIn: false, qqClientLoggedIn: true, qqAvailable: true, localMode: 0);
                 TestRun.Check(msg.Contains("QQ") && !msg.Equals("网易云是游客身份，这首没有免费版权", StringComparison.Ordinal),
                     "失败文案在仅 QQ 可用全失败时明确提及 QQ 而非仅报网易游客");
+
+                var detailHint = "网易云仅返回 30 秒试听（当前登录账号可能无黑胶 VIP、VIP 已到期、登录态需刷新，或网络 IP 受地区限制）";
+                var idFailMsg = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Netease, IsId = true, Query = "544247276" },
+                    neteaseUsable: true, neteaseLoggedIn: true, neteaseLoginValid: true,
+                    qqLoggedIn: false, qqClientLoggedIn: false, qqAvailable: false, localMode: 0,
+                    neteaseFailureHint: detailHint);
+                TestRun.Check(idFailMsg == detailHint,
+                    "失败文案在网易云已登录且有细化诊断原因时直接透出真实原因");
             }
             finally
             {

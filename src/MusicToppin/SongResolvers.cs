@@ -281,7 +281,8 @@ internal static class SongResolvers
         bool qqLoggedIn,
         bool qqClientLoggedIn,
         bool qqAvailable,
-        int localMode)
+        int localMode,
+        string neteaseFailureHint = null)
     {
         if (request == null) return "没有点歌请求";
 
@@ -307,6 +308,9 @@ internal static class SongResolvers
                     ? "网易云登录已失效，QQ 音乐也没取到这首（可能没版权）"
                     : "网易云登录已失效，QQ 音乐未登录；请重新登录任一平台";
             }
+
+            if (neteaseUsable && !qqAvailable && !string.IsNullOrWhiteSpace(neteaseFailureHint))
+                return neteaseFailureHint;
         }
 
         if (request.Source == SongSource.QQ && !qqLoggedIn && !qqAvailable)
@@ -316,12 +320,24 @@ internal static class SongResolvers
                 : "QQ 音乐没在应用内登录，去「曲源（登录）→ QQ 音乐：登录」扫码一次";
         }
 
-        if (request.Source == SongSource.Netease && !neteaseUsable)
+        if (request.Source == SongSource.Netease)
         {
-            return neteaseLoggedIn
-                ? "网易云登录已失效，这首不是免费试听；请重新登录网易云或登录 QQ 音乐"
-                : "网易云是游客身份，这首没有免费版权";
+            if (!string.IsNullOrWhiteSpace(neteaseFailureHint) &&
+                (neteaseUsable || neteaseFailureHint.IndexOf("数字专辑", StringComparison.Ordinal) >= 0 ||
+                 neteaseFailureHint.IndexOf("-460", StringComparison.Ordinal) >= 0))
+            {
+                return neteaseFailureHint;
+            }
+            if (!neteaseUsable)
+            {
+                return neteaseLoggedIn
+                    ? "网易云登录已失效，这首不是免费试听；请重新登录网易云或登录 QQ 音乐"
+                    : "网易云是游客身份，这首没有免费版权";
+            }
         }
+
+        if (!string.IsNullOrWhiteSpace(neteaseFailureHint))
+            return "没版权 / 需要登录 / 取不到直链（" + neteaseFailureHint + "）";
 
         return "没版权 / 需要登录 / 取不到直链";
     }

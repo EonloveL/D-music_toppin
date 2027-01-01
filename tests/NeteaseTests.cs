@@ -117,6 +117,57 @@ namespace MusicToppin.Tests
             TestRun.Check(playlist != null && playlist.Tracks[1].Artist == "周杰伦", "歌单：歌手");
             TestRun.Check(Netease.ParsePlaylist("{\"playlist\":{\"tracks\":[]}}", "1") == null, "歌单：空");
             TestRun.Check(Netease.ParsePlaylist(null, "1") == null, "歌单：null");
+
+            // EAPI v1 / Cookie 清理 / 细化失败诊断
+            TestRun.Check(Netease.BuildCookieHeader("") == "os=pc; appver=3.1.22",
+                "cookie: 空会话默认 os=pc; appver=3.1.22");
+            var cleanedCookie = Netease.BuildCookieHeader("os=web; appver=1.0; MUSIC_A=guest123; MUSIC_U=vipToken; __csrf=abc");
+            TestRun.Check(cleanedCookie.Contains("os=pc; appver=3.1.22") &&
+                          !cleanedCookie.Contains("os=web") &&
+                          !cleanedCookie.Contains("appver=1.0") &&
+                          !cleanedCookie.Contains("MUSIC_A=") &&
+                          cleanedCookie.Contains("MUSIC_U=vipToken") &&
+                          cleanedCookie.Contains("__csrf=abc"),
+                "cookie: 有 MUSIC_U 时自动剔除游客 MUSIC_A 并去重 os/appver");
+            TestRun.Check(Netease.BuildCookieHeader("MUSIC_A=guest123").Contains("MUSIC_A=guest123"),
+                "cookie: 游客无 MUSIC_U 时保留 MUSIC_A");
+            TestRun.Check(Netease.ExtractCookieValue("a=1; MUSIC_U=tok99; __csrf=cs1", "MUSIC_U") == "tok99" &&
+                          Netease.ExtractCookieValue("a=1; __csrf=cs1", "__csrf") == "cs1",
+                "cookie: ExtractCookieValue 准确提取 MUSIC_U 与 __csrf");
+
+            var eapiPayload = Netease.BuildEapiPlayerPayload(544247276, "exhigh", "MUSIC_U=tok\"1; __csrf=cs1");
+            TestRun.Check(eapiPayload.Contains("\"ids\":\"[544247276]\"") &&
+                          eapiPayload.Contains("\"level\":\"exhigh\"") &&
+                          eapiPayload.Contains("\"encodeType\":\"mp3\"") &&
+                          eapiPayload.Contains("\"e_r\":false") &&
+                          eapiPayload.Contains("MUSIC_U"),
+                "eapi: v1 player/url 请求体结构与转义正确");
+            var enc1 = Netease.EncryptEapiParams("/api/song/enhance/player/url/v1", eapiPayload);
+            var enc2 = Netease.EncryptEapiParams("/api/song/enhance/player/url/v1", eapiPayload);
+            TestRun.Check(!string.IsNullOrEmpty(enc1) && enc1 == enc2 && enc1.Length % 32 == 0,
+                "eapi: AES-128-ECB 参数加密确定且为 16B 块对齐大写十六进制");
+
+            var v1Info = Netease.ParsePlayUrlInfo(
+                "{\"code\":200,\"data\":[{\"id\":544247276,\"code\":200,\"fee\":1,\"payed\":0,\"br\":128012,\"size\":481115," +
+                "\"level\":\"standard\",\"url\":\"http://m.music.126.net/t.mp3\",\"freeTrialInfo\":{\"start\":0,\"end\":30}}]}");
+            TestRun.Check(v1Info != null && v1Info.RootCode == 200 && v1Info.Code == 200 &&
+                          v1Info.Fee == 1 && v1Info.Payed == 0 && v1Info.Bitrate == 128012 &&
+                          v1Info.Size == 481115 && v1Info.Level == "standard" && v1Info.Trial && !v1Info.IsPlayable,
+                "eapi: v1 试听响应解析完整诊断字段且判定不可播");
+
+            var riskInfo = Netease.ParsePlayUrlInfo("{\"code\":-460}");
+            TestRun.Check(riskInfo != null && riskInfo.RootCode == -460 && !riskInfo.IsPlayable,
+                "eapi: 根级 -460 风控保留错误码供诊断");
+
+            TestRun.Check(Netease.FormatPlayFailureReason(riskInfo, 1, true, true, true).Contains("-460"),
+                "diag: -460 风控提示明确");
+            TestRun.Check(Netease.FormatPlayFailureReason(new Netease.PlayUrlInfo { Fee = 4, Payed = 0 }, 4, true, true, true).Contains("数字专辑"),
+                "diag: fee=4 提示数字专辑需单独购买");
+            TestRun.Check(Netease.FormatPlayFailureReason(v1Info, 1, true, true, true).Contains("30 秒试听") &&
+                          Netease.FormatPlayFailureReason(v1Info, 1, true, true, true).Contains("VIP"),
+                "diag: 已登录仍返回试听时给出 VIP/登录态/地区排查提示");
+            TestRun.Check(Netease.FormatPlayFailureReason(new Netease.PlayUrlInfo { Code = -110 }, 0, true, true, true).Contains("版权"),
+                "diag: code=-110/404 提示无版权或下架");
         }
     }
 }
