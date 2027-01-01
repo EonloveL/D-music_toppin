@@ -221,6 +221,56 @@ namespace MusicToppin.Tests
                     neteaseFailureHint: detailHint);
                 TestRun.Check(idFailMsg == detailHint,
                     "失败文案在网易云已登录且有细化诊断原因时直接透出真实原因");
+
+                var riskHintText = "网易云接口触发风控（-460），请稍后重试或重新同步登录态";
+                var qqFailWithNeHint = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.QQ, Query = "晴天" },
+                    neteaseUsable: true, neteaseLoggedIn: true, neteaseLoginValid: true,
+                    qqLoggedIn: true, qqClientLoggedIn: false, qqAvailable: true, localMode: 0,
+                    neteaseFailureHint: detailHint);
+                var biliFailWithNeHint = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Bilibili, Query = "BV1xx411c7mD", IsVideo = true },
+                    neteaseUsable: false, neteaseLoggedIn: false, neteaseLoginValid: null,
+                    qqLoggedIn: false, qqClientLoggedIn: false, qqAvailable: false, localMode: 0,
+                    neteaseFailureHint: detailHint);
+                var biliLocalMode2 = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Bilibili, Query = "BV1xx411c7mD", IsVideo = true },
+                    neteaseUsable: false, neteaseLoggedIn: false, neteaseLoginValid: null,
+                    qqLoggedIn: false, qqClientLoggedIn: false, qqAvailable: false, localMode: 2,
+                    neteaseFailureHint: detailHint);
+                var autoQqMidWithNeHint = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Auto, IsId = true, Query = "0039MnYb0qxYhV" },
+                    neteaseUsable: true, neteaseLoggedIn: true, neteaseLoginValid: true,
+                    qqLoggedIn: true, qqClientLoggedIn: false, qqAvailable: true, localMode: 0,
+                    neteaseFailureHint: detailHint);
+                TestRun.Check(qqFailWithNeHint.IndexOf("网易云", StringComparison.Ordinal) < 0 &&
+                              biliFailWithNeHint.IndexOf("网易云", StringComparison.Ordinal) < 0 &&
+                              biliLocalMode2.IndexOf("网易云", StringComparison.Ordinal) < 0 &&
+                              autoQqMidWithNeHint.IndexOf("网易云", StringComparison.Ordinal) < 0,
+                    "失败文案来源隔离: QQ / B站(含 localMode=2) / Auto+IsId QQ songmid 不串网易云 hint");
+
+                var autoRiskExpiredLogin = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Auto, Query = "晴天" },
+                    neteaseUsable: false, neteaseLoggedIn: true, neteaseLoginValid: false,
+                    qqLoggedIn: false, qqClientLoggedIn: false, qqAvailable: false, localMode: 0,
+                    neteaseFailureHint: riskHintText);
+                var autoRiskGuestQq = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Auto, Query = "晴天" },
+                    neteaseUsable: false, neteaseLoggedIn: false, neteaseLoginValid: null,
+                    qqLoggedIn: true, qqClientLoggedIn: false, qqAvailable: true, localMode: 0,
+                    neteaseFailureHint: riskHintText);
+                var neGuestTrialHint = Netease.FormatPlayFailureReason(
+                    Netease.ParsePlayUrlInfo("{\"code\":200,\"data\":[{\"code\":200,\"url\":\"http://x/t.mp3\",\"fee\":1,\"freeTrialInfo\":{\"start\":0,\"end\":30}}]}"),
+                    1, false, false, null);
+                var wyGuestTrialMsg = SongResolvers.DescribeResolveFailure(
+                    new SongRequest { Source = SongSource.Netease, Query = "晴天" },
+                    neteaseUsable: false, neteaseLoggedIn: false, neteaseLoginValid: null,
+                    qqLoggedIn: false, qqClientLoggedIn: false, qqAvailable: false, localMode: 0,
+                    neteaseFailureHint: neGuestTrialHint);
+                TestRun.Check(autoRiskExpiredLogin == riskHintText &&
+                              autoRiskGuestQq == riskHintText &&
+                              wyGuestTrialMsg == neGuestTrialHint && neGuestTrialHint.Length > 0,
+                    "失败文案一致性: Auto 在登录失效/QQ可用时也透出 -460 具体原因，wy 游客透出具体 VIP 试听原因且无双括号");
             }
             finally
             {

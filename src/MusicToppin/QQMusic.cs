@@ -78,8 +78,9 @@ internal static class QQMusic
                     detail.Duration,
                     detail.AlbumMid);
             }
-            // 数字 songid 无法直接交给 Vkey，必须反查到 songmid 才能取流
-            if (SongRequestParser.IsPositiveNumericId(rawId)) return null;
+            // 数字 songid 无法直接交给 Vkey，必须反查到 songmid 才能取流；
+            // 普通弹幕 IsId 点歌（无 HintTitle 元信息）反查失败也不盲取流，防止空歌名/歌手绕过黑名单与时长上限（RB-M-2）
+            if (SongRequestParser.IsPositiveNumericId(rawId) || string.IsNullOrWhiteSpace(request.HintTitle)) return null;
             return ResolveByMid(rawId, request.HintTitle, request.HintArtist, TimeSpan.Zero);
         }
 

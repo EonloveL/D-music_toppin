@@ -1118,6 +1118,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
     private int _petEventId;
     private string _petEventAt = "";
     private int _playGeneration;
+    private CancellationTokenSource _queueResolveCts;
     private ResolvedSong _activeSong;
     private OwnHistoryEntry _currentOwnEntry;
     private readonly List<OwnHistoryEntry> _ownHistory = new List<OwnHistoryEntry>();
@@ -2269,6 +2270,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         _voteSkipSongKey = "";
         _manualPlaybackPending = false;
         _playGeneration++;
+        try { _queueResolveCts?.Cancel(); } catch { }
         _activeSong = null;
         _videoBvid = "";
         StopVideoTimer();
@@ -6747,7 +6749,7 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         RefreshLiveStatus();
     }
 
-    private static string DescribeResolveFailure(SongRequest request)
+    private static string DescribeResolveFailure(SongRequest request, string neteaseFailureHint = null, bool neteaseAttempted = false)
     {
         return SongResolvers.DescribeResolveFailure(
             request,
@@ -6758,7 +6760,8 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             QQMusic.ClientLoggedIn,
             QQMusic.Available,
             SongResolvers.LocalMode,
-            Netease.LastFailureHint);
+            neteaseFailureHint,
+            neteaseAttempted);
     }
 
     private void AddRecentDanmaku(string line)
@@ -7157,11 +7160,35 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         UpdateQueueMenu();
 
         var generation = ++_playGeneration;
-
-        ResolvedSong song = null;
+        CancellationTokenSource cts;
         try
         {
-            song = await ResolveQueuedSongAsync(item);
+            if (_queueResolveCts != null) _queueResolveCts.Cancel();
+        }
+        catch { }
+        cts = new CancellationTokenSource();
+        _queueResolveCts = cts;
+
+        ResolvedSong song = null;
+        string neFailureHint = null;
+        var neAttempted = false;
+        var resolveTimedOut = false;
+        try
+        {
+            var work = ResolveQueuedSongAsync(item, cts.Token);
+            var completed = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(45)));
+            if (!ReferenceEquals(completed, work))
+            {
+                resolveTimedOut = true;
+                try { cts.Cancel(); } catch { }
+            }
+            else
+            {
+                var res = await work;
+                song = res.Item1;
+                neFailureHint = res.Item2;
+                neAttempted = res.Item3;
+            }
         }
         catch (Exception ex)
         {
@@ -7184,7 +7211,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (string.IsNullOrWhiteSpace(label) && !string.IsNullOrWhiteSpace(item.Platform) && item.Platform != "自动") label = item.Platform;
             var tag = string.IsNullOrWhiteSpace(label) ? "" : (label + " ");
             var query = item.Request != null ? item.Request.Query : item.DisplayName;
-            var reason = DescribeResolveFailure(item.Request);
+            var reason = resolveTimedOut
+                ? "解析超时（超过 45 秒），已自动跳过（可检查网络/系统代理后重试）"
+                : DescribeResolveFailure(item.Request, neFailureHint, neAttempted);
 
             _lastRequestResult = "已入队但放不了：" + tag + query + "（" + reason + "）";
             Logger.Write("queue skip: " + label + " " + item.DisplayName + " | " + reason);
@@ -7396,10 +7425,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             if (previewApplied)
                 UpdateRequestHistoryMetadata(item, previewTitle, previewArtist, previewLabel, previewId, item.Request != null && item.Request.IsVideo);
 
-            // 第二道防线（预览阶段剔除）：仅对网易云数字 IsId（Preview 与 Resolve 指向同一唯一歌曲 ID，无多候选误删风险）提前剔除；
+            // 第二道防线（预览阶段剔除）：仅对精确 IsId（网易云数字 ID / QQ songmid 或数字 songid 反查，Preview 与 Resolve 指向同一唯一歌曲，无多候选误删风险）提前剔除；
             // 普通关键词多候选（预览取候选1而正式解析会跳过无版权候选取候选2）不在这里不可逆删除，统一交给起播前终检精准拦截（绝不出声）。
             if (previewApplied && !item.Resolved && _settings.BlacklistEnabled &&
-                item.Request != null && item.Request.IsId && item.Request.Source != SongSource.QQ &&
+                item.Request != null && item.Request.IsId &&
                 !item.SkipBlacklistCheck && !ReferenceEquals(_queue.Current, item) && IsQueueItemBlacklisted(item, null))
             {
                 var blHit = _blacklist.MatchResolved(item.Title, item.Artist, item.Platform, item.TrackId);
@@ -7548,17 +7577,23 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         ShowToast(msg, 3800, true);
     }
 
-    private async Task<ResolvedSong> ResolveQueuedSongAsync(QueueItem item)
+    private async Task<(ResolvedSong, string, bool)> ResolveQueuedSongAsync(QueueItem item, CancellationToken ct)
     {
-        if (item == null || item.Request == null) return null;
+        if (item == null || item.Request == null) return (null, null, false);
 
         var request = item.Request;
-        var song = await Task.Run(() => SongResolvers.Resolve(request));
-        if (song != null)
+        var result = await Task.Run(() =>
         {
-            Logger.Write("resolved: " + song.SourceLabel + " " + request.Query + " -> " + song.Title);
+            string nh;
+            bool attempted;
+            var s = SongResolvers.ResolveWithDiag(request, ct, out nh, out attempted);
+            return (s, nh, attempted);
+        });
+        if (result.Item1 != null)
+        {
+            Logger.Write("resolved: " + result.Item1.SourceLabel + " " + request.Query + " -> " + result.Item1.Title);
         }
-        return song;
+        return result;
     }
 
     private void ClearQueue()
@@ -8086,46 +8121,9 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             _editToolbar.PositionNear(_hud.Bounds);
         }
     }
-    private static readonly string[] SpotifyPrefixes =
-    {
-        "点歌 spotify ", "点歌 spotify：", "点歌 spotify:", "点歌 sp ", "点歌 sp：", "点歌 sp:",
-        "spotify ", "sp "
-    };
-
     private static bool TryParseSpotifyQuery(string text, out string query)
     {
-        query = "";
-        var value = (text ?? "").Trim();
-        foreach (var prefix in SpotifyPrefixes)
-        {
-            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-            query = value.Substring(prefix.Length).Trim();
-            return query.Length > 0;
-        }
-
-        // 支持不带 sp 前缀直接「点歌 https://open.spotify.com/track/<id>」或「点歌 spotify:track:<id>」
-        var active = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
-        var triggers = active.GetActiveTriggers();
-        for (var i = 0; i < triggers.Count; i++)
-        {
-            var trigger = triggers[i];
-            if (!value.StartsWith(trigger, StringComparison.OrdinalIgnoreCase)) continue;
-            if (value.Length <= trigger.Length) break;
-            var rest = value.Substring(trigger.Length).TrimStart(' ', '\t', '\u3000', ':', '：');
-            if ((rest.IndexOf("open.spotify.com/", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                 rest.IndexOf("/track/", StringComparison.OrdinalIgnoreCase) >= 0) ||
-                rest.IndexOf("spotify:track:", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                string ignored;
-                if (SpotifyClient.TryExtractTrackId(rest, out ignored))
-                {
-                    query = rest;
-                    return true;
-                }
-            }
-            break;
-        }
-        return false;
+        return SpotifyClient.TryParseSpotifyQuery(text, out query);
     }
 
     private bool TryHandleSpotifyRequest(DanmakuMessage message)

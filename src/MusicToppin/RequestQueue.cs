@@ -131,7 +131,7 @@ internal sealed class QueueItem
 internal sealed class RequestQueue
 {
     private readonly List<QueueItem> _items = new List<QueueItem>();
-    private readonly Dictionary<string, DateTime> _songSeenUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> _songSeenUtc = new Dictionary<string, DateTime>(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTime> _userLastUtc = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
     public int MaxSize { get; set; } = 20;
@@ -223,7 +223,7 @@ internal sealed class RequestQueue
 
             foreach (var existing in _items)
             {
-                if (existing.Request != null && string.Equals(existing.Request.DedupeKey, key, StringComparison.OrdinalIgnoreCase))
+                if (existing.Request != null && string.Equals(existing.Request.DedupeKey, key, StringComparison.Ordinal))
                 {
                     return Reject(QueueRejectReason.Duplicate, "队列里已经有这首歌了");
                 }
@@ -232,7 +232,7 @@ internal sealed class RequestQueue
             // 正在播的这首也要算：解析后 Source 会从 Auto 改成实际平台，
             // 只用 _items 会漏掉「Auto 点歌 → 已解析为网易云」的重复点歌。
             if (Current != null && Current.Request != null &&
-                string.Equals(Current.Request.DedupeKey, key, StringComparison.OrdinalIgnoreCase))
+                string.Equals(Current.Request.DedupeKey, key, StringComparison.Ordinal))
             {
                 return Reject(QueueRejectReason.Duplicate, "这首歌正在播放");
             }
@@ -417,11 +417,12 @@ internal sealed class RequestQueue
                                existing.Request.Source == req.Source ||
                                req.Source == SongSource.Auto ||
                                existing.Request.Source == SongSource.Auto;
+            // songmid 等字母数字 ID 为 Base62 大小写敏感（纯数字 ID 无大小写问题），统一按原文精确比较
             if (samePlatform && !string.IsNullOrEmpty(existing.TrackId) &&
-                string.Equals(req.Query.Trim(), existing.TrackId.Trim(), StringComparison.OrdinalIgnoreCase))
+                string.Equals(req.Query.Trim(), existing.TrackId.Trim(), StringComparison.Ordinal))
                 return true;
             if (samePlatform && existing.Request != null && existing.Request.IsId &&
-                string.Equals(normReq, NormalizeSongToken(existing.Request.Query), StringComparison.Ordinal))
+                string.Equals(req.Query.Trim(), (existing.Request.Query ?? "").Trim(), StringComparison.Ordinal))
                 return true;
         }
 

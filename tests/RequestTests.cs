@@ -329,6 +329,79 @@ namespace MusicToppin.Tests
 
             removed = keywordQueue.RemoveByKeyword("群青", out matches);
             TestRun.Check(removed != null && keywordQueue.Count == 0, "按歌名撤回最后一首");
+
+            // OpenCode 返修回归：URL 边界、多链接顺序、嵌套链接、非法歌曲 URL、前缀一致性、ID 规范化与 songmid 大小写
+            var qqFirst = Parse("点歌 https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV https://music.163.com/song?id=186016");
+            TestRun.Check(qqFirst != null && qqFirst.IsId && qqFirst.Source == SongSource.QQ && qqFirst.Query == "0039MnYb0qxYhV",
+                "URL 提取: 多链接按文本最先出现的 QQ 链接提取而非固定优先网易");
+
+            string extSourceId;
+            SongSource extSrc;
+            TestRun.Check(!SongRequestParser.TryExtractPlatformSongUrl("https://example.com/?next=https://music.163.com/song?id=186016", out extSrc, out extSourceId),
+                "URL 提取: 非音乐域查询参数里嵌套的网易链接不被二次锚定提取");
+
+            var evilDomainReq = Parse("点歌 https://music.163.com.evil.com/song?id=186016");
+            TestRun.Check(Parse("点歌 https://music.163.com/song?id=111&id=222") == null &&
+                          Parse("点歌 https://music.163.com/song?id=123abc") == null &&
+                          Parse("点歌 https://music.163.com/song?id=0") == null &&
+                          Parse("点歌 https://music.163.com/song?id=000") == null &&
+                          (evilDomainReq == null || !evilDomainReq.IsId),
+                "URL 提取: 冲突 id/非数字 id/id=0 拒绝不回落搜 URL，伪装域名不当网易 ID");
+
+            request = Parse("点歌 https://music.163.com/song/186016");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.Netease && request.Query == "186016",
+                "URL 提取: /song/<数字id> 路径形式正确识别");
+
+            request = Parse("点歌 https://music.163.com/song?id=123%31%36");
+            TestRun.Check(request != null && request.IsId && request.Query == "12316",
+                "URL 提取: 百分号编码的数字 id 解码后全量校验");
+
+            TestRun.Check(Parse("点歌 local https://music.163.com/song?id=186016") == null &&
+                          Parse("点歌 local id:12345") == null &&
+                          Parse("点歌 am id:12345") == null &&
+                          Parse("点歌 wy https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV") == null &&
+                          Parse("点歌 qq https://music.163.com/song?id=186016") == null,
+                "前缀一致性: local/am/bv 不被 URL 或 id: 绕过，显式平台与链接平台冲突拒绝（对齐 mid:）");
+
+            request = Parse("点歌 wy https://music.163.com/song?id=186016");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.Netease && request.Query == "186016",
+                "前缀一致性: wy 前缀 + 网易链接一致时正常按 ID 点歌");
+
+            request = Parse("点歌 id:1234567890123456789");
+            TestRun.Check(request != null && request.IsId && request.Query == "1234567890123456789",
+                "数字 ID 范围: 19 位合法 long 正数不再被 18 位长度上限误拒");
+
+            request = Parse("点歌 https://music.163.com/song?id=000000000000000000000000000001");
+            TestRun.Check(request != null && request.IsId && request.Query == "1",
+                "数字 ID 归一: 超长前导零正数 URL 正确规范化为数值");
+
+            TestRun.Check(Parse("点歌 id:9223372036854775808") == null &&
+                          Parse("点歌 id:99999999999999999999999999") == null &&
+                          Parse("点歌 wy 00001") != null && !Parse("点歌 wy 00001").IsId,
+                "数字 ID 边界: 超 long.MaxValue 溢出拒绝且 00001 不冒充 >=5 位裸 songid");
+
+            // RA-L1：QQ songmid 大小写敏感，去重键与队列冷却/严格防重按原文比较
+            var midA = Parse("点歌 qq id:0039MnYb0qxYhV", "甲", 9101);
+            var midB = Parse("点歌 qq id:0039mnyb0qxyhv", "乙", 9102);
+            TestRun.Check(midA != null && midB != null && midA.DedupeKey != midB.DedupeKey,
+                "去重键: 仅大小写不同的 QQ songmid DedupeKey 不相同");
+
+            var caseQ = new RequestQueue { MaxSize = 10, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.FromMinutes(5), StrictDedupe = true };
+            TestRun.Check(caseQ.Enqueue(midA).Accepted && caseQ.Enqueue(midB).Accepted,
+                "队列去重: 大小写不同的 QQ songmid 在冷却与严格防重下均不误判重复");
+
+            var sameMidQ = new RequestQueue { MaxSize = 10, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.FromMinutes(5), StrictDedupe = true };
+            TestRun.Check(sameMidQ.Enqueue(Parse("点歌 qq id:0039MnYb0qxYhV", "甲", 9201)).Accepted &&
+                          !sameMidQ.Enqueue(Parse("点歌 qq id:0039MnYb0qxYhV", "乙", 9202)).Accepted,
+                "队列去重: 完全相同的 QQ songmid 仍正常防重复拦截");
+
+            // 长畸形输入线性性能防御（>1 万字符非闭合/重复参数应在毫秒级完成，不卡 1 秒）
+            var sbJunk = new System.Text.StringBuilder("点歌 "); for (var j = 0; j < 1500; j++) sbJunk.Append("https://music.163.com/song?a=").Append(j).Append("&"); var longJunk = sbJunk.ToString();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (var k = 0; k < 10; k++) Parse(longJunk);
+            sw.Stop();
+            TestRun.Check(sw.ElapsedMilliseconds < 2000, "URL 解析性能: 超长重复参数文本线性时间处理不二次回溯");
+            TestRun.Check(removed != null && keywordQueue.Count == 0, "按歌名撤回最后一首");
         }
     }
 }

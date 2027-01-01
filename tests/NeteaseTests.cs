@@ -168,6 +168,374 @@ namespace MusicToppin.Tests
                 "diag: 已登录仍返回试听时给出 VIP/登录态/地区排查提示");
             TestRun.Check(Netease.FormatPlayFailureReason(new Netease.PlayUrlInfo { Code = -110 }, 0, true, true, true).Contains("版权"),
                 "diag: code=-110/404 提示无版权或下架");
+
+            // OpenCode EAPI 返修回归（RC-E-L-2 变异测试补强 + RA-E-L-1 控制字符 + RA-E-M-2 分类准确性）
+            var parsedOuter = Json.Parse(eapiPayload);
+            var parsedInner = parsedOuter != null && parsedOuter["header"] != null ? Json.Parse(parsedOuter["header"].AsString) : null;
+            TestRun.Check(parsedOuter != null && parsedInner != null &&
+                          parsedInner["MUSIC_U"].AsString == "tok\"1" && parsedInner["__csrf"].AsString == "cs1",
+                "eapi: payload 与嵌套 header 经 JSON 解析后 MUSIC_U/__csrf 精确回读（抓引号转义变异）");
+
+            var ctrlToken = new string(new[] { 'a', '\b', 'c', '\f', 'd', '\u0001', 'e', '\u001f', '\t', '"', '\\', '\u4e2d' });
+            var ctrlPayload = Netease.BuildEapiPlayerPayload(12345, "exhigh", "MUSIC_U=" + ctrlToken + "; __csrf=cs");
+            var ctrlRawOk = true;
+            foreach (var ch in ctrlPayload) { if (ch < 0x20) ctrlRawOk = false; }
+            var ctrlHdr = Json.Parse(Json.Parse(ctrlPayload)["header"].AsString);
+            TestRun.Check(ctrlRawOk && ctrlHdr["MUSIC_U"].AsString == ctrlToken,
+                "eapi: 控制字符全部严格转义无裸 <0x20 字符且嵌套 header 精确回读");
+
+            var katCipher = Netease.EncryptEapiParams("/api/song/enhance/player/url/v1", "{}");
+            TestRun.Check(katCipher ==
+                "FA90B329E9614F79E79598F37DC2EDB487F00D1BC4C9B24CD57E6C318B9073565BBA0E0E56212455590495470F8971410805BF9A2A2FE2DB41475786A7CADA545C47408D4BED05FF60846929F2B762005F4DDB55D3EF72F2BC8B79B9C8321C96" &&
+                enc1 == enc1.ToUpperInvariant(),
+                "eapi: 固定 KAT 密文逐字节匹配且输出为大写 hex");
+
+            var encBytes = new byte[enc1.Length / 2];
+            for (var bi = 0; bi < encBytes.Length; bi++)
+                encBytes[bi] = byte.Parse(enc1.Substring(bi * 2, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+            byte[] decBytes;
+            using (var aes = System.Security.Cryptography.Aes.Create())
+            {
+                aes.Mode = System.Security.Cryptography.CipherMode.ECB;
+                aes.Padding = System.Security.Cryptography.PaddingMode.PKCS7;
+                aes.Key = System.Text.Encoding.ASCII.GetBytes("e82ckenh8dichen8");
+                using (var dec = aes.CreateDecryptor())
+                    decBytes = dec.TransformFinalBlock(encBytes, 0, encBytes.Length);
+            }
+            string md5Hex;
+            using (var md5 = System.Security.Cryptography.MD5.Create())
+            {
+                var mh = md5.ComputeHash(System.Text.Encoding.UTF8.GetBytes("nobody/api/song/enhance/player/url/v1use" + eapiPayload + "md5forencrypt"));
+                var sbHex = new System.Text.StringBuilder(mh.Length * 2);
+                foreach (var b in mh) sbHex.Append(b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+                md5Hex = sbHex.ToString();
+            }
+            var expectedPlain = "/api/song/enhance/player/url/v1-36cd479b6b5-" + eapiPayload + "-36cd479b6b5-" + md5Hex;
+            TestRun.Check(System.Text.Encoding.UTF8.GetString(decBytes) == expectedPlain,
+                "eapi: AES 独立解密明文严格等于 urlPath-36cd-data-36cd-md5lower（抓密钥/摘要变异）");
+
+            TestRun.Check(Netease.BuildCookieHeader("MUSIC_A=guest; MUSIC_u=mixedcase") ==
+                          "os=pc; appver=3.1.22; MUSIC_U=mixedcase" &&
+                          Netease.BuildCookieHeader("os=ios; appver=9.9; osver=17.0; MUSIC_U=\"q1\"") ==
+                          "os=pc; appver=3.1.22; MUSIC_U=q1" &&
+                          Netease.ExtractCookieValue("MUSIC_u=\"tokA\"", "MUSIC_U") == "tokA",
+                "cookie: 规范 MUSIC_U 大写键名、剔除冲突 osver 并去除包裹引号");
+
+            var infoNullReason = Netease.FormatPlayFailureReason(null, 4, false, false, null);
+            var vipEmptyUrl = Netease.ParsePlayUrlInfo("{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"url\":null,\"fee\":1}]}");
+            var legacyVip404 = Netease.ParsePlayUrlInfo("{\"code\":200,\"data\":[{\"id\":1,\"url\":null,\"code\":404,\"fee\":1}]}");
+            TestRun.Check(infoNullReason.Length > 0 && !infoNullReason.Contains("需单独购买") &&
+                          Netease.FormatPlayFailureReason(vipEmptyUrl, 1, true, true, true).Contains("VIP") &&
+                          Netease.FormatPlayFailureReason(legacyVip404, 1, true, true, true).Contains("VIP") &&
+                          !Netease.FormatPlayFailureReason(legacyVip404, 1, true, true, true).Contains("无该曲目版权"),
+                "diag: 网络超时不再误报数字专辑购买、fee=1（含 404+fee=1）如实提示 VIP 而非误判下架");
+
+            // OpenCode EAPI 链路返修测试：全部通过内存钩子或 127.0.0.1 回环，0 真实平台请求
+            var prevCookie2 = Netease.Cookie;
+            var prevValid2 = Netease.LoginValid;
+            var prevHint2 = Netease.LastFailureHint;
+            var prevEapiHook = Netease.EapiLevelHook;
+            var prevLegacyHook = Netease.LegacyPlayerJsonHook;
+            var prevOuterHook = Netease.OuterUrlHook;
+            var prevProxyHook = Netease.SystemProxyActiveHook;
+            var prevSearchHook = Netease.SearchHook;
+            var prevLookupHook = Netease.LookupHook;
+            try
+            {
+                Netease.Cookie = "MUSIC_U=unit-test-token";
+                Netease.LoginValid = true;
+
+                const string TrialJson = "{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"fee\":1,\"br\":128012,\"url\":\"http://m.music.126.net/t30.mp3\",\"freeTrialInfo\":{\"start\":0,\"end\":30}}]}";
+                const string Code404Json = "{\"code\":200,\"data\":[{\"id\":1,\"code\":404,\"url\":null}]}";
+                const string PlayableJson = "{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"fee\":0,\"br\":320000,\"url\":\"http://m.music.126.net/full320.mp3\",\"size\":9000000}]}";
+
+                // 1) 快乐路径：EAPI exhigh 首档可播只发 1 次请求
+                var eapiCalls = new List<string>();
+                var legacyCalls = 0;
+                var outerCalls = 0;
+                var bypassCalls = 0;
+                Netease.EapiLevelHook = (lv, bp) => { lock (eapiCalls) { if (bp) bypassCalls++; eapiCalls.Add(lv); } return PlayableJson; };
+                Netease.LegacyPlayerJsonHook = id => { legacyCalls++; return Code404Json; };
+                Netease.OuterUrlHook = (id, d) => { outerCalls++; return "http://m.music.126.net/outer.mp3"; };
+                var rHappy = Netease.ResolveById(101, "t", "a", TimeSpan.FromSeconds(200), 0);
+                TestRun.Check(rHappy != null && eapiCalls.Count == 1 && eapiCalls[0] == "exhigh" &&
+                              legacyCalls == 0 && outerCalls == 0 && bypassCalls == 0,
+                    "eapi 链路: 首档 exhigh 可播即返回，只发 1 次请求");
+
+                // 2) -460 风控立即止损：不再打 standard/legacy/直连/Outer；Resolve 候选循环首候选 -460 即停（总请求 1 次）
+                eapiCalls.Clear(); legacyCalls = 0; outerCalls = 0; bypassCalls = 0;
+                Netease.EapiLevelHook = (lv, bp) => { lock (eapiCalls) { if (bp) bypassCalls++; eapiCalls.Add(lv); } return "{\"code\":-460}"; };
+                Netease.SystemProxyActiveHook = () => true;
+                string failHint460;
+                bool tf460;
+                var r460 = Netease.ResolveByIdCore(102, "t", "a", TimeSpan.FromSeconds(200), 0, "", out failHint460, out tf460);
+                TestRun.Check(r460 == null && eapiCalls.Count == 1 && legacyCalls == 0 && outerCalls == 0 && bypassCalls == 0 &&
+                              failHint460.Contains("-460"),
+                    "eapi 链路: -460 风控立即止损不打 standard/v0/直连/Outer");
+
+                eapiCalls.Clear(); legacyCalls = 0;
+                Netease.SearchHook = q => new List<Netease.Candidate>
+                {
+                    new Netease.Candidate { Id = 11, Name = "A", Artist = "B" },
+                    new Netease.Candidate { Id = 12, Name = "A2", Artist = "B" },
+                    new Netease.Candidate { Id = 13, Name = "A3", Artist = "B" }
+                };
+                string resolveHint460;
+                var rResolve460 = Netease.Resolve(new SongRequest { Source = SongSource.Netease, Query = "A" }, out resolveHint460);
+                TestRun.Check(rResolve460 == null && eapiCalls.Count == 1 && legacyCalls == 0 && resolveHint460.Contains("-460"),
+                    "eapi 链路: Resolve 候选循环遇首候选 -460 不再对后续 5 候选重试（总请求 1 次）");
+
+                // 3) 代理启用但服务端返回正常业务 JSON（404 / VIP 试听）时绝不触发 bypassProxy 直连
+                eapiCalls.Clear(); legacyCalls = 0; bypassCalls = 0; outerCalls = 0;
+                Netease.EapiLevelHook = (lv, bp) => { lock (eapiCalls) { eapiCalls.Add(lv); if (bp) bypassCalls++; } return Code404Json; };
+                Netease.LegacyPlayerJsonHook = id => { legacyCalls++; return Code404Json; };
+                Netease.SystemProxyActiveHook = () => true;
+                string failBiz;
+                bool tfBiz;
+                Netease.ResolveByIdCore(103, "t", "a", TimeSpan.FromSeconds(200), 0, "", out failBiz, out tfBiz);
+                TestRun.Check(bypassCalls == 0 && eapiCalls.Count == 2 && legacyCalls == 1 && !tfBiz,
+                    "eapi 链路: 代理启用但业务 JSON 失败不触发 Proxy=null 直连绕过");
+
+                // 4) EAPI 传输失败跳过同路由 standard；无代理下全传输失败不打 OuterUrl 且候选循环止损
+                eapiCalls.Clear(); legacyCalls = 0; bypassCalls = 0; outerCalls = 0;
+                Netease.SystemProxyActiveHook = () => false;
+                Netease.EapiLevelHook = (lv, bp) => { lock (eapiCalls) { eapiCalls.Add(lv); } return null; };
+                Netease.LegacyPlayerJsonHook = id => { legacyCalls++; return null; };
+                string failNet;
+                var rNet = Netease.Resolve(new SongRequest { Source = SongSource.Netease, Query = "A" }, out failNet);
+                TestRun.Check(rNet == null && eapiCalls.Count == 1 && legacyCalls == 1 && outerCalls == 0 && bypassCalls == 0 &&
+                              failNet.Contains("请求失败或超时"),
+                    "eapi 链路: EAPI 传输失败跳 standard 且全传输失败不打 OuterUrl、候选循环立即止损");
+
+                // 5) EAPI 传输失败 + 代理启用时直连 bypassProxy 重试成功
+                eapiCalls.Clear(); legacyCalls = 0; bypassCalls = 0;
+                Netease.SystemProxyActiveHook = () => true;
+                Netease.EapiLevelHook = (lv, bp) =>
+                {
+                    lock (eapiCalls) { eapiCalls.Add((bp ? "b:" : "p:") + lv); if (bp) bypassCalls++; }
+                    return bp ? PlayableJson : null;
+                };
+                var rBypass = Netease.ResolveById(104, "t", "a", TimeSpan.FromSeconds(200), 0);
+                TestRun.Check(rBypass != null && rBypass.AudioUrl.Contains("full320.mp3") && bypassCalls == 1 && legacyCalls == 1,
+                    "eapi 链路: EAPI 传输失败且代理启用时直连重试成功取流");
+
+                // 6) RB-E-H-1 S1–S6 回归矩阵：OuterUrl 回退只看 detailFee 与 v0 自身响应，不被 EAPI Trial 误禁
+                Netease.SystemProxyActiveHook = () => false;
+                Netease.EapiLevelHook = (lv, bp) => lv == "exhigh" ? TrialJson : Code404Json;
+                Netease.LegacyPlayerJsonHook = id => Code404Json;
+                outerCalls = 0;
+                Netease.OuterUrlHook = (id, d) => { outerCalls++; return "http://m.music.126.net/full128k.mp3"; };
+                // S1: fee=0 游客, exhigh Trial, v0 404 -> outer 可播
+                var s1 = Netease.ResolveById(201, "t", "a", TimeSpan.FromSeconds(240), 0);
+                var s1Calls = outerCalls;
+                // S2: exhigh/standard Trial, v0 code=200 url=null -> outer 可播
+                Netease.EapiLevelHook = (lv, bp) => TrialJson;
+                Netease.LegacyPlayerJsonHook = id => "{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"url\":null}]}";
+                outerCalls = 0;
+                var s2 = Netease.ResolveById(202, "t", "a", TimeSpan.FromSeconds(240), 0);
+                var s2Calls = outerCalls;
+                // S3/S4: 默认歌单 fee=-1 且 exhigh Trial -> outer 可播
+                Netease.EapiLevelHook = (lv, bp) => TrialJson;
+                Netease.LegacyPlayerJsonHook = id => Code404Json;
+                outerCalls = 0;
+                var s34 = Netease.ResolveById(203, "t", "a", TimeSpan.FromSeconds(240), -1);
+                var s34Calls = outerCalls;
+                // S5: v0 自身也是 Trial 带 URL -> 不调 outer（与基线一致）
+                Netease.LegacyPlayerJsonHook = id => TrialJson;
+                outerCalls = 0;
+                var s5 = Netease.ResolveById(204, "t", "a", TimeSpan.FromSeconds(240), -1);
+                var s5Calls = outerCalls;
+                // S6: 默认歌单 fee=-1 且非 Trial 空 url（fee=1）-> outer 可播
+                const string Fee1NoUrl = "{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"url\":null,\"fee\":1}]}";
+                Netease.EapiLevelHook = (lv, bp) => Fee1NoUrl;
+                Netease.LegacyPlayerJsonHook = id => Fee1NoUrl;
+                outerCalls = 0;
+                var s6 = Netease.ResolveById(205, "t", "a", TimeSpan.FromSeconds(240), -1);
+                var s6Calls = outerCalls;
+
+                TestRun.Check(s1 != null && s1Calls == 1 &&
+                              s2 != null && s2Calls == 1 &&
+                              s34 != null && s34Calls == 1 &&
+                              s5 == null && s5Calls == 0 &&
+                              s6 != null && s6Calls == 1,
+                    "eapi 链路: RB-E-H-1 OuterUrl 回退 S1/S2/S3/S4/S6 全部恢复基线可播，S5 与基线一致不 outer");
+
+                // 7) 候选 hint 保留首选具体原因 + MergeFailureHint 不被后续 "" / 404 抹掉
+                var mergeOk = Netease.MergeFailureHint("A具体原因", "").Equals("A具体原因") &&
+                              Netease.MergeFailureHint("", "B原因").Equals("B原因") &&
+                              Netease.MergeFailureHint("普通原因", "含-460原因").Contains("-460") &&
+                              Netease.MergeFailureHint("含-460原因", "数字专辑原因").Contains("-460");
+                Netease.EapiLevelHook = (lv, bp) => lv == "exhigh"
+                    ? "{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"url\":null,\"fee\":4,\"payed\":0}]}"
+                    : Code404Json;
+                Netease.LegacyPlayerJsonHook = id => Code404Json;
+                Netease.OuterUrlHook = (id, d) => null;
+                Netease.Cookie = "MUSIC_U=vip"; Netease.LoginValid = true;
+                string multiHint;
+                Netease.Resolve(new SongRequest { Source = SongSource.Netease, Query = "A" }, out multiHint);
+                TestRun.Check(mergeOk && multiHint.Contains("数字专辑"),
+                    "eapi 链路: 候选 1 数字专辑原因不被后续候选 404 顶替");
+
+                // 8) ResolveWithDiag：QQ / B站 路径 neteaseAttempted=false 且不触网易；Auto+IsId 数字只调网易、QQ songmid 只调 QQ
+                var prevQqRes2 = SongResolvers.OnlineQQResolver;
+                var prevQqCookie2 = QQMusic.Cookie;
+                var prevQqUin2 = QQMusic.Uin;
+                var prevQqClient2 = QQMusic.ClientPlayable;
+                try
+                {
+                    var neCalled = 0;
+                    Netease.LookupHook = id => { neCalled++; return new Netease.Candidate { Id = id, Name = "n", Artist = "a" }; };
+                    QQMusic.Cookie = "qm_keyst=abc"; QQMusic.Uin = "12345"; QQMusic.ClientPlayable = false;
+                    SongResolvers.OnlineQQResolver = req => null;
+                    string dHint1, dHint2, dHint3;
+                    bool attQq, attMid, attNum;
+                    var rQqOnly = SongResolvers.ResolveWithDiag(new SongRequest { Source = SongSource.QQ, Query = "x" }, CancellationToken.None, out dHint1, out attQq);
+                    var rAutoQqMid = SongResolvers.ResolveWithDiag(new SongRequest { Source = SongSource.Auto, IsId = true, Query = "0039MnYb0qxYhV" }, CancellationToken.None, out dHint2, out attMid);
+                    var rAutoNumId = SongResolvers.ResolveWithDiag(new SongRequest { Source = SongSource.Auto, IsId = true, Query = "1330348068" }, CancellationToken.None, out dHint3, out attNum);
+                    TestRun.Check(rQqOnly == null && rAutoQqMid == null && rAutoNumId == null &&
+                                  !attQq && !attMid && attNum && neCalled >= 1 &&
+                                  string.IsNullOrEmpty(dHint1) && string.IsNullOrEmpty(dHint2) &&
+                                  !string.IsNullOrEmpty(dHint3),
+                        "ResolveWithDiag: QQ / Auto+IsId QQ songmid 路径 neteaseAttempted=false 不调用网易（纯桩零网络）");
+                }
+                finally
+                {
+                    SongResolvers.OnlineQQResolver = prevQqRes2;
+                    QQMusic.Cookie = prevQqCookie2;
+                    QQMusic.Uin = prevQqUin2;
+                    QQMusic.ClientPlayable = prevQqClient2;
+                }
+
+                // 9) 并发隔离（按值 out 返回）：两线程用门控交错完成，各自 hint 互不污染（修复 RB-E-M-2 C1/C2）
+                var gateBDone = new ManualResetEventSlim(false);
+                var gateAEntered = new ManualResetEventSlim(false);
+                string hintThreadA = "", hintThreadB = "";
+                Netease.SearchHook = null;
+                Netease.Cookie = "MUSIC_U=concurrency"; Netease.LoginValid = true;
+                Netease.LookupHook = id => new Netease.Candidate { Id = id, Name = "s" + id, Artist = "a" };
+                Netease.EapiLevelHook = (lv, bp) =>
+                {
+                    // id 由 payload 携带不便读，用线程名区分两路请求
+                    if (Thread.CurrentThread.Name == "ProbeThreadB")
+                    {
+                        gateBDone.Set();
+                        return "{\"code\":200,\"data\":[{\"id\":2,\"code\":200,\"url\":null,\"fee\":4,\"payed\":0}]}";
+                    }
+                    gateAEntered.Set();
+                    gateBDone.Wait(3000);
+                    return "{\"code\":-460}";
+                };
+                var tA = new Thread(() =>
+                {
+                    string h;
+                    Netease.ResolveById(301, "a", "a", TimeSpan.FromSeconds(100), 4, "", out h);
+                    hintThreadA = h;
+                }) { Name = "ProbeThreadA", IsBackground = true };
+                var tB = new Thread(() =>
+                {
+                    string h;
+                    gateAEntered.Wait(3000);
+                    Netease.ResolveById(302, "b", "b", TimeSpan.FromSeconds(100), 4, "", out h);
+                    hintThreadB = h;
+                }) { Name = "ProbeThreadB", IsBackground = true };
+                tA.Start();
+                tB.Start();
+                var joined = tA.Join(5000) & tB.Join(5000);
+                TestRun.Check(joined && hintThreadA.Contains("-460") && hintThreadB.Contains("数字专辑") && hintThreadA != hintThreadB,
+                    "eapi 并发隔离: 两线程交错完成各自失败原因独立返回不串话");
+
+                // 10) 真实 PostEapi 打 127.0.0.1 回环：关闭 Expect100Continue、HTTP 460 非 2xx 响应体仍被读回并解析出 -460
+                var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                listener.Start();
+                var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+                var serverOk = new ManualResetEventSlim(false);
+                string capturedReqHeaders = "";
+                var serverThread = new Thread(() =>
+                {
+                    try
+                    {
+                        // 第 1 个请求回 HTTP 200 正常 JSON；第 2 个请求回 HTTP 状态 460 携带 {"code":-460} body
+                        for (var idx = 0; idx < 2; idx++)
+                        {
+                            using (var client = listener.AcceptTcpClient())
+                            using (var ns = client.GetStream())
+                            {
+                                var headerBuf = new MemoryStream();
+                                var one = new byte[1];
+                                while (headerBuf.Length < 16384)
+                                {
+                                    var rn = ns.Read(one, 0, 1);
+                                    if (rn <= 0) break;
+                                    headerBuf.WriteByte(one[0]);
+                                    if (headerBuf.Length >= 4)
+                                    {
+                                        var b = headerBuf.GetBuffer();
+                                        var l = (int)headerBuf.Length;
+                                        if (b[l - 4] == '\r' && b[l - 3] == '\n' && b[l - 2] == '\r' && b[l - 1] == '\n') break;
+                                    }
+                                }
+                                var headText = System.Text.Encoding.ASCII.GetString(headerBuf.ToArray());
+                                if (idx == 0) capturedReqHeaders = headText;
+                                var contentLen = 0;
+                                foreach (var hl in headText.Split(new[] { "\r\n" }, StringSplitOptions.None))
+                                {
+                                    if (hl.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                                        int.TryParse(hl.Substring(15).Trim(), out contentLen);
+                                }
+                                var bodyBuf = new byte[contentLen];
+                                var readSoFar = 0;
+                                while (readSoFar < contentLen)
+                                {
+                                    var rn = ns.Read(bodyBuf, readSoFar, contentLen - readSoFar);
+                                    if (rn <= 0) break;
+                                    readSoFar += rn;
+                                }
+                                var respBody = idx == 0 ? "{\"code\":200,\"data\":[{\"id\":1,\"code\":200,\"url\":\"http://127.0.0.1/x.mp3\"}]}" : "{\"code\":-460}";
+                                var bodyBytes = System.Text.Encoding.UTF8.GetBytes(respBody);
+                                var statusLine = idx == 0 ? "HTTP/1.1 200 OK" : "HTTP/1.1 460 Unknown";
+                                var headBytes = System.Text.Encoding.ASCII.GetBytes(statusLine + "\r\nContent-Type: application/json\r\nContent-Length: " + bodyBytes.Length + "\r\nConnection: close\r\n\r\n");
+                                ns.Write(headBytes, 0, headBytes.Length);
+                                ns.Write(bodyBytes, 0, bodyBytes.Length);
+                                ns.Flush();
+                            }
+                        }
+                        serverOk.Set();
+                    }
+                    catch { }
+                }) { IsBackground = true };
+                serverThread.Start();
+                var ep = "http://127.0.0.1:" + port + "/eapi/song/enhance/player/url/v1";
+                var postSw = System.Diagnostics.Stopwatch.StartNew();
+                var postR1 = Netease.PostEapi(ep, NeteaseUrlPathForTest(), "{\"ids\":\"[1]\"}", "MUSIC_U=u1", true);
+                var postInfo1 = Netease.ParsePlayUrlInfo(postR1);
+                var postR2 = Netease.PostEapi(ep, NeteaseUrlPathForTest(), "{\"ids\":\"[1]\"}", "MUSIC_U=u1", true);
+                var postInfo2 = Netease.ParsePlayUrlInfo(postR2);
+                postSw.Stop();
+                listener.Stop();
+                serverOk.Wait(2000);
+                TestRun.Check(postInfo1 != null && postInfo1.IsPlayable &&
+                              postInfo2 != null && postInfo2.RootCode == -460 &&
+                              capturedReqHeaders.IndexOf("100-continue", StringComparison.OrdinalIgnoreCase) < 0 &&
+                              postSw.ElapsedMilliseconds < 3000,
+                    "eapi 回环实测: PostEapi 关闭 Expect100Continue 且 HTTP 460 响应体读回解析出 code=-460");
+            }
+            finally
+            {
+                Netease.EapiLevelHook = prevEapiHook;
+                Netease.LegacyPlayerJsonHook = prevLegacyHook;
+                Netease.OuterUrlHook = prevOuterHook;
+                Netease.SystemProxyActiveHook = prevProxyHook;
+                Netease.SearchHook = prevSearchHook;
+                Netease.LookupHook = prevLookupHook;
+                Netease.Cookie = prevCookie2;
+                Netease.LoginValid = prevValid2;
+                Netease.LastFailureHint = prevHint2;
+            }
+        }
+
+        private static string NeteaseUrlPathForTest()
+        {
+            return "/api/song/enhance/player/url/v1";
         }
     }
 }

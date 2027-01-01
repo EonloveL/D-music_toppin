@@ -51,7 +51,7 @@ internal sealed class SongRequest
     /// <summary>用于去重的键：同一来源同一首歌算重复。</summary>
     public string DedupeKey
     {
-        get { return ((int)Source) + "|" + (IsVideo ? "v:" : "s:") + (IsId ? "id:" : "") + Query.Trim().ToLowerInvariant(); }
+        get { return ((int)Source) + "|" + (IsVideo ? "v:" : "s:") + (IsId ? "id:" : "") + (IsId ? Query.Trim() : Query.Trim().ToLowerInvariant()); }
     }
 }
 
@@ -305,11 +305,9 @@ internal static class SongRequestParser
     private static readonly Regex ShortLinkPattern = new Regex(@"^(?:https?://)?b23\.tv/\S+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex IdPattern = new Regex(@"^id[:：]\s*([0-9a-zA-Z]+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex QqMidExplicitPattern = new Regex(@"^(?:songmid|mid)[:：]\s*([0-9a-zA-Z]+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NeteaseUrlPattern = new Regex(
-        @"(?:^|https?://)(?:y\.)?music\.163\.com/(?:#/)?(?:m/)?song(?:(?:\?[^#\s]*&|\?)id=|/)(\d+)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex QqUrlPattern = new Regex(
-        @"(?:^|https?://)(?:[a-z0-9-]+\.)?y\.qq\.com/(?:n/(?:ryqq/songDetail|yqq/song)/([0-9a-zA-Z]+)(?:_num)?(?:\.html)?|[^\s]*[?&](?:songmid|songid)=([0-9a-zA-Z]+))",
+    // 按出现顺序从左到右非重叠匹配 URL token：避免非音乐域参数里嵌套的链接被二次锚定；单 token 限长 512 字符保证线性匹配
+    private static readonly Regex UrlTokenPattern = new Regex(
+        @"https?://[^\s<>""'（）【】]{1,512}|(?<![a-zA-Z0-9.-])(?:[a-z0-9-]+\.)*(?:music\.163\.com|y\.qq\.com)/[^\s<>""'（）【】]{0,512}",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly char[] Separators = { ' ', '\t', '\u3000' };
 
@@ -439,17 +437,25 @@ internal static class SongRequestParser
         string urlId;
         SongSource urlSource;
         if (TryExtractPlatformSongUrl(query, out urlSource, out urlId) ||
-            TryExtractPlatformSongUrl(rest, out urlSource, out urlId))
+            (query != rest && TryExtractPlatformSongUrl(rest, out urlSource, out urlId)))
         {
+            // 与 mid: 分支规则一致：local / am / bv 等非目标平台显式前缀不被链接覆盖；显式指定 wy/qq 与链接平台冲突时也拒绝
+            if (source == SongSource.Local || source == SongSource.AppleMusic || source == SongSource.Bilibili)
+                return false;
+            if (source != SongSource.Auto && source != urlSource)
+                return false;
             request = Build(raw, urlSource, urlId, requester, uid, isId: true, isVideo: false);
             return true;
         }
+        // 已识别为网易/QQ 歌曲链接但 ID 非法（id=0、id=123abc、冲突重复 id 等）：明确拒绝，不把整条 URL 当歌名关键词搜索
+        if (LooksLikePlatformSongUrl(query) || (query != rest && LooksLikePlatformSongUrl(rest)))
+            return false;
 
         // mid:xxx / songmid:xxx 显式 QQ songmid（兼容带/不带 qq 前缀）
         var midMatch = QqMidExplicitPattern.Match(query);
         if (midMatch.Success)
         {
-            if (source == SongSource.Netease || source == SongSource.Local || source == SongSource.AppleMusic) return false;
+            if (source == SongSource.Netease || source == SongSource.Local || source == SongSource.AppleMusic || source == SongSource.Bilibili) return false;
             var midToken = midMatch.Groups[1].Value;
             if (!IsQqSongMidToken(midToken) && !IsPositiveNumericId(midToken)) return false;
             var normalizedMid = IsPositiveNumericId(midToken) ? TrimLeadingZeros(midToken) : midToken;
@@ -461,6 +467,7 @@ internal static class SongRequestParser
         var idMatch = IdPattern.Match(query);
         if (idMatch.Success)
         {
+            if (source == SongSource.Local || source == SongSource.AppleMusic || source == SongSource.Bilibili) return false;
             var token = idMatch.Groups[1].Value;
             if (source == SongSource.QQ)
             {
@@ -507,29 +514,17 @@ internal static class SongRequestParser
         source = SongSource.Auto;
         id = "";
         if (string.IsNullOrWhiteSpace(text)) return false;
+        if (text.Length > 4096) text = text.Substring(0, 4096);
 
-        var ne = NeteaseUrlPattern.Match(text);
-        if (ne.Success && IsPositiveNumericId(ne.Groups[1].Value))
+        foreach (Match m in UrlTokenPattern.Matches(text))
         {
-            source = SongSource.Netease;
-            id = TrimLeadingZeros(ne.Groups[1].Value);
-            return true;
-        }
-
-        var qq = QqUrlPattern.Match(text);
-        if (qq.Success)
-        {
-            var token = qq.Groups[1].Success ? qq.Groups[1].Value : qq.Groups[2].Value;
-            if (IsQqSongMidToken(token))
+            SongSource foundSource;
+            string foundId;
+            bool isSongUrl;
+            if (TryParseSongUrlToken(m.Value, out foundSource, out foundId, out isSongUrl))
             {
-                source = SongSource.QQ;
-                id = token;
-                return true;
-            }
-            if (IsPositiveNumericId(token))
-            {
-                source = SongSource.QQ;
-                id = TrimLeadingZeros(token);
+                source = foundSource;
+                id = foundId;
                 return true;
             }
         }
@@ -537,20 +532,242 @@ internal static class SongRequestParser
         return false;
     }
 
+    private static bool LooksLikePlatformSongUrl(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (text.Length > 4096) text = text.Substring(0, 4096);
+
+        foreach (Match m in UrlTokenPattern.Matches(text))
+        {
+            SongSource ignoredSource;
+            string ignoredId;
+            bool isSongUrl;
+            TryParseSongUrlToken(m.Value, out ignoredSource, out ignoredId, out isSongUrl);
+            if (isSongUrl) return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseSongUrlToken(string rawToken, out SongSource source, out string id, out bool isSongUrl)
+    {
+        source = SongSource.Auto;
+        id = "";
+        isSongUrl = false;
+        if (string.IsNullOrWhiteSpace(rawToken)) return false;
+
+        var token = rawToken.Trim().TrimEnd(',', '，', '。', ';', '；', ')', '）', ']', '】', '>', '"', '\'');
+        if (token.Length == 0) return false;
+        var urlText = token;
+        if (!token.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !token.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            urlText = "https://" + token;
+
+        Uri uri;
+        if (!Uri.TryCreate(urlText, UriKind.Absolute, out uri)) return false;
+        if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+
+        if (IsHostOrSubdomain(uri.Host, "music.163.com"))
+        {
+            var ids = new List<string>();
+            var segs = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 0; i < segs.Length; i++)
+            {
+                if (!string.Equals(segs[i], "song", StringComparison.OrdinalIgnoreCase)) continue;
+                isSongUrl = true;
+                if (i + 1 < segs.Length) ids.Add(segs[i + 1]);
+                break;
+            }
+
+            var frag = uri.Fragment ?? "";
+            if (frag.StartsWith("#")) frag = frag.Substring(1);
+            var fragQuery = "";
+            var qIdx = frag.IndexOf('?');
+            var fragPath = qIdx >= 0 ? frag.Substring(0, qIdx) : frag;
+            if (qIdx >= 0) fragQuery = frag.Substring(qIdx);
+            if (!string.IsNullOrWhiteSpace(fragPath))
+            {
+                var fsegs = fragPath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+                for (var i = 0; i < fsegs.Length; i++)
+                {
+                    if (!string.Equals(fsegs[i], "song", StringComparison.OrdinalIgnoreCase)) continue;
+                    isSongUrl = true;
+                    if (i + 1 < fsegs.Length) ids.Add(fsegs[i + 1]);
+                    break;
+                }
+            }
+
+            ids.AddRange(GetQueryParamValues(uri.Query, "id"));
+            if (!string.IsNullOrEmpty(fragQuery)) ids.AddRange(GetQueryParamValues(fragQuery, "id"));
+
+            if (!isSongUrl || ids.Count == 0) return false;
+            string normFirst;
+            if (!TryNormalizePositiveId(ids[0], out normFirst)) return false;
+            for (var i = 1; i < ids.Count; i++)
+            {
+                string other;
+                if (!TryNormalizePositiveId(ids[i], out other) || !string.Equals(other, normFirst, StringComparison.Ordinal))
+                    return false;
+            }
+
+            source = SongSource.Netease;
+            id = normFirst;
+            return true;
+        }
+
+        if (IsHostOrSubdomain(uri.Host, "y.qq.com"))
+        {
+            var rawSegs = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            string pathToken = null;
+            for (var i = 0; i < rawSegs.Length; i++)
+            {
+                var lower = rawSegs[i].ToLowerInvariant();
+                if (lower.StartsWith("playsong", StringComparison.Ordinal)) isSongUrl = true;
+                var isSongDetail = lower == "songdetail";
+                var isSongSeg = lower == "song" && i >= 1 &&
+                                (rawSegs[i - 1].Equals("ryqq", StringComparison.OrdinalIgnoreCase) ||
+                                 rawSegs[i - 1].Equals("yqq", StringComparison.OrdinalIgnoreCase) ||
+                                 rawSegs[i - 1].Equals("n", StringComparison.OrdinalIgnoreCase));
+                if (!isSongDetail && !isSongSeg) continue;
+                isSongUrl = true;
+                if (pathToken == null && i + 1 < rawSegs.Length)
+                    pathToken = CleanQqPathToken(rawSegs[i + 1]);
+            }
+
+            var mids = GetQueryParamValues(uri.Query, "songmid");
+            var sids = GetQueryParamValues(uri.Query, "songid");
+            var frag = uri.Fragment ?? "";
+            if (frag.StartsWith("#")) frag = frag.Substring(1);
+            var qIdx = frag.IndexOf('?');
+            if (qIdx >= 0)
+            {
+                var fq = frag.Substring(qIdx);
+                mids.AddRange(GetQueryParamValues(fq, "songmid"));
+                sids.AddRange(GetQueryParamValues(fq, "songid"));
+            }
+            if (mids.Count > 0 || sids.Count > 0) isSongUrl = true;
+            if (!isSongUrl) return false;
+
+            string qqId;
+            // 优先 songmid 查询参数（QQ 分享链接常同时带 songmid 与 songid），其次路径段 token，最后 songid 参数
+            if (mids.Count > 0)
+            {
+                if (!TryNormalizeQqToken(mids[0], out qqId)) return false;
+                for (var i = 1; i < mids.Count; i++)
+                {
+                    string other;
+                    if (!TryNormalizeQqToken(mids[i], out other) || !string.Equals(other, qqId, StringComparison.Ordinal)) return false;
+                }
+            }
+            else if (pathToken != null)
+            {
+                if (!TryNormalizeQqToken(pathToken, out qqId)) return false;
+            }
+            else
+            {
+                if (sids.Count == 0 || !TryNormalizeQqToken(sids[0], out qqId)) return false;
+                for (var i = 1; i < sids.Count; i++)
+                {
+                    string other;
+                    if (!TryNormalizeQqToken(sids[i], out other) || !string.Equals(other, qqId, StringComparison.Ordinal)) return false;
+                }
+            }
+
+            source = SongSource.QQ;
+            id = qqId;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsHostOrSubdomain(string host, string domain)
+    {
+        if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(domain)) return false;
+        return host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static List<string> GetQueryParamValues(string query, string name)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrEmpty(query)) return list;
+        var q = query.TrimStart('?', '#');
+        foreach (var pair in q.Split('&'))
+        {
+            if (pair.Length == 0) continue;
+            var eq = pair.IndexOf('=');
+            var rawKey = eq >= 0 ? pair.Substring(0, eq) : pair;
+            var rawVal = eq >= 0 ? pair.Substring(eq + 1) : "";
+            string key;
+            if (!TryUrlDecode(rawKey, out key) || !string.Equals(key, name, StringComparison.OrdinalIgnoreCase)) continue;
+            string val;
+            list.Add(TryUrlDecode(rawVal, out val) ? val : "");
+        }
+        return list;
+    }
+
+    private static bool TryUrlDecode(string raw, out string value)
+    {
+        try
+        {
+            value = Uri.UnescapeDataString((raw ?? "").Replace("+", " "));
+            return true;
+        }
+        catch
+        {
+            value = "";
+            return false;
+        }
+    }
+
+    private static string CleanQqPathToken(string seg)
+    {
+        var s = (seg ?? "").Trim();
+        if (s.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 5);
+        if (s.EndsWith("_num", StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 4);
+        if (s.EndsWith(".html", StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 5);
+        return s;
+    }
+
+    private static bool TryNormalizeQqToken(string token, out string normalized)
+    {
+        normalized = "";
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        var t = token.Trim();
+        if (IsQqSongMidToken(t))
+        {
+            normalized = t;
+            return true;
+        }
+        return TryNormalizePositiveId(t, out normalized);
+    }
+
+    private static bool TryNormalizePositiveId(string s, out string normalized)
+    {
+        normalized = "";
+        if (!IsPositiveNumericId(s)) return false;
+        long n;
+        if (!long.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out n) || n <= 0)
+            return false;
+        normalized = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return true;
+    }
+
     internal static bool IsPositiveNumericId(string s)
     {
-        if (string.IsNullOrEmpty(s) || s.Length > 18) return false;
+        if (string.IsNullOrEmpty(s) || s.Length > 64) return false;
         for (var i = 0; i < s.Length; i++)
         {
             if (s[i] < '0' || s[i] > '9') return false;
         }
         long n;
-        return long.TryParse(s, out n) && n > 0;
+        return long.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out n) && n > 0;
     }
 
     private static bool IsBareNumericSongId(string s)
     {
-        return !string.IsNullOrEmpty(s) && s.Length >= 5 && IsPositiveNumericId(s);
+        return !string.IsNullOrEmpty(s) && IsPositiveNumericId(s) && TrimLeadingZeros(s).Length >= 5;
     }
 
     internal static bool IsQqSongMidToken(string s)

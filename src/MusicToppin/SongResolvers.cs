@@ -24,7 +24,22 @@ internal static class SongResolvers
 
     public static ResolvedSong Resolve(SongRequest request)
     {
-        if (request == null) return null;
+        string ignoredHint;
+        bool ignoredAttempted;
+        return ResolveInternal(request, CancellationToken.None, out ignoredHint, out ignoredAttempted);
+    }
+
+    /// <summary>解析并返回本次实际调网易产生的失败原因与是否尝试过网易（按值返回，杜绝跨任务共享静态 hint 串扰）。</summary>
+    internal static ResolvedSong ResolveWithDiag(SongRequest request, CancellationToken cancellationToken, out string neteaseFailureHint, out bool neteaseAttempted)
+    {
+        return ResolveInternal(request, cancellationToken, out neteaseFailureHint, out neteaseAttempted);
+    }
+
+    private static ResolvedSong ResolveInternal(SongRequest request, CancellationToken ct, out string neteaseFailureHint, out bool neteaseAttempted)
+    {
+        neteaseFailureHint = null;
+        neteaseAttempted = false;
+        if (request == null || ct.IsCancellationRequested) return null;
 
         // BV / B站视频点播永远不受本地曲库模式拦截
         if (request.Source == SongSource.Bilibili || request.IsVideo)
@@ -45,14 +60,14 @@ internal static class SongResolvers
             if (request.IsId)
                 return SongRequestParser.IsQqSongMidToken((request.Query ?? "").Trim())
                     ? InvokeQQ(request)
-                    : InvokeNetease(request);
+                    : InvokeNeteaseTracked(request, ct, ref neteaseFailureHint, ref neteaseAttempted);
             if (mode == 1 && hasLocal)
             {
                 var localFirst = ResolveLocal(request);
                 if (localFirst != null) return localFirst;
             }
 
-            var online = ResolveAuto(request);
+            var online = ResolveAuto(request, ct, ref neteaseFailureHint, ref neteaseAttempted);
             if (online != null) return online;
 
             if (mode == 0 && hasLocal) return ResolveLocal(request);
@@ -65,7 +80,7 @@ internal static class SongResolvers
 
             var online = request.Source == SongSource.QQ
                 ? InvokeQQ(request)
-                : InvokeNetease(request);
+                : InvokeNeteaseTracked(request, ct, ref neteaseFailureHint, ref neteaseAttempted);
             if (online != null) return online;
 
             if (LocalFallbackExplicitPlatform && hasLocal) return ResolveLocal(request);
@@ -76,9 +91,18 @@ internal static class SongResolvers
         return null;
     }
 
-    private static ResolvedSong InvokeNetease(SongRequest request)
+    private static ResolvedSong InvokeNeteaseTracked(SongRequest request, CancellationToken ct, ref string neHint, ref bool neAttempted)
     {
-        return OnlineNeteaseResolver != null ? OnlineNeteaseResolver(request) : Netease.Resolve(request);
+        neAttempted = true;
+        if (OnlineNeteaseResolver != null)
+        {
+            neHint = "";
+            return OnlineNeteaseResolver(request);
+        }
+        string h;
+        var song = Netease.Resolve(request, out h, ct);
+        neHint = h ?? "";
+        return song;
     }
 
     private static ResolvedSong InvokeQQ(SongRequest request)
@@ -255,13 +279,16 @@ internal static class SongResolvers
         return order;
     }
 
-    private static ResolvedSong ResolveAuto(SongRequest request)
+    private static ResolvedSong ResolveAuto(SongRequest request, CancellationToken ct, ref string neHint, ref bool neAttempted)
     {
         var order = AutoOrder(Netease.IsUsable, QQMusic.Available);
 
         foreach (var source in order)
         {
-            var song = source == SongSource.QQ ? InvokeQQ(request) : InvokeNetease(request);
+            if (ct.IsCancellationRequested) return null;
+            var song = source == SongSource.QQ
+                ? InvokeQQ(request)
+                : InvokeNeteaseTracked(request, ct, ref neHint, ref neAttempted);
             if (song == null) continue;
 
             // 不原地改写 request.Source，保持原始 Auto 意图与 DedupeKey 不漂移
@@ -282,15 +309,26 @@ internal static class SongResolvers
         bool qqClientLoggedIn,
         bool qqAvailable,
         int localMode,
-        string neteaseFailureHint = null)
+        string neteaseFailureHint = null,
+        bool neteaseAttempted = true)
     {
         if (request == null) return "没有点歌请求";
 
         if (request.Source == SongSource.Local)
             return "本地曲库未找到匹配歌曲（或文件已移动/删除）";
 
-        if (localMode == 2 && !request.IsVideo && request.Source != SongSource.Bilibili)
+        if (request.Source == SongSource.Bilibili || request.IsVideo)
+            return "B 站视频取不到流（可能视频不存在、需要登录、受地区限制或网络异常）";
+
+        if (localMode == 2)
             return "当前为「仅用本地曲库」模式，本地未找到匹配歌曲";
+
+        // 仅本次确实调用过网易且请求与网易相关时才采用网易 hint（QQ/B站/Auto+IsId QQ songmid 绝不串入网易原因）
+        var isNeRelevant = request.Source == SongSource.Netease ||
+                           (request.Source == SongSource.Auto &&
+                            !(request.IsId && SongRequestParser.IsQqSongMidToken((request.Query ?? "").Trim())));
+        if (isNeRelevant && neteaseAttempted && !string.IsNullOrWhiteSpace(neteaseFailureHint))
+            return neteaseFailureHint;
 
         if (request.Source == SongSource.Auto)
         {
@@ -308,26 +346,21 @@ internal static class SongResolvers
                     ? "网易云登录已失效，QQ 音乐也没取到这首（可能没版权）"
                     : "网易云登录已失效，QQ 音乐未登录；请重新登录任一平台";
             }
-
-            if (neteaseUsable && !qqAvailable && !string.IsNullOrWhiteSpace(neteaseFailureHint))
-                return neteaseFailureHint;
         }
 
-        if (request.Source == SongSource.QQ && !qqLoggedIn && !qqAvailable)
+        if (request.Source == SongSource.QQ)
         {
-            return qqClientLoggedIn
-                ? "QQ 客户端会话读取失败或已过期，去「曲源（登录）→ QQ 音乐：登录」扫码一次"
-                : "QQ 音乐没在应用内登录，去「曲源（登录）→ QQ 音乐：登录」扫码一次";
+            if (!qqLoggedIn && !qqAvailable)
+            {
+                return qqClientLoggedIn
+                    ? "QQ 客户端会话读取失败或已过期，去「曲源（登录）→ QQ 音乐：登录」扫码一次"
+                    : "QQ 音乐没在应用内登录，去「曲源（登录）→ QQ 音乐：登录」扫码一次";
+            }
+            return "QQ 音乐未取到这首（可能无版权、需要 VIP 或直链失效）";
         }
 
         if (request.Source == SongSource.Netease)
         {
-            if (!string.IsNullOrWhiteSpace(neteaseFailureHint) &&
-                (neteaseUsable || neteaseFailureHint.IndexOf("数字专辑", StringComparison.Ordinal) >= 0 ||
-                 neteaseFailureHint.IndexOf("-460", StringComparison.Ordinal) >= 0))
-            {
-                return neteaseFailureHint;
-            }
             if (!neteaseUsable)
             {
                 return neteaseLoggedIn
@@ -335,9 +368,6 @@ internal static class SongResolvers
                     : "网易云是游客身份，这首没有免费版权";
             }
         }
-
-        if (!string.IsNullOrWhiteSpace(neteaseFailureHint))
-            return "没版权 / 需要登录 / 取不到直链（" + neteaseFailureHint + "）";
 
         return "没版权 / 需要登录 / 取不到直链";
     }

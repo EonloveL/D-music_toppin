@@ -96,6 +96,39 @@ namespace MusicToppin.Tests
                           QQMusic.ParseSongDetail("{\"data\":[{\"songname\":\"无mid\"}]}") == null &&
                           QQMusic.ParseSongDetail("坏JSON") == null,
                 "单曲详情：空/缺 mid/坏 JSON 返回 null");
+
+
+            // RB-M-2 / RC-L1：反查详情失败时无 HintTitle 的普通 IsId 点歌绝不盲取 Vkey（空歌名绕过黑名单/时长上限），且有测试覆盖 LookupByIdOverride
+            var prevOverride = QQMusic.LookupByIdOverride;
+            try
+            {
+                QQMusic.LookupByIdOverride = token => null;
+                TestRun.Check(QQMusic.Resolve(new SongRequest { Source = SongSource.QQ, IsId = true, Query = "0039MnYb0qxYhV" }) == null &&
+                              QQMusic.Resolve(new SongRequest { Source = SongSource.QQ, IsId = true, Query = "102065756" }) == null &&
+                              QQMusic.Resolve(new SongRequest { Source = SongSource.QQ, IsId = true, Query = "0039MnYb0qxYhV", HintTitle = "" }) == null,
+                    "QQ IsId 反查失败: songmid 无 HintTitle 不盲取流直接返回 null（防绕过黑名单与时长上限）");
+
+                QQMusic.LookupByIdOverride = token =>
+                    new QQMusic.Candidate { Mid = token, Name = "", Duration = TimeSpan.Zero };
+                TestRun.Check(QQMusic.LookupCandidate("0039MnYb0qxYhV") != null &&
+                              QQMusic.LookupCandidate("0039MnYb0qxYhV").Mid == "0039MnYb0qxYhV",
+                    "QQ LookupCandidate: LookupByIdOverride 测试钩子正确接管并传入 Trim 后 token");
+
+                QQMusic.LookupByIdOverride = null;
+                TestRun.Check(QQMusic.LookupCandidate("a!b") == null &&
+                              QQMusic.LookupCandidate("中文mid!") == null &&
+                              QQMusic.LookupCandidate("x-y") == null &&
+                              QQMusic.LookupCandidate("mid\"inject") == null,
+                    "QQ LookupCandidate: 非 ASCII 字母数字字符在发请求前被白名单纯本地拦截");
+            }
+            finally
+            {
+                QQMusic.LookupByIdOverride = prevOverride;
+            }
+            TestRun.Check(QQMusic.ParseSongDetail("{}") == null &&
+                          QQMusic.ParseSongDetail("{\"data\":[{\"songname\":\"无mid\"}]}") == null &&
+                          QQMusic.ParseSongDetail("坏JSON") == null,
+                "单曲详情：空/缺 mid/坏 JSON 返回 null");
         }
     }
 }

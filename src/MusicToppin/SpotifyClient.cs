@@ -184,13 +184,20 @@ internal sealed class SpotifyClient
         return status;
     }
 
+    // 域名前排除字母数字与点（防子串/伪域名），ID 后要求非字母数字边界（天然兼容中英文句读/括号/空白/参数符）
     private static readonly Regex SpotifyUrlPattern = new Regex(
-        @"(?:^|https?://)open\.spotify\.com/(?:intl-[a-z0-9-]+/)?track/([0-9A-Za-z]{22})(?:$|[/?#\s])",
+        @"(?<![a-zA-Z0-9.])open\.spotify\.com/(?:intl-[a-z0-9-]+/)?track/([0-9A-Za-z]{22})(?=$|[^0-9A-Za-z])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex SpotifyUriPattern = new Regex(
-        @"(?:^|\s)spotify:track:([0-9A-Za-z]{22})(?:$|\s)",
+        @"(?:^|[\s(（\[【])spotify:track:([0-9A-Za-z]{22})(?=$|[^0-9A-Za-z])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly string[] SpotifyPrefixes =
+    {
+        "点歌 spotify ", "点歌 spotify：", "点歌 spotify:", "点歌 sp ", "点歌 sp：", "点歌 sp:",
+        "spotify ", "sp "
+    };
 
     private static readonly Regex ExplicitIdPattern = new Regex(
         @"^id[:：]\s*([0-9A-Za-z]+)$",
@@ -200,7 +207,7 @@ internal sealed class SpotifyClient
     {
         trackId = "";
         if (string.IsNullOrWhiteSpace(input)) return false;
-        var s = input.Trim();
+        var s = input.Trim().TrimEnd('.', ',', '!', '?', '。', '，', '！', '？', '、');
 
         var urlMatch = SpotifyUrlPattern.Match(s);
         if (urlMatch.Success)
@@ -372,11 +379,77 @@ internal sealed class SpotifyClient
         var result = await RequestAsync(HttpMethod.Get, url, null).ConfigureAwait(false);
         if (result.Status != 200)
         {
-            track.Error = SpotifyError(result.Body, result.Status);
+            track.Error = DescribeTrackStatusError(result.Status, result.Body);
             return track;
         }
 
         return ParseTrackResponse(result.Body);
+    }
+
+    internal static string DescribeTrackStatusError(int status, string body)
+    {
+        if (status == 404) return "Spotify 未找到该曲目（Track ID 可能不存在或已下架）";
+        if (status == 429) return "Spotify 请求过快，请稍后再试";
+        if (status == 0) return "Spotify 网络请求失败，请检查网络连接后重试";
+        return SpotifyError(body, status);
+    }
+
+    /// <summary>
+    /// 解析 Spotify 点歌输入（sp / spotify 前缀、点歌后贴 Spotify URL/URI、自定义触发词贴链接）。
+    /// 放在本类（已被 run-tests.ps1 编译）以便纯函数离线单测直接覆盖。
+    /// </summary>
+    internal static bool TryParseSpotifyQuery(string text, out string query)
+    {
+        query = "";
+        var value = (text ?? "").Trim();
+        if (value.Length == 0) return false;
+
+        foreach (var prefix in SpotifyPrefixes)
+        {
+            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var candidate = value.Substring(prefix.Length).Trim();
+            if (candidate.Length == 0) return false;
+            query = NormalizeSpotifyUriPrefix(candidate);
+            return true;
+        }
+
+        // 支持不带 sp 前缀直接「点歌 https://open.spotify.com/track/<id>」或「点歌 spotify:track:<id>」（含繁体點歌与自定义触发词/别名）
+        var active = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
+        var triggers = active.GetActiveTriggers();
+        for (var i = 0; i < triggers.Count; i++)
+        {
+            var trigger = triggers[i];
+            if (!value.StartsWith(trigger, StringComparison.OrdinalIgnoreCase)) continue;
+            if (value.Length <= trigger.Length) continue;
+            var rest = value.Substring(trigger.Length).TrimStart(' ', '\t', '\u3000', ':', '：', ',', '，');
+            if (rest.Length == 0) continue;
+            if ((rest.IndexOf("open.spotify.com/", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                 rest.IndexOf("/track/", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                rest.IndexOf("spotify:track:", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                string ignored;
+                if (TryExtractTrackId(rest, out ignored))
+                {
+                    query = rest;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // 「点歌 spotify:track:<id>」会被「点歌 spotify:」前缀先剥掉 spotify: 剩 track:<id>，此处仅对合法 Track ID 精确回拼 URI
+    private static string NormalizeSpotifyUriPrefix(string candidate)
+    {
+        if (candidate.StartsWith("track:", StringComparison.OrdinalIgnoreCase) ||
+            candidate.StartsWith("track：", StringComparison.OrdinalIgnoreCase))
+        {
+            var trackPart = "spotify:track:" + candidate.Substring(6).Trim();
+            string trackId;
+            if (TryExtractTrackId(trackPart, out trackId))
+                return "spotify:track:" + trackId;
+        }
+        return candidate;
     }
 
     public async Task<SpotifyTrack> SearchTrackAsync(string query)
