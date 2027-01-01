@@ -41,6 +41,8 @@ namespace MusicToppin.Tests
             var prevQqRes = SongResolvers.OnlineQQResolver;
             var prevNeSearch = SongResolvers.OnlineNeteaseSearcher;
             var prevQqSearch = SongResolvers.OnlineQQSearcher;
+            var prevNeLookup = SongResolvers.NeteaseLookupCandidate;
+            var prevQqLookup = SongResolvers.QQLookupCandidate;
             var prevLib = SongResolvers.LocalLibrary;
             var prevUrl = SongResolvers.LocalUrlProvider;
             var prevLocalMode = SongResolvers.LocalMode;
@@ -144,6 +146,40 @@ namespace MusicToppin.Tests
                 TestRun.Check(idRes != null && qqCalledForId == 0 && neCalledForId == 1,
                     "Auto + IsId 网易数字 ID 绝不调用 QQ 解析器");
 
+                // 6b) Auto + IsId QQ songmid 走 QQ，不走网易
+                qqCalledForId = 0; neCalledForId = 0;
+                var qqMidReq = new SongRequest { Source = SongSource.Auto, IsId = true, Query = "0039MnYb0qxYhV" };
+                var qqMidRes = SongResolvers.Resolve(qqMidReq);
+                TestRun.Check(qqMidRes != null && qqCalledForId == 1 && neCalledForId == 0,
+                    "Auto + IsId QQ songmid 走 QQ 解析器");
+
+                // 6c) Preview 支持 QQ songmid / 数字 songid 反查详情
+                SongResolvers.QQLookupCandidate = token => token == "0039MnYb0qxYhV" || token == "102065756"
+                    ? new QQMusic.Candidate { Mid = "0039MnYb0qxYhV", Name = "晴天", Artist = "周杰伦", Duration = TimeSpan.FromSeconds(269) }
+                    : null;
+                var pvQqMid = SongResolvers.Preview(new SongRequest { Source = SongSource.QQ, IsId = true, Query = "0039MnYb0qxYhV" });
+                var pvQqNum = SongResolvers.Preview(new SongRequest { Source = SongSource.QQ, IsId = true, Query = "102065756" });
+                TestRun.Check(pvQqMid != null && pvQqMid.SourceLabel == "QQ音乐" && pvQqMid.Title == "晴天" && pvQqMid.TrackId == "0039MnYb0qxYhV" &&
+                              pvQqNum != null && pvQqNum.SourceLabel == "QQ音乐" && pvQqNum.Title == "晴天" && pvQqNum.TrackId == "0039MnYb0qxYhV",
+                    "Preview 支持 QQ songmid 与数字 songid 反查详情并返回真实 songmid");
+
+                // 6d) Preview 跨平台重排回退：网易只返回错误歌手翻唱，QQ 返回原唱 -> Auto 选中 QQ 原唱
+                Netease.Cookie = "MUSIC_U=valid";
+                Netease.LoginValid = true;
+                SongResolvers.OnlineNeteaseSearcher = _ => new List<Netease.Candidate>
+                {
+                    new Netease.Candidate { Id = 11, Name = "晴天 (翻唱)", Artist = "小红" }
+                };
+                SongResolvers.OnlineQQSearcher = _ => new List<QQMusic.Candidate>
+                {
+                    new QQMusic.Candidate { Mid = "0039MnYb0qxYhV", Name = "晴天", Artist = "周杰伦" }
+                };
+                var pvFallback = SongResolvers.Preview(new SongRequest { Source = SongSource.Auto, Query = "晴天 - 周杰伦" });
+                TestRun.Check(pvFallback != null && pvFallback.SourceLabel == "QQ音乐" && pvFallback.Artist == "周杰伦",
+                    "Preview 网易仅返回错误歌手时经重排过滤自动回退 QQ 原唱");
+                Netease.Cookie = "";
+                Netease.LoginValid = null;
+
                 // 7) 显式 Source=QQ 失败默认不跨网易
                 SongResolvers.OnlineQQResolver = _ => null;
                 SongResolvers.OnlineNeteaseResolver = _ => neSong;
@@ -189,6 +225,8 @@ namespace MusicToppin.Tests
                 SongResolvers.OnlineQQResolver = prevQqRes;
                 SongResolvers.OnlineNeteaseSearcher = prevNeSearch;
                 SongResolvers.OnlineQQSearcher = prevQqSearch;
+                SongResolvers.NeteaseLookupCandidate = prevNeLookup;
+                SongResolvers.QQLookupCandidate = prevQqLookup;
                 SongResolvers.LocalLibrary = prevLib;
                 SongResolvers.LocalUrlProvider = prevUrl;
                 SongResolvers.LocalMode = prevLocalMode;

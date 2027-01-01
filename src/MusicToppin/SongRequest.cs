@@ -303,7 +303,14 @@ internal static class SongRequestParser
 {
     private static readonly Regex BvPattern = new Regex(@"^bv[0-9a-z]{10}$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex ShortLinkPattern = new Regex(@"^(?:https?://)?b23\.tv/\S+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex IdPattern = new Regex(@"^id[:：](\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex IdPattern = new Regex(@"^id[:：]\s*([0-9a-zA-Z]+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex QqMidExplicitPattern = new Regex(@"^(?:songmid|mid)[:：]\s*([0-9a-zA-Z]+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NeteaseUrlPattern = new Regex(
+        @"(?:^|https?://)(?:y\.)?music\.163\.com/(?:#/)?(?:m/)?song(?:(?:\?[^#\s]*&|\?)id=|/)(\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex QqUrlPattern = new Regex(
+        @"(?:^|https?://)(?:[a-z0-9-]+\.)?y\.qq\.com/(?:n/(?:ryqq/songDetail|yqq/song)/([0-9a-zA-Z]+)(?:_num)?(?:\.html)?|[^\s]*[?&](?:songmid|songid)=([0-9a-zA-Z]+))",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly char[] Separators = { ' ', '\t', '\u3000' };
 
     public static RequestCommandConfig ActiveCommands { get; set; } = RequestCommandConfig.Default;
@@ -428,23 +435,159 @@ internal static class SongRequestParser
             return true;
         }
 
-        // id:123456
+        // 网易云 / QQ 音乐歌曲链接直接提取平台与精确 ID（必须在长度截断前解析，兼容带长分享参数的链接）
+        string urlId;
+        SongSource urlSource;
+        if (TryExtractPlatformSongUrl(query, out urlSource, out urlId) ||
+            TryExtractPlatformSongUrl(rest, out urlSource, out urlId))
+        {
+            request = Build(raw, urlSource, urlId, requester, uid, isId: true, isVideo: false);
+            return true;
+        }
+
+        // mid:xxx / songmid:xxx 显式 QQ songmid（兼容带/不带 qq 前缀）
+        var midMatch = QqMidExplicitPattern.Match(query);
+        if (midMatch.Success)
+        {
+            if (source == SongSource.Netease || source == SongSource.Local || source == SongSource.AppleMusic) return false;
+            var midToken = midMatch.Groups[1].Value;
+            if (!IsQqSongMidToken(midToken) && !IsPositiveNumericId(midToken)) return false;
+            var normalizedMid = IsPositiveNumericId(midToken) ? TrimLeadingZeros(midToken) : midToken;
+            request = Build(raw, SongSource.QQ, normalizedMid, requester, uid, isId: true, isVideo: false);
+            return true;
+        }
+
+        // id:123456（网易云数字 ID，或在 qq 前缀下识别 QQ songmid / 数字 songid）
         var idMatch = IdPattern.Match(query);
         if (idMatch.Success)
         {
-            source = source == SongSource.Auto ? SongSource.Netease : source;
-            query = idMatch.Groups[1].Value;
+            var token = idMatch.Groups[1].Value;
+            if (source == SongSource.QQ)
+            {
+                if (!IsQqSongMidToken(token) && !IsPositiveNumericId(token)) return false;
+                query = IsPositiveNumericId(token) ? TrimLeadingZeros(token) : token;
+                isId = true;
+            }
+            else if (source == SongSource.Auto && IsQqSongMidToken(token))
+            {
+                source = SongSource.QQ;
+                query = token;
+                isId = true;
+            }
+            else
+            {
+                if (!IsPositiveNumericId(token)) return false;
+                source = source == SongSource.Auto ? SongSource.Netease : source;
+                query = TrimLeadingZeros(token);
+                isId = true;
+            }
+        }
+        else if (source == SongSource.Netease && IsBareNumericSongId(query))
+        {
+            // 显式指定网易云前缀 + >=5 位纯数字（如「wy 186016」），避免误伤 1984 / 520 等短数字歌名
+            query = TrimLeadingZeros(query);
             isId = true;
         }
-
-        // QQ 音乐没有数字 id（songmid 是字符串），别把 999 当歌名搜
-        if (isId && source == SongSource.QQ) return false;
+        else if (source == SongSource.QQ && (IsBareQqSongMidToken(query) || IsBareNumericSongId(query)))
+        {
+            // 显式指定 QQ 前缀 + 标准 songmid 或 >=5 位数字 songid（如「qq 0039MnYb0qxYhV」「qq 102065756」）
+            query = IsPositiveNumericId(query) ? TrimLeadingZeros(query) : query;
+            isId = true;
+        }
 
         if (query.Length == 0) return false;
         if (query.Length > 120) query = query.Substring(0, 120);
 
         request = Build(raw, source, query, requester, uid, isId, isVideo: false);
         return true;
+    }
+
+    internal static bool TryExtractPlatformSongUrl(string text, out SongSource source, out string id)
+    {
+        source = SongSource.Auto;
+        id = "";
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        var ne = NeteaseUrlPattern.Match(text);
+        if (ne.Success && IsPositiveNumericId(ne.Groups[1].Value))
+        {
+            source = SongSource.Netease;
+            id = TrimLeadingZeros(ne.Groups[1].Value);
+            return true;
+        }
+
+        var qq = QqUrlPattern.Match(text);
+        if (qq.Success)
+        {
+            var token = qq.Groups[1].Success ? qq.Groups[1].Value : qq.Groups[2].Value;
+            if (IsQqSongMidToken(token))
+            {
+                source = SongSource.QQ;
+                id = token;
+                return true;
+            }
+            if (IsPositiveNumericId(token))
+            {
+                source = SongSource.QQ;
+                id = TrimLeadingZeros(token);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool IsPositiveNumericId(string s)
+    {
+        if (string.IsNullOrEmpty(s) || s.Length > 18) return false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] < '0' || s[i] > '9') return false;
+        }
+        long n;
+        return long.TryParse(s, out n) && n > 0;
+    }
+
+    private static bool IsBareNumericSongId(string s)
+    {
+        return !string.IsNullOrEmpty(s) && s.Length >= 5 && IsPositiveNumericId(s);
+    }
+
+    internal static bool IsQqSongMidToken(string s)
+    {
+        if (string.IsNullOrEmpty(s) || s.Length < 10 || s.Length > 20) return false;
+        var hasLetter = false;
+        var hasDigit = false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            var isLetter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+            var isDigit = c >= '0' && c <= '9';
+            if (!isLetter && !isDigit) return false;
+            if (isLetter) hasLetter = true;
+            if (isDigit) hasDigit = true;
+        }
+        return hasLetter && hasDigit;
+    }
+
+    private static bool IsBareQqSongMidToken(string s)
+    {
+        if (!IsQqSongMidToken(s)) return false;
+        var letters = 0;
+        var digits = 0;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (c >= '0' && c <= '9') digits++;
+            else letters++;
+        }
+        return letters >= 2 && digits >= 2;
+    }
+
+    private static string TrimLeadingZeros(string digits)
+    {
+        var trimmed = (digits ?? "").TrimStart('0');
+        return trimmed.Length > 0 ? trimmed : "0";
     }
 
     /// <summary>「点歌」后面直接跟平台前缀（少了空格）也认：点歌qq 起风了。</summary>

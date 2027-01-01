@@ -29,7 +29,10 @@ internal static class QQMusic
     /// <summary>登录后的 QQ 号（vkey 接口要用，不带 o0 前缀）。</summary>
     public static string Uin = "";
 
-    private const int MaxCandidates = 3;
+    private const int MaxCandidates = 5;
+
+    // 仅供离线单元测试注入模拟单曲详情查询，生产环境为 null
+    internal static Func<string, Candidate> LookupByIdOverride = null;
 
     internal sealed class Candidate
     {
@@ -61,16 +64,30 @@ internal static class QQMusic
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Query)) return null;
 
-        // 断点恢复默认歌单时用 songmid 直接取流（普通点歌解析不会进入这里）
+        // 精确 ID 点歌（支持 songmid 与数字 songid）或断点恢复默认歌单
         if (request.IsId)
         {
-            return ResolveByMid(request.Query.Trim(), request.HintTitle, request.HintArtist, TimeSpan.Zero);
+            var rawId = request.Query.Trim();
+            var detail = LookupCandidate(rawId);
+            if (detail != null && !string.IsNullOrWhiteSpace(detail.Mid))
+            {
+                return ResolveByMid(
+                    detail.Mid,
+                    !string.IsNullOrWhiteSpace(detail.Name) ? detail.Name : request.HintTitle,
+                    !string.IsNullOrWhiteSpace(detail.Artist) ? detail.Artist : request.HintArtist,
+                    detail.Duration,
+                    detail.AlbumMid);
+            }
+            // 数字 songid 无法直接交给 Vkey，必须反查到 songmid 才能取流
+            if (SongRequestParser.IsPositiveNumericId(rawId)) return null;
+            return ResolveByMid(rawId, request.HintTitle, request.HintArtist, TimeSpan.Zero);
         }
 
-        var candidates = Search(request.Query.Trim());
+        var rawQuery = request.Query.Trim();
+        var candidates = SongMatchRanker.Rank(rawQuery, Search(rawQuery), c => c.Name, c => c.Artist);
         if (candidates.Count == 0)
         {
-            Logger.Write("qq: no candidate for " + request.Query);
+            Logger.Write("qq: no matched candidate for " + request.Query);
             return null;
         }
 
@@ -249,10 +266,121 @@ internal static class QQMusic
         catch (Exception ex) { Logger.Write("qq search: " + ex.Message); return new List<Candidate>(); }
     }
 
+    /// <summary>按 songmid 或数字 songid 反查 QQ 单曲详情（歌名/歌手/时长/封面/songmid）。</summary>
+    internal static Candidate LookupCandidate(string idOrMid)
+    {
+        if (string.IsNullOrWhiteSpace(idOrMid)) return null;
+        var token = idOrMid.Trim();
+        if (LookupByIdOverride != null) return LookupByIdOverride(token);
+
+        try
+        {
+            var uin = string.IsNullOrWhiteSpace(Uin) ? "0" : Uin;
+            if (SongRequestParser.IsPositiveNumericId(token))
+            {
+                var body =
+                    "{\"req_0\":{\"module\":\"music.pf_song_detail_svr\",\"method\":\"get_song_detail_yqq\"," +
+                    "\"param\":{\"song_id\":" + token + ",\"song_type\":0}}," +
+                    "\"comm\":{\"uin\":\"" + uin + "\",\"format\":\"json\",\"ct\":24,\"cv\":0}}";
+                var parsed = ParseSongDetail(Post("https://u.y.qq.com/cgi-bin/musicu.fcg", body));
+                if (parsed != null) return parsed;
+                return ParseSongDetail(Get("https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songid=" +
+                                           Uri.EscapeDataString(token) + "&format=json"));
+            }
+
+            // 仅允许纯 ASCII 字母数字拼接进 JSON 请求体
+            if (!IsAsciiAlphaNumeric(token)) return null;
+            var midBody =
+                "{\"req_0\":{\"module\":\"music.pf_song_detail_svr\",\"method\":\"get_song_detail_yqq\"," +
+                "\"param\":{\"song_mid\":\"" + token + "\",\"song_type\":0}}," +
+                "\"comm\":{\"uin\":\"" + uin + "\",\"format\":\"json\",\"ct\":24,\"cv\":0}}";
+            var midParsed = ParseSongDetail(Post("https://u.y.qq.com/cgi-bin/musicu.fcg", midBody));
+            if (midParsed != null) return midParsed;
+            return ParseSongDetail(Get("https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songmid=" +
+                                       Uri.EscapeDataString(token) + "&format=json"));
+        }
+        catch (Exception ex)
+        {
+            Logger.Write("qq lookup: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static bool IsAsciiAlphaNumeric(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>解析 QQ 单曲详情 JSON（兼容 musicu.fcg track_info 与 fcg_play_single_song data[0]）。</summary>
+    public static Candidate ParseSongDetail(string json)
+    {
+        var root = SafeParse(json);
+        if (root == null) return null;
+
+        JsonValue item = null;
+        var req0 = root["req_0"];
+        var reqData = req0 != null ? req0["data"] : null;
+        if (reqData != null && reqData["track_info"] != null)
+        {
+            item = reqData["track_info"];
+        }
+        else
+        {
+            var data = root["data"];
+            if (data != null && data.Kind == JsonKind.Array && data.Count > 0)
+                item = data[0];
+        }
+        if (item == null) return null;
+
+        var mid = item["mid"] != null ? (item["mid"].AsString ?? "") : "";
+        if (string.IsNullOrWhiteSpace(mid) && item["songmid"] != null)
+            mid = item["songmid"].AsString ?? "";
+        if (string.IsNullOrWhiteSpace(mid)) return null;
+
+        var name = item["name"] != null ? (item["name"].AsString ?? "") : "";
+        if (name.Length == 0 && item["songname"] != null) name = item["songname"].AsString ?? "";
+        if (name.Length == 0 && item["title"] != null) name = item["title"].AsString ?? "";
+
+        var interval = item["interval"] != null ? item["interval"].AsLong : 0;
+
+        var names = new List<string>();
+        var artists = item["singer"];
+        if (artists != null && artists.Kind == JsonKind.Array)
+        {
+            foreach (var singer in artists.Items)
+            {
+                var value = singer != null && singer["name"] != null ? singer["name"].AsString : null;
+                if (!string.IsNullOrWhiteSpace(value)) names.Add(value);
+                if (names.Count >= 2) break;
+            }
+        }
+
+        var albumMid = "";
+        if (item["album"] != null && item["album"]["mid"] != null)
+            albumMid = item["album"]["mid"].AsString ?? "";
+        else if (item["albummid"] != null && !string.IsNullOrWhiteSpace(item["albummid"].AsString))
+            albumMid = item["albummid"].AsString;
+
+        return new Candidate
+        {
+            Mid = mid.Trim(),
+            Name = name,
+            Artist = string.Join(" / ", names),
+            Duration = interval > 0 ? TimeSpan.FromSeconds(interval) : TimeSpan.Zero,
+            AlbumMid = albumMid
+        };
+    }
+
     private static List<Candidate> Search(string keyword)
     {
         var url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&inCharset=utf8&outCharset=utf-8" +
-                  "&cr=1&g_tk=5381&t=0&aggr=1&lossless=0&flag_qc=0&p=1&n=10&w=" +
+                  "&cr=1&g_tk=5381&t=0&aggr=1&lossless=0&flag_qc=0&p=1&n=15&w=" +
                   Uri.EscapeDataString(keyword);
 
         return ParseSearch(Get(url));

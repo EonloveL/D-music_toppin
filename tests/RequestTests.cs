@@ -44,7 +44,78 @@ namespace MusicToppin.Tests
             request = Parse("点歌 id:123456");
             TestRun.Check(request != null && request.IsId && request.Source == SongSource.Netease && request.Query == "123456", "id 点歌");
 
-            TestRun.Check(Parse("点歌 qq id:999") == null, "qq 不支持数字 id（songmid 是字符串）");
+            request = Parse("点歌 qq id:999");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "999", "qq 数字 songid 点歌");
+
+            request = Parse("点歌 qq id:0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "点歌 qq id:songmid");
+
+            request = Parse("qq id:0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "qq id:songmid 直接开头");
+
+            request = Parse("点歌 qq id:102065756");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "102065756", "点歌 qq id:长数字songid");
+
+            request = Parse("qq id:102065756");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "102065756", "qq id:长数字songid 直接开头");
+
+            request = Parse("点歌 mid:0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "点歌 mid:songmid");
+
+            request = Parse("qq mid:0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "qq mid:songmid");
+
+            request = Parse("点歌 songmid:0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "点歌 songmid:songmid");
+
+            request = Parse("点歌 id:0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "点歌 id:songmid 自动识别为 QQ");
+
+            // 省略 id: 的平台简写
+            request = Parse("wy 186016");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.Netease && request.Query == "186016", "wy 纯长数字简写为网易云 ID");
+
+            request = Parse("qq 0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "qq 标准 songmid 简写");
+
+            request = Parse("qq 102065756");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "102065756", "qq 纯长数字简写为 QQ songid");
+
+            // 防止短数字歌名或纯英文词误判为 ID
+            request = Parse("wy 520");
+            TestRun.Check(request != null && !request.IsId && request.Source == SongSource.Netease, "wy 520 保留为关键词搜索");
+            request = Parse("qq 1984");
+            TestRun.Check(request != null && !request.IsId && request.Source == SongSource.QQ, "qq 1984 保留为关键词搜索");
+            request = Parse("点歌 186016");
+            TestRun.Check(request != null && !request.IsId && request.Source == SongSource.Auto, "无平台前缀的纯数字不误判为 ID");
+            request = Parse("qq HelloWorld");
+            TestRun.Check(request != null && !request.IsId && request.Source == SongSource.QQ, "qq 纯英文歌名不误判为 songmid");
+
+            // 非法 ID 明确拒绝
+            TestRun.Check(Parse("点歌 qq id:abc") == null, "非法 qq id:abc 拒绝");
+            TestRun.Check(Parse("点歌 wy id:abc") == null, "非法 wy id:abc 拒绝");
+            TestRun.Check(Parse("点歌 id:0") == null, "非法 id:0 拒绝");
+            TestRun.Check(Parse("点歌 wy mid:0039MnYb0qxYhV") == null, "网易前缀不接受 mid:");
+
+            // 网易云 / QQ 音乐完整歌曲链接（含超长分享参数）
+            request = Parse("点歌 https://music.163.com/#/song?id=186016");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.Netease && request.Query == "186016", "网易云桌面端歌曲链接");
+
+            var longShareUrl = "点歌 https://y.music.163.com/m/song?id=1330348068&userid=1234567890&dlt=0846&app_version=9.0.10&utm_source=copy&extra=abcdefghijklmnopqrstuvwxyz0123456789";
+            request = Parse(longShareUrl);
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.Netease && request.Query == "1330348068", "网易云超长移动端分享链接");
+
+            request = Parse("点歌 https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "QQ 音乐 songDetail mid 链接");
+
+            request = Parse("点歌 https://y.qq.com/n/ryqq/songDetail/102065756");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "102065756", "QQ 音乐 songDetail 数字 songid 链接");
+
+            request = Parse("点歌 https://i.y.qq.com/v8/playsong.html?songmid=0039MnYb0qxYhV&ADTAG=myqq");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "0039MnYb0qxYhV", "QQ 音乐移动端 songmid 参数链接");
+
+            request = Parse("点歌 https://y.qq.com/n/yqq/song/102065756_num.html");
+            TestRun.Check(request != null && request.IsId && request.Source == SongSource.QQ && request.Query == "102065756", "QQ 音乐旧版 _num.html 链接");
 
             request = Parse("点歌 https://b23.tv/abcd");
             TestRun.Check(request != null && request.IsVideo && request.Source == SongSource.Bilibili, "b23 短链");
@@ -123,6 +194,12 @@ namespace MusicToppin.Tests
             moveQueue.Enqueue(Parse("点歌 群青", "观众B", 3002));
             moveQueue.Enqueue(Parse("点歌 Lemon", "观众C", 3003));
             TestRun.Check(moveQueue.Move(1, 0), "队列第二首上移一位");
+
+            // 跨平台相同数字 ID 不应误判为重复点歌
+            var crossPlatQ = new RequestQueue { MaxSize = 5, UserCooldown = TimeSpan.Zero, SongCooldown = TimeSpan.FromMinutes(5) };
+            var wyIdRes = crossPlatQ.Enqueue(Parse("wy id:102065756", "观众A", 4001));
+            var qqIdRes = crossPlatQ.Enqueue(Parse("qq id:102065756", "观众B", 4002));
+            TestRun.Check(wyIdRes.Accepted && qqIdRes.Accepted, "跨平台同数值 ID（wy id:102065756 与 qq id:102065756）互不去重碰撞");
             TestRun.Check(moveQueue.Items[0].Request.Query == "群青", "上移后排第一");
             TestRun.Check(moveQueue.Items[1].Request.Query == "起风了", "上移后排第二");
             TestRun.Check(moveQueue.Move(0, 0), "原地移动视为成功");

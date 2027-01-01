@@ -58,7 +58,7 @@ internal static class Netease
         get { return IsLoggedIn && LoginValid != false; }
     }
 
-    private const int MaxCandidates = 3;
+    private const int MaxCandidates = 5;
 
     private static string CookieHeader()
     {
@@ -130,7 +130,8 @@ internal static class Netease
         }
         else
         {
-            candidates.AddRange(Search(request.Query.Trim()));
+            var rawQuery = request.Query.Trim();
+            candidates.AddRange(SongMatchRanker.Rank(rawQuery, Search(rawQuery), c => c.Name, c => c.Artist));
         }
 
         if (candidates.Count == 0)
@@ -265,7 +266,7 @@ internal static class Netease
 
     private static List<Candidate> Search(string keyword)
     {
-        var json = Get("https://music.163.com/api/search/get/web?type=1&limit=5&offset=0&s=" +
+        var json = Get("https://music.163.com/api/search/get/web?type=1&limit=15&offset=0&s=" +
                        Uri.EscapeDataString(keyword));
         return ParseSearch(json);
     }

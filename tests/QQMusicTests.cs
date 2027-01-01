@@ -72,6 +72,30 @@ namespace MusicToppin.Tests
             TestRun.Check(playlist != null && playlist.Tracks[1].Artist == "YOASOBI", "歌单：歌手");
             TestRun.Check(QQMusic.ParsePlaylist("{\"cdlist\":[{\"songlist\":[]}]}", "1") == null, "歌单：空");
             TestRun.Check(QQMusic.ParsePlaylist(null, "1") == null, "歌单：null");
+
+            var detailMusicu =
+                "{\"code\":0,\"req_0\":{\"code\":0,\"data\":{\"track_info\":{" +
+                "\"mid\":\"0039MnYb0qxYhV\",\"name\":\"晴天\",\"interval\":269," +
+                "\"singer\":[{\"name\":\"周杰伦\"}],\"album\":{\"mid\":\"000MkMni19ClKG\"}}}}}";
+            var d1 = QQMusic.ParseSongDetail(detailMusicu);
+            TestRun.Check(d1 != null && d1.Mid == "0039MnYb0qxYhV" && d1.Name == "晴天" &&
+                          d1.Artist == "周杰伦" && Math.Abs(d1.Duration.TotalSeconds - 269) < 0.01 &&
+                          d1.AlbumMid == "000MkMni19ClKG",
+                "单曲详情：musicu.fcg track_info 解析正确");
+
+            var detailSingle =
+                "{\"code\":0,\"data\":[{\"songmid\":\"002w57E00BGzXn\",\"songname\":\"群青\",\"interval\":248," +
+                "\"singer\":[{\"name\":\"YOASOBI\"}],\"albummid\":\"004abcXYZ\"}]}";
+            var d2 = QQMusic.ParseSongDetail(detailSingle);
+            TestRun.Check(d2 != null && d2.Mid == "002w57E00BGzXn" && d2.Name == "群青" &&
+                          d2.Artist == "YOASOBI" && Math.Abs(d2.Duration.TotalSeconds - 248) < 0.01 &&
+                          d2.AlbumMid == "004abcXYZ",
+                "单曲详情：fcg_play_single_song data[0] 解析正确");
+
+            TestRun.Check(QQMusic.ParseSongDetail("{}") == null &&
+                          QQMusic.ParseSongDetail("{\"data\":[{\"songname\":\"无mid\"}]}") == null &&
+                          QQMusic.ParseSongDetail("坏JSON") == null,
+                "单曲详情：空/缺 mid/坏 JSON 返回 null");
         }
     }
 }

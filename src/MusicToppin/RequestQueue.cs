@@ -410,13 +410,17 @@ internal sealed class RequestQueue
                    string.Equals((req.Query ?? "").Trim(), (existing.Request.Query ?? "").Trim(), StringComparison.Ordinal);
         }
 
-        // 精确 ID 请求：与已有 TrackId 或已有 IsId 请求双向匹配
+        // 精确 ID 请求：与已有 TrackId 或已有 IsId 请求双向匹配（区分网易云与 QQ 同数值 ID，防跨平台误去重）
         if (req.IsId)
         {
-            if (!string.IsNullOrEmpty(existing.TrackId) &&
+            var samePlatform = existing.Request == null ||
+                               existing.Request.Source == req.Source ||
+                               req.Source == SongSource.Auto ||
+                               existing.Request.Source == SongSource.Auto;
+            if (samePlatform && !string.IsNullOrEmpty(existing.TrackId) &&
                 string.Equals(req.Query.Trim(), existing.TrackId.Trim(), StringComparison.OrdinalIgnoreCase))
                 return true;
-            if (existing.Request != null && existing.Request.IsId &&
+            if (samePlatform && existing.Request != null && existing.Request.IsId &&
                 string.Equals(normReq, NormalizeSongToken(existing.Request.Query), StringComparison.Ordinal))
                 return true;
         }

@@ -18,6 +18,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
 $sources = @(
     'GlobalUsings.cs',
     'Logger.cs',
+    'SongMatchRanker.cs',
     'SongRequest.cs',
     'RequestQueue.cs',
     'QueueListSnapshot.cs',

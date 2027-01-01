@@ -20,6 +20,7 @@ internal static class SongResolvers
     internal static Func<string, List<Netease.Candidate>> OnlineNeteaseSearcher = null;
     internal static Func<string, List<QQMusic.Candidate>> OnlineQQSearcher = null;
     internal static Func<long, Netease.Candidate> NeteaseLookupCandidate = null;
+    internal static Func<string, QQMusic.Candidate> QQLookupCandidate = null;
 
     public static ResolvedSong Resolve(SongRequest request)
     {
@@ -40,9 +41,11 @@ internal static class SongResolvers
         {
             if (mode == 2) return ResolveLocal(request);
 
-            // 网易数字 id: 即使只登录 QQ 也绝不能交给 QQ songmid 分支
+            // 精确 ID 路由：QQ songmid 走 QQ，数字 ID 走网易云（绝不把网易数字 ID 交给 QQ songmid 分支）
             if (request.IsId)
-                return InvokeNetease(request);
+                return SongRequestParser.IsQqSongMidToken((request.Query ?? "").Trim())
+                    ? InvokeQQ(request)
+                    : InvokeNetease(request);
             if (mode == 1 && hasLocal)
             {
                 var localFirst = ResolveLocal(request);
@@ -150,11 +153,27 @@ internal static class SongResolvers
             if (localPreview != null) return localPreview;
         }
 
-        // 点歌 id:123 是网易云歌曲 ID，不能当关键词搜索（否则会搜出无关歌曲）
+        // 精确 ID 请求：按平台反查单曲详情，不能当关键词搜索（否则会搜出无关歌曲）
         if (request.IsId)
         {
+            var rawId = request.Query.Trim();
+            if (request.Source == SongSource.QQ ||
+                (request.Source == SongSource.Auto && SongRequestParser.IsQqSongMidToken(rawId)))
+            {
+                var qqCandidate = QQLookupCandidate != null ? QQLookupCandidate(rawId) : QQMusic.LookupCandidate(rawId);
+                if (qqCandidate == null || string.IsNullOrWhiteSpace(qqCandidate.Name)) return null;
+                return new ResolvedSong
+                {
+                    Title = qqCandidate.Name,
+                    Artist = qqCandidate.Artist,
+                    SourceLabel = "QQ音乐",
+                    TrackId = !string.IsNullOrWhiteSpace(qqCandidate.Mid) ? qqCandidate.Mid : rawId,
+                    Duration = qqCandidate.Duration
+                };
+            }
+
             long id;
-            if (!long.TryParse(request.Query, out id) || id <= 0) return null;
+            if (!long.TryParse(rawId, out id) || id <= 0) return null;
             var candidate = NeteaseLookupCandidate != null ? NeteaseLookupCandidate(id) : Netease.LookupCandidate(id);
             if (candidate == null || string.IsNullOrWhiteSpace(candidate.Name)) return null;
             return new ResolvedSong
@@ -175,9 +194,10 @@ internal static class SongResolvers
         {
             if (source == SongSource.Netease)
             {
-                var candidates = OnlineNeteaseSearcher != null
+                var rawCandidates = OnlineNeteaseSearcher != null
                     ? (OnlineNeteaseSearcher(request.Query) ?? new List<Netease.Candidate>())
                     : Netease.SearchTracks(request.Query);
+                var candidates = SongMatchRanker.Rank(request.Query, rawCandidates, c => c.Name, c => c.Artist);
                 if (candidates.Count > 0 && !string.IsNullOrWhiteSpace(candidates[0].Name))
                 {
                     return new ResolvedSong
@@ -192,9 +212,10 @@ internal static class SongResolvers
             }
             else if (source == SongSource.QQ)
             {
-                var candidates = OnlineQQSearcher != null
+                var rawCandidates = OnlineQQSearcher != null
                     ? (OnlineQQSearcher(request.Query) ?? new List<QQMusic.Candidate>())
                     : QQMusic.SearchTracks(request.Query);
+                var candidates = SongMatchRanker.Rank(request.Query, rawCandidates, c => c.Name, c => c.Artist);
                 if (candidates.Count > 0 && !string.IsNullOrWhiteSpace(candidates[0].Name))
                 {
                     return new ResolvedSong
