@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace MusicToppin;
@@ -183,7 +184,182 @@ internal sealed class SpotifyClient
         return status;
     }
 
-    public async Task<SpotifyTrack> SearchTrackAsync(string query)
+    private static readonly Regex SpotifyUrlPattern = new Regex(
+        @"(?:^|https?://)open\.spotify\.com/(?:intl-[a-z0-9-]+/)?track/([0-9A-Za-z]{22})(?:$|[/?#\s])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex SpotifyUriPattern = new Regex(
+        @"(?:^|\s)spotify:track:([0-9A-Za-z]{22})(?:$|\s)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex ExplicitIdPattern = new Regex(
+        @"^id[:：]\s*([0-9A-Za-z]+)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    internal static bool TryExtractTrackId(string input, out string trackId)
+    {
+        trackId = "";
+        if (string.IsNullOrWhiteSpace(input)) return false;
+        var s = input.Trim();
+
+        var urlMatch = SpotifyUrlPattern.Match(s);
+        if (urlMatch.Success)
+        {
+            trackId = urlMatch.Groups[1].Value;
+            return true;
+        }
+
+        var uriMatch = SpotifyUriPattern.Match(s);
+        if (uriMatch.Success)
+        {
+            trackId = uriMatch.Groups[1].Value;
+            return true;
+        }
+
+        var idMatch = ExplicitIdPattern.Match(s);
+        if (idMatch.Success)
+        {
+            var token = idMatch.Groups[1].Value;
+            if (IsBase62TrackId22(token))
+            {
+                trackId = token;
+                return true;
+            }
+            return false;
+        }
+
+        // 裸 22 位 Base62 曲目 ID（须同时包含 >=2 字母与 >=2 数字，避免误判纯英文长词）
+        if (IsBareBase62TrackId(s))
+        {
+            trackId = s;
+            return true;
+        }
+
+        return false;
+    }
+
+    internal static bool LooksLikeMalformedExplicitId(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return false;
+        var s = input.Trim();
+        if (!s.StartsWith("id:", StringComparison.OrdinalIgnoreCase) &&
+            !s.StartsWith("id：", StringComparison.OrdinalIgnoreCase))
+            return false;
+        string ignored;
+        return !TryExtractTrackId(s, out ignored);
+    }
+
+    private static bool IsBase62TrackId22(string s)
+    {
+        if (string.IsNullOrEmpty(s) || s.Length != 22) return false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsBareBase62TrackId(string s)
+    {
+        if (!IsBase62TrackId22(s)) return false;
+        var letters = 0;
+        var digits = 0;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (c >= '0' && c <= '9') digits++;
+            else letters++;
+        }
+        return letters >= 2 && digits >= 2;
+    }
+
+    internal static SpotifyTrack ParseTrackObject(JsonValue node)
+    {
+        var track = new SpotifyTrack();
+        if (node == null)
+        {
+            track.Error = "Spotify 返回的歌曲数据为空";
+            return track;
+        }
+
+        track.Name = node["name"] != null ? (node["name"].AsString ?? "") : "";
+        track.Uri = node["uri"] != null ? (node["uri"].AsString ?? "") : "";
+        if (string.IsNullOrWhiteSpace(track.Uri) && node["id"] != null)
+        {
+            var id = node["id"].AsString ?? "";
+            if (IsBase62TrackId22(id)) track.Uri = "spotify:track:" + id;
+        }
+
+        var artists = node["artists"];
+        if (artists != null && artists.Kind == JsonKind.Array)
+        {
+            var names = new List<string>();
+            for (var i = 0; i < artists.Count; i++)
+            {
+                var name = artists[i] != null && artists[i]["name"] != null ? artists[i]["name"].AsString : "";
+                if (!string.IsNullOrEmpty(name)) names.Add(name);
+            }
+            track.Artists = string.Join(", ", names.ToArray());
+        }
+
+        if (string.IsNullOrWhiteSpace(track.Uri)) track.Error = "Spotify 返回的歌曲缺少 URI";
+        return track;
+    }
+
+    internal static SpotifyTrack ParseTrackResponse(string json)
+    {
+        var track = new SpotifyTrack();
+        JsonValue root;
+        try { root = Json.Parse(json); }
+        catch (Exception ex) { track.Error = "Spotify 响应格式异常：" + ex.Message; return track; }
+        if (root == null)
+        {
+            track.Error = "Spotify 响应格式异常：空响应";
+            return track;
+        }
+        return ParseTrackObject(root);
+    }
+
+    internal static SpotifyTrack PickBestSearchTrack(string query, string json)
+    {
+        var track = new SpotifyTrack();
+        JsonValue root;
+        try { root = Json.Parse(json); }
+        catch (Exception ex) { track.Error = "Spotify 响应格式异常：" + ex.Message; return track; }
+
+        var items = root != null && root["tracks"] != null ? root["tracks"]["items"] : null;
+        if (items == null || items.Kind != JsonKind.Array || items.Count == 0)
+        {
+            track.Error = "Spotify 没搜到这首歌";
+            return track;
+        }
+
+        var candidates = new List<SpotifyTrack>(items.Count);
+        for (var i = 0; i < items.Count; i++)
+        {
+            var parsed = ParseTrackObject(items[i]);
+            if (string.IsNullOrEmpty(parsed.Error) && !string.IsNullOrWhiteSpace(parsed.Uri))
+                candidates.Add(parsed);
+        }
+
+        if (candidates.Count == 0)
+        {
+            track.Error = "Spotify 返回的歌曲缺少 URI";
+            return track;
+        }
+
+        var ranked = SongMatchRanker.Rank(query, candidates, t => t.Name, t => t.Artists);
+        if (ranked.Count == 0)
+        {
+            track.Error = "Spotify 未找到匹配该歌手的原曲（可使用曲目 ID 点歌）";
+            return track;
+        }
+        return ranked[0];
+    }
+
+    public async Task<SpotifyTrack> GetTrackByIdAsync(string trackId)
     {
         var track = new SpotifyTrack();
         if (!await EnsureTokenAsync().ConfigureAwait(false))
@@ -192,7 +368,7 @@ internal sealed class SpotifyClient
             return track;
         }
 
-        var url = "https://api.spotify.com/v1/search?type=track&limit=1&q=" + Uri.EscapeDataString(query ?? "");
+        var url = "https://api.spotify.com/v1/tracks/" + Uri.EscapeDataString(trackId ?? "");
         var result = await RequestAsync(HttpMethod.Get, url, null).ConfigureAwait(false);
         if (result.Status != 200)
         {
@@ -200,32 +376,34 @@ internal sealed class SpotifyClient
             return track;
         }
 
-        JsonValue root;
-        try { root = Json.Parse(result.Body); }
-        catch (Exception ex) { track.Error = "Spotify 响应格式异常：" + ex.Message; return track; }
-        var items = root != null && root["tracks"] != null ? root["tracks"]["items"] : null;
-        if (items == null || items.Kind != JsonKind.Array || items.Count == 0)
+        return ParseTrackResponse(result.Body);
+    }
+
+    public async Task<SpotifyTrack> SearchTrackAsync(string query)
+    {
+        string trackId;
+        if (TryExtractTrackId(query, out trackId))
+            return await GetTrackByIdAsync(trackId).ConfigureAwait(false);
+
+        if (LooksLikeMalformedExplicitId(query))
+            return new SpotifyTrack { Error = "Spotify 歌曲 ID 格式不正确（应为 22 位 Track ID）" };
+
+        var track = new SpotifyTrack();
+        if (!await EnsureTokenAsync().ConfigureAwait(false))
         {
-            track.Error = "Spotify 没搜到这首歌";
+            track.Error = "Spotify 未登录或 token 过期，请重新授权";
             return track;
         }
 
-        var first = items[0];
-        track.Name = first["name"] != null ? first["name"].AsString : "";
-        track.Uri = first["uri"] != null ? first["uri"].AsString : "";
-        var artists = first["artists"];
-        if (artists != null && artists.Kind == JsonKind.Array)
+        var url = "https://api.spotify.com/v1/search?type=track&limit=10&q=" + Uri.EscapeDataString(query ?? "");
+        var result = await RequestAsync(HttpMethod.Get, url, null).ConfigureAwait(false);
+        if (result.Status != 200)
         {
-            var names = new List<string>();
-            for (var i = 0; i < artists.Count; i++)
-            {
-                var name = artists[i]["name"] != null ? artists[i]["name"].AsString : "";
-                if (!string.IsNullOrEmpty(name)) names.Add(name);
-            }
-            track.Artists = string.Join(", ", names.ToArray());
+            track.Error = SpotifyError(result.Body, result.Status);
+            return track;
         }
-        if (string.IsNullOrEmpty(track.Uri)) track.Error = "Spotify 返回的歌曲缺少 URI";
-        return track;
+
+        return PickBestSearchTrack(query, result.Body);
     }
 
     /// <summary>加入 Spotify 队列；成功返回空字符串。</summary>

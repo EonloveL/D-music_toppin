@@ -8101,6 +8101,29 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
             query = value.Substring(prefix.Length).Trim();
             return query.Length > 0;
         }
+
+        // 支持不带 sp 前缀直接「点歌 https://open.spotify.com/track/<id>」或「点歌 spotify:track:<id>」
+        var active = SongRequestParser.ActiveCommands ?? RequestCommandConfig.Default;
+        var triggers = active.GetActiveTriggers();
+        for (var i = 0; i < triggers.Count; i++)
+        {
+            var trigger = triggers[i];
+            if (!value.StartsWith(trigger, StringComparison.OrdinalIgnoreCase)) continue;
+            if (value.Length <= trigger.Length) break;
+            var rest = value.Substring(trigger.Length).TrimStart(' ', '\t', '\u3000', ':', '：');
+            if ((rest.IndexOf("open.spotify.com/", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                 rest.IndexOf("/track/", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                rest.IndexOf("spotify:track:", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                string ignored;
+                if (SpotifyClient.TryExtractTrackId(rest, out ignored))
+                {
+                    query = rest;
+                    return true;
+                }
+            }
+            break;
+        }
         return false;
     }
 
@@ -8114,7 +8137,10 @@ private readonly CoverNonceSequence _coverNonceSeq = new CoverNonceSequence();
         {
             var now = DateTime.UtcNow;
             var userKey = message.Uid > 0 ? "u:" + message.Uid : "n:" + (message.UserName ?? "");
-            var songKey = query.Trim().ToLowerInvariant();
+            string spotifyTrackId;
+            var songKey = SpotifyClient.TryExtractTrackId(query, out spotifyTrackId)
+                ? "id:" + spotifyTrackId
+                : query.Trim().ToLowerInvariant();
             lock (_spotifyCooldownGate)
             {
                 DateTime lastUser;

@@ -56,6 +56,7 @@ $sources = @(
     'SourceCheck.cs',
     'IniFile.cs',
     'QQMusic.cs',
+    'SpotifyClient.cs',
     'Bilibili.cs',
     'SongResolvers.cs',
     'Playlist.cs',

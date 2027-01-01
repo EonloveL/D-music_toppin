@@ -12,6 +12,7 @@ namespace MusicToppin.Tests
             SuperChatPolicyTests.Run();
             NeteaseTests.Run();
             QQMusicTests.Run();
+            SpotifyClientTests.Run();
             SongMatchRankerTests.Run();
             ResolverTests.Run();
             SourceCheckTests.Run();
