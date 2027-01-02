@@ -1,5 +1,21 @@
 ﻿# Changelog
 
+## v1.12.10（2027-01-02）
+
+### 平台歌曲 ID/链接点歌、歌手感知重排与网易云 EAPI v1 取流（T-143～T-145；OpenCode 三路审查返修、终稿复核与发版收口）
+
+- **T-143 平台歌曲 ID/URL 点歌与歌手感知搜索重排（Antigravity `2631599`）** / **T-144 Spotify Track ID/URI/URL 点歌与重排（Antigravity `4965aaa`）**：
+  - 网易云数字 ID（`id:`、`wy id:`、`wy` 前缀 ≥5 位纯数字）、QQ 数字 songid 与 songmid（`qq id:`、`mid:`、`songmid:`、`qq <songmid>/<songid>`）、网易云/QQ 单曲链接（`#/song?id=`、`m/song?id=`、`songDetail/`、`playsong.html?songmid=`、`/song/<id>` 等）按精确 ID 点歌；多音乐链接按文本出现顺序取最先有效一条，非法/冲突 ID 链接明确拒绝不回落搜 URL，`local`/`am`/`bv` 不被覆盖，显式平台与链接冲突拒绝；数字 ID 支持完整 `long` 范围与超长前导零归一。
+  - Spotify `sp` + Track ID/`id:`/分享链接/URI、文案中段无 scheme 链接与中文句读收尾均精确识别，修复 `点歌 spotify:track:…` / `点歌 sp:track:…` 被旧前缀截掉 `spotify:` 的缺陷；解析逻辑下沉 `SpotifyClient.cs` 纳入单测；404/429/网络异常中文提示；统一 `id:<TrackId>` 冷却键。
+  - 新增 `SongMatchRanker.cs`：歌名+歌手加权搜索重排与防错歌守卫——整串精确歌名优先（`Bad Guy`/`Stand by Me` 不被误拆）、空格猜歌手要求强匹配、纯版本词不作歌手、版本标记只扫歌名（`DJ Okawari`/`DJ Snake` 不降权）、短拉丁艺人禁子串（`IU` 不中 `Liu`）与 `feat.` 拆分、2619 对离线简繁折叠、严格幂等排序、单遍 O(n) 括号扫描；网易/QQ 搜索候选扩到 15 条并最多尝试 5 个候选；QQ 反查失败无 `HintTitle` 不盲播（防绕过黑名单与时长上限）；`QQMusic.LookupByIdOverride` 在测试中实际覆盖；songmid 去重与冷却改大小写敏感 `Ordinal`。
+- **T-145 网易云 EAPI v1 取流、剔除冲突 `MUSIC_A` 与精确失败原因（Antigravity `805011c`）**：
+  - 优先 PC 客户端 EAPI v1 `/eapi/song/enhance/player/url/v1`（`exhigh` → `standard`，AES-128-ECB + MD5，`e_r:false`），兜底旧版 `player/url?br=320000` 与 `outer/url`；Cookie 统一 `os=pc; appver=3.1.22`，带 `MUSIC_U` 时剔除游客 `MUSIC_A`，规范键名大小写、清理冲突 `osver` 与去引号。
+  - OpenCode 返修：`-460` 风控立即止损并跳出候选循环（全程仅 1 次请求）、EAPI 传输失败不重打同路由 `standard`、仅传输失败且代理启用时才直连绕过（业务失败不直连）、恢复基线 `OuterUrl` 兜底资格（只看 `detailFee` 与旧版响应自身，修复 5 类基线可播新版失败的回归）且 `-460`/全传输失败不 outer、EAPI/旧接口/outer 超时收敛 8 秒并关闭 `Expect100Continue`、`PostEapi` 读回并按 `using` 释放非 2xx JSON 错误体（保留 HTTP 460 的 `code:-460`）、`AppendJsonEscaped` 补齐 `<0x20` 严格转义、`FormatPlayFailureReason` 分清网络超时/`-460`/`301`/数字专辑/VIP 三态/试听/无版权；失败原因全链按值 `out` 传递（`Resolve`/`ResolveById`/`ResolveWithDiag`/`TrayApp` 三元组）彻底消除全局静态串台与多候选覆盖，`DescribeResolveFailure` 来源守卫确保 QQ/B 站（含仅本地模式）/`Auto+Id QQ songmid` 绝不串网易原因；`TrayApp` 增解析取消令牌（切歌/停止/新解析取消旧任务）与 45 秒超时跳过保护；`TrayApp` 预览黑名单剔除覆盖 QQ `IsId`。
+- **提交链、Review 闭环与代码冻结**：`8fb6ddf`（v1.12.9）→ `2631599` → `4965aaa` → `805011c` → **`081dec0a110e7016e72123f7d761e829fad52119`**（OpenCode 三路审查返修代码冻结，14 个 `.cs` 文件：8 生产 + 6 测试纯增 67 条断言，相对 `805011c` 旧断言 0 删改；相对 v1.12.9 测试 1504→1648 净增 144）。两轮首轮审查共 31 项 findings（含 H/M）在冻结前全部闭环或经原契约合理保留（跨语言拼音别名不返回错歌手同名曲，按既有测试 6/7/6d 锁定）；三位独立终稿复核对同一冻结 SHA `081dec0` **全部判「可发布」**（A 0B/0H/0M/3L、B 0B/0H/0M/3L、C 0B/0H/0M/2L），8 项非阻断 L 观察均已记入 README 与 COLLAB（不改冻结 SHA 以保持确认有效）。
+- **测试与构建**：版本 bump 后唯一一次最终 `run-tests.ps1`（PS 5.1 隔离）**1648/0（exit 0）**，干净目录仅 `System32` PATH 独立 `unit-tests.exe` **1648/0**，玩家 JS 测试 PASS，测试与构建非回环 TCP/UDP = 0、HKCU 指纹 0 变化；唯一一次 `build.ps1` exit 0（stderr 0 字节）：`MusicToppin.exe` **2,615,808 B（2554.5 KB，`FileVersion 1.12.10.0`）**、`payload.zip` **5,941,679 B（5802.4 KB）**（25 个 `assets/outro` 精确集合，共 42 条目，与 `buildpp` 逐字节一致）、`MusicToppin-Setup.exe` **6,132,736 B（5989.0 KB）**（SHA256 `2367bbd28100997182258bf68cd38e020d1e49c24ab47d2a6daa27c4b6073fe9`）。手册 **69 页**通过 `PAGE_VERSION=31` 一致与硬门禁审计（exit 0，非末页最低填充 48.2%），重拍 `installer.png`（`v1.12.10`）并同步生成手册素材 `installer-crop.png`。
+- **版本与兼容**：版本号 `1.12.10` / `1.12.10.0`，`DATE_DISPLAY="2027 年 1 月"`；`PageVersion` 保持 **31**（`OverlayServer.cs` blob 与 v1.12.9 一致），`OverlayServer.cs`/`build.ps1`/`run-tests.ps1`（相对 `805011c`）零差异；不覆盖已发布 `v1.12.9` / `v1.12.8` tag 与 Release。未对真实线上网易云/QQ/Spotify 接口做测试（EAPI 经 KAT/双 AES 库 42 组向量与回环 `PostEapi` 验证），真实账号 VIP/数字专辑/`-460` 与 QQ songid 反查表现需首次联网使用留意。
+
+
 ## v1.12.9（2026-12-30）
 
 ### v1.12.8 点歌列表显示热修复（hotfix / fix for 1.12.8；OpenCode 边界收紧、三路窄复核与发版收口）
